@@ -2,8 +2,10 @@ import {CommonModule} from '@angular/common';
 import {HttpClient,HttpClientModule,HttpErrorResponse} from '@angular/common/http';
 import {Component,inject} from '@angular/core';
 import {FormsModule} from '@angular/forms';
+import {Phase7Component} from './phase7.component';
 type Membership={workspaceId:string;workspaceName:string;role:string;status:string};type Me={user:{displayName:string;email:string};activeWorkspaceId:string;memberships:Membership[]};
-@Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule,HttpClientModule],template:`
+@Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule,HttpClientModule,Phase7Component],template:`
+<phase7-inbox *ngIf="selected" [workspace]="selected"></phase7-inbox>
 <header><div><p class="eyebrow">LeadsRelay</p><h1>Sales workspace</h1></div><button *ngIf="me" (click)="logout()">Sign out</button></header><main>
 <section class="card signin" *ngIf="!me"><h2>Sign in</h2><label>Email<input type="email" [(ngModel)]="email"></label><label>Password<input type="password" [(ngModel)]="password"></label><button (click)="login()" [disabled]="loading">Sign in</button></section>
 <ng-container *ngIf="me"><section class="workspace-bar"><div><strong>{{me.user.displayName}}</strong><small>{{me.user.email}}</small></div><label>Active workspace<select [ngModel]="selected" (ngModelChange)="switchWorkspace($event)"><option value="">Choose…</option><option *ngFor="let m of activeMemberships" [value]="m.workspaceId">{{m.workspaceName}} — {{label(m.role)}}</option></select></label></section><form><input [(ngModel)]="acceptToken" name="acceptToken" placeholder="Invitation token"><button type="button" (click)="acceptInvitation()">Accept invitation</button></form><nav *ngIf="selected"><button *ngFor="let item of tabs" [class.active]="tab===item" (click)="open(item)">{{item}}</button></nav>
