@@ -1,0 +1,30 @@
+package com.leadsrelay.iam;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/workspaces/{wid}")
+public class LeadController {
+    private final LeadService leads;
+    LeadController(LeadService leads){this.leads=leads;}
+    record ServiceInput(@NotBlank @Size(max=200) String name){}
+    record ContactInput(@NotBlank @Size(max=200) String displayName,@Size(max=200) String companyName,@Email @Size(max=320) String email,@Size(max=100) String phone){}
+    record CreateLead(UUID contactId,@Valid ContactInput contact,@NotNull UUID serviceId,@NotBlank @Size(max=300) String title,@Size(max=10000) String summary,@Size(max=100) String marketingChannel,@Size(max=200) String campaign){}
+
+    @GetMapping("/services") Object services(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="false")boolean includeInactive){return leads.services(token(r),wid,includeInactive);}
+    @PostMapping("/services") @ResponseStatus(HttpStatus.CREATED) Object createService(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody ServiceInput b){return leads.createService(token(r),wid,b.name);}
+    @DeleteMapping("/services/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) void deactivate(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id){leads.deactivateService(token(r),wid,id);}
+    @GetMapping("/contacts") Object contacts(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="")String search){return leads.findContacts(token(r),wid,search);}
+    @GetMapping("/contacts/duplicates") Object duplicates(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String email,@RequestParam(required=false)String phone){return leads.duplicates(token(r),wid,email,phone);}
+    @GetMapping("/contacts/{id}/leads") Object related(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@RequestParam(required=false)UUID serviceId){return leads.related(token(r),wid,id,serviceId);}
+    @PostMapping("/leads") @ResponseStatus(HttpStatus.CREATED) Object create(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody CreateLead b,@RequestHeader(value="Idempotency-Key",required=false)String key){var c=b.contact==null?null:new LeadService.ContactInput(b.contact.displayName,b.contact.companyName,b.contact.email,b.contact.phone);return leads.create(token(r),wid,new LeadService.Create(b.contactId,c,b.serviceId,b.title,b.summary,b.marketingChannel,b.campaign),key);}
+    @GetMapping("/leads/{id}") Object detail(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id){return leads.detail(token(r),wid,id);}
+    @GetMapping("/leads") Object list(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign,@RequestParam(required=false)String status,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size){return leads.list(token(r),wid,search,serviceId,intakeSource,campaign,status,page,size);}
+    private String token(HttpServletRequest r){if(r.getCookies()!=null)for(Cookie c:r.getCookies())if(IamService.COOKIE.equals(c.getName()))return c.getValue();return null;}
+}

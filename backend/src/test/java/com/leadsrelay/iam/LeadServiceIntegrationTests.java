@@ -1,0 +1,26 @@
+package com.leadsrelay.iam;
+
+import static org.assertj.core.api.Assertions.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers @SpringBootTest
+class LeadServiceIntegrationTests {
+ @Container static final PostgreSQLContainer<?> DB=new PostgreSQLContainer<>("postgres:17.7-alpine");
+ @DynamicPropertySource static void props(DynamicPropertyRegistry r){r.add("spring.datasource.url",DB::getJdbcUrl);r.add("spring.datasource.username",DB::getUsername);r.add("spring.datasource.password",DB::getPassword);r.add("app.bootstrap-secret",()->"test-bootstrap");}
+ @Autowired IamService iam;@Autowired LeadService leads;@Autowired JdbcTemplate db;
+ String token;UUID workspace,other,service;
+ @BeforeEach void setup(){String suffix=UUID.randomUUID().toString().substring(0,8),password="correct horse battery staple";var a=iam.bootstrap("test-bootstrap","Leads "+suffix,"leads-"+suffix,"owner-"+suffix+"@example.test","Owner",password);var b=iam.bootstrap("test-bootstrap","Other "+suffix,"other-"+suffix,"other-"+suffix+"@example.test","Other",password);workspace=(UUID)a.get("workspaceId");other=(UUID)b.get("workspaceId");token=iam.login("owner-"+suffix+"@example.test",password).value();db.update("update workspace_membership set delegated_permissions=array['VIEW_SALES_DATA','MANAGE_SALES'] where workspace_id=?",workspace);service=(UUID)leads.createService(token,workspace,"Consulting").get("id");}
+ @Test void createsSearchesAndAllowsRepeatOpportunitiesWithIndependentAttribution(){var input=new LeadService.Create(null,new LeadService.ContactInput("Alice Example",null," Alice@Example.Test ","+27 82 123 4567"),service,"Facebook enquiry","Needs help","Facebook","Summer 2026");var first=leads.create(token,workspace,input,"request-1");UUID cid=(UUID)((Map<?,?>)first.get("contact")).get("id");var second=leads.create(token,workspace,new LeadService.Create(cid,null,service,"Follow-up opportunity",null,null,null),"request-2");assertThat(second.get("id")).isNotEqualTo(first.get("id"));var result=leads.list(token,workspace,"alice",service,"MANUAL","Summer 2026","NEW",0,10);assertThat((List<?>)result.get("items")).hasSize(1);assertThat(((Map<?,?>)((List<?>)result.get("items")).getFirst()).get("intakeSource")).isEqualTo("MANUAL");assertThat(((List<?>)leads.list(token,workspace,null,null,null,null,null,0,10).get("items"))).hasSize(2);assertThat(leads.related(token,workspace,cid,null)).hasSize(2);assertThat(leads.create(token,workspace,input,"request-1").get("id")).isEqualTo(first.get("id"));}
+ @Test void rollsBackNewContactWhenLeadFails(){UUID missing=UUID.randomUUID();assertThatThrownBy(()->leads.create(token,workspace,new LeadService.Create(null,new LeadService.ContactInput("Rollback Person",null,"rollback@example.test",null),missing,"Will fail",null,null,null),null)).isInstanceOf(ApiException.class);assertThat(db.queryForObject("select count(*) from contact where workspace_id=? and normalized_email='rollback@example.test'",Integer.class,workspace)).isZero();}
+ @Test void findsFormattingDuplicatesAndConflictingCandidatesOnlyInsideWorkspace(){leads.create(token,workspace,new LeadService.Create(null,new LeadService.ContactInput("Email match",null,"same@example.test","+27 82 111 1111"),service,"One",null,null,null),null);leads.create(token,workspace,new LeadService.Create(null,new LeadService.ContactInput("Phone match",null,"other@example.test","+27 82 222 2222"),service,"Two",null,null,null),null);var matches=leads.duplicates(token,workspace," SAME@example.test ","+27 (82) 222-2222");assertThat(matches).hasSize(2);List<String> reasons=matches.stream().flatMap(m->((List<String>)m.get("matchReasons")).stream()).toList();assertThat(reasons).containsExactlyInAnyOrder("EMAIL","PHONE");assertThat(leads.duplicates(token,workspace,"same@example.test",null)).hasSize(1);assertThat(leads.duplicates(token,workspace,null,"+27 82 222 2222")).hasSize(1);assertThatThrownBy(()->leads.services(token,other,true)).isInstanceOf(ApiException.class);assertThat(leads.findContacts(token,workspace,"nonexistent")).isEmpty();}
+ @Test void inactiveServiceIsHistoricalButRejectedForNewLeadAndCrossWorkspaceIdsAreHidden(){var old=leads.create(token,workspace,new LeadService.Create(null,new LeadService.ContactInput("History",null,"history@example.test",null),service,"Historical",null,null,null),null);leads.deactivateService(token,workspace,service);assertThat(((Map<?,?>)leads.detail(token,workspace,(UUID)old.get("id")).get("service")).get("active")).isEqualTo(false);assertThat(leads.services(token,workspace,false)).isEmpty();assertThatThrownBy(()->leads.create(token,workspace,new LeadService.Create((UUID)((Map<?,?>)old.get("contact")).get("id"),null,service,"Rejected",null,null,null),null)).isInstanceOf(ApiException.class);assertThatThrownBy(()->leads.detail(token,workspace,UUID.randomUUID())).isInstanceOf(ApiException.class);}
+}
