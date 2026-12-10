@@ -1,0 +1,10 @@
+-- Stable identifiers for manual/query-level isolation tests. Password hashes are deliberately omitted;
+-- application integration tests create Argon2id credentials through the operator bootstrap workflow.
+-- Workspace A: 00000000-0000-0000-0000-00000000000a
+-- Workspace B: 00000000-0000-0000-0000-00000000000b
+-- Shared identity: 00000000-0000-0000-0000-000000000001
+-- Admin A:        00000000-0000-0000-0000-000000000011
+-- Rep A:          00000000-0000-0000-0000-000000000012
+-- Manager A:      00000000-0000-0000-0000-000000000013
+-- Viewer B:       00000000-0000-0000-0000-000000000014
+-- This manifest documents the deterministic identities used by Phase 2 test builders.

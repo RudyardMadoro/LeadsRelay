@@ -1,6 +1,6 @@
 # LeadsRelay
 
-LeadsRelay is an independent lead-management product for service providers. This repository currently contains the Phase 1 engineering foundation and Meta readiness documentation; lead capture, identity and roles, routing, shared inboxes, webhooks, and live messaging are intentionally deferred.
+LeadsRelay is an independent lead-management product for service providers. Phase 2 adds identities, workspace memberships, teams, invitations, server-side access control and workspace audit. Lead capture, routing, shared inboxes, webhooks and live messaging remain later-phase work.
 
 ## Implementation defaults
 
@@ -90,4 +90,16 @@ This deletes local development data. Start the backend twice and inspect `/actua
 - Node error: `node --version` must satisfy Angular's supported range. Reinstall Node 22 LTS or 24 LTS, then rerun `npm ci`.
 
 See [Meta readiness](docs/phase-01-meta-readiness.md) and [Phase 1 progress](docs/PHASE_01_PROGRESS.md).
+
+## Phase 2 local bootstrap and sign-in
+
+Public registration is intentionally disabled. Set a non-default `BOOTSTRAP_SECRET`, start PostgreSQL and the backend, then atomically create a workspace and its first verified administrator:
+
+```powershell
+$headers = @{ 'X-Bootstrap-Secret' = $env:BOOTSTRAP_SECRET }
+$body = @{ workspaceName='Acme'; slug='acme'; email='admin@acme.test'; displayName='Acme Admin'; password='replace-with-a-long-password' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/bootstrap -Headers $headers -ContentType application/json -Body $body
+```
+
+An operator may use the same verified email and password to bootstrap another workspace; this adds a membership to the existing identity. Start the Angular app and open `http://localhost:4200` to sign in, switch workspaces, manage members/teams/invitations and read audit events. The development invitation endpoint returns the one-time token in its response as a local mail sink. See [Phase 2 IAM design](docs/phase-02-iam.md) and [Phase 2 progress](PHASE_2_PROGRESS.md).
 
