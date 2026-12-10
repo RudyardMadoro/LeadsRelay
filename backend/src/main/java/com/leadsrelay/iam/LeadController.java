@@ -20,7 +20,8 @@ public class LeadController {
     record WinInput(@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version){}
     record ReasonInput(@NotBlank @Size(max=10000) String reason,@NotNull @PositiveOrZero Long version){}
     record AssignmentInput(@NotNull UUID membershipId,@NotNull @PositiveOrZero Long version){}
-    record TransferInput(@NotNull UUID membershipId,@NotBlank @Size(max=1000) String reason,boolean retainPreviousAsCollaborator,@NotNull @PositiveOrZero Long version){}
+    record TaskTransfer(@NotNull UUID taskId,@NotNull UUID membershipId,@NotNull @PositiveOrZero Long version){}
+    record TransferInput(@NotNull UUID membershipId,@NotBlank @Size(max=1000) String reason,boolean retainPreviousAsCollaborator,@NotNull @PositiveOrZero Long version,List<@Valid TaskTransfer> taskReassignments){}
 
     @GetMapping("/services") Object services(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="false")boolean includeInactive){return leads.services(token(r),wid,includeInactive);}
     @PostMapping("/services") @ResponseStatus(HttpStatus.CREATED) Object createService(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody ServiceInput b){return leads.createService(token(r),wid,b.name);}
@@ -37,7 +38,7 @@ public class LeadController {
     @PostMapping("/leads/{id}/owner") Object assignOwner(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody AssignmentInput b){return leads.assignOwner(token(r),wid,id,b.membershipId,b.version);}
     @PostMapping("/leads/{id}/collaborators") Object addCollaborator(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody AssignmentInput b){return leads.addCollaborator(token(r),wid,id,b.membershipId,b.version);}
     @DeleteMapping("/leads/{id}/collaborators/{membershipId}") Object removeCollaborator(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@PathVariable UUID membershipId,@RequestParam long version){return leads.removeCollaborator(token(r),wid,id,membershipId,version);}
-    @PostMapping("/leads/{id}/transfer") Object transfer(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody TransferInput b){return leads.transfer(token(r),wid,id,b.membershipId,b.reason,b.retainPreviousAsCollaborator,b.version);}
+    @PostMapping("/leads/{id}/transfer") Object transfer(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody TransferInput b){var changes=Objects.requireNonNullElse(b.taskReassignments,List.<TaskTransfer>of()).stream().map(x->new WorkService.TransferChange(x.taskId,x.membershipId,x.version)).toList();return leads.transfer(token(r),wid,id,b.membershipId,b.reason,b.retainPreviousAsCollaborator,b.version,changes);}
     @PostMapping("/leads/{id}/stage") Object stage(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody StageInput b){return leads.moveAuthorized(token(r),wid,id,b.stage,b.qualificationSummary,b.version);}
     @PostMapping("/leads/{id}/won") Object won(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody WinInput b){return leads.winAuthorized(token(r),wid,id,b.qualificationSummary,b.version);}
     @PostMapping("/leads/{id}/lost") Object lost(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.loseAuthorized(token(r),wid,id,b.reason,b.version);}
