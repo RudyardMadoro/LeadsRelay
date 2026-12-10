@@ -1,0 +1,13 @@
+.idea/
+.vscode/
+*.iml
+.env
+.env.*
+!.env.example
+backend/target/
+frontend/.angular/
+frontend/dist/
+frontend/node_modules/
+*.log
+.tools/
+
