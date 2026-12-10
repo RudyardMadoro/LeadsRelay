@@ -7,5 +7,18 @@ describe('AppComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('LeadsRelay');
   });
+
+  it('defines the complete sales pipeline and terminal outcomes', () => {
+    const component = TestBed.createComponent(AppComponent).componentInstance;
+    expect(component.stageIds).toEqual(['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'WON', 'LOST']);
+    expect(component.terminal('WON')).toBeTrue();
+    expect(component.terminal('QUALIFIED')).toBeFalse();
+  });
+
+  it('renders meaningful timeline descriptions', () => {
+    const component = TestBed.createComponent(AppComponent).componentInstance;
+    expect(component.eventText({eventType: 'LEAD_REOPENED', details: {newStage: 'PROPOSAL_SENT', reason: 'Client returned'}}))
+      .toBe('Reopened to Proposal Sent: Client returned');
+  });
 });
 

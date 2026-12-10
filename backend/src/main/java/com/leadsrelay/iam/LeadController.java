@@ -16,6 +16,9 @@ public class LeadController {
     record ServiceInput(@NotBlank @Size(max=200) String name){}
     record ContactInput(@NotBlank @Size(max=200) String displayName,@Size(max=200) String companyName,@Email @Size(max=320) String email,@Size(max=100) String phone){}
     record CreateLead(UUID contactId,@Valid ContactInput contact,@NotNull UUID serviceId,@NotBlank @Size(max=300) String title,@Size(max=10000) String summary,@Size(max=100) String marketingChannel,@Size(max=200) String campaign){}
+    record StageInput(@NotBlank String stage,@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version){}
+    record WinInput(@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version){}
+    record ReasonInput(@NotBlank @Size(max=10000) String reason,@NotNull @PositiveOrZero Long version){}
 
     @GetMapping("/services") Object services(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="false")boolean includeInactive){return leads.services(token(r),wid,includeInactive);}
     @PostMapping("/services") @ResponseStatus(HttpStatus.CREATED) Object createService(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody ServiceInput b){return leads.createService(token(r),wid,b.name);}
@@ -25,6 +28,12 @@ public class LeadController {
     @GetMapping("/contacts/{id}/leads") Object related(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@RequestParam(required=false)UUID serviceId){return leads.related(token(r),wid,id,serviceId);}
     @PostMapping("/leads") @ResponseStatus(HttpStatus.CREATED) Object create(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody CreateLead b,@RequestHeader(value="Idempotency-Key",required=false)String key){var c=b.contact==null?null:new LeadService.ContactInput(b.contact.displayName,b.contact.companyName,b.contact.email,b.contact.phone);return leads.create(token(r),wid,new LeadService.Create(b.contactId,c,b.serviceId,b.title,b.summary,b.marketingChannel,b.campaign),key);}
     @GetMapping("/leads/{id}") Object detail(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id){return leads.detail(token(r),wid,id);}
+    @GetMapping("/leads/{id}/activity") Object activity(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size){return leads.timeline(token(r),wid,id,page,size);}
+    @PostMapping("/leads/{id}/stage") Object stage(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody StageInput b){return leads.move(token(r),wid,id,b.stage,b.qualificationSummary,b.version);}
+    @PostMapping("/leads/{id}/won") Object won(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody WinInput b){return leads.win(token(r),wid,id,b.qualificationSummary,b.version);}
+    @PostMapping("/leads/{id}/lost") Object lost(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.lose(token(r),wid,id,b.reason,b.version);}
+    @PostMapping("/leads/{id}/reopen") Object reopen(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.reopen(token(r),wid,id,b.reason,b.version);}
+    @GetMapping("/pipeline") Object pipeline(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign){return leads.pipeline(token(r),wid,search,serviceId,intakeSource,campaign);}
     @GetMapping("/leads") Object list(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign,@RequestParam(required=false)String status,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size){return leads.list(token(r),wid,search,serviceId,intakeSource,campaign,status,page,size);}
     private String token(HttpServletRequest r){if(r.getCookies()!=null)for(Cookie c:r.getCookies())if(IamService.COOKIE.equals(c.getName()))return c.getValue();return null;}
 }
