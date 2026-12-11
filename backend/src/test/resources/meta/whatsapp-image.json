@@ -1,0 +1,9 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [{"id": "waba-test-100", "changes": [{"field": "messages", "value": {
+    "messaging_product": "whatsapp",
+    "metadata": {"display_phone_number": "+27 87 000 0100", "phone_number_id": "phone-test-100"},
+    "contacts": [{"profile": {"name": "Media Fixture"}, "wa_id": "27820000300"}],
+    "messages": [{"from": "27820000300", "id": "wamid.fixture.image", "timestamp": "1796983400", "type": "image", "image": {"id": "media-fixture-image", "mime_type": "image/jpeg", "sha256": "fixture-checksum", "caption": "Fixture image"}}]
+  }}]}]
+}

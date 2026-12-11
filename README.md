@@ -1,6 +1,6 @@
 # LeadsRelay
 
-LeadsRelay is an independent lead-management product for service providers. Phase 2 adds identities, workspace memberships, teams, invitations, server-side access control and workspace audit. Lead capture, routing, shared inboxes, webhooks and live messaging remain later-phase work.
+LeadsRelay is an independent lead-management product for service providers. The current implementation includes workspace IAM, manual lead and pipeline workflows, assignment/handover, follow-up work, reporting foundations, a durable shared inbox, and Phase 8 inbound capture through the official WhatsApp Cloud API. Outbound WhatsApp replies/templates and the other Meta channels remain later-phase work.
 
 ## Implementation defaults
 
@@ -43,7 +43,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list `V1` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V8` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -65,11 +65,11 @@ npm test
 npm run build
 ```
 
-No Meta credential is needed locally or in CI. CI uses a separate ephemeral PostgreSQL service and GitHub-provided runner credentials only. Future deployment secrets must be stored in the deployment platform or GitHub environment secrets, never committed or printed.
+No Meta credential is needed for fixture-backed local tests or CI. A live Phase 8 check needs the server configuration and authorised test asset described in [Phase 8 WhatsApp Cloud API setup](docs/phase-08-whatsapp-cloud-api.md). Deployment secrets belong in the deployment platform or GitHub environment secrets, never in the repository, fixtures, logs or evidence.
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. `V1` creates only an `application_metadata` marker; product domain tables are deferred to their implementation phases.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V8` is the authority for the current IAM, lead, assignment, work, inbox and WhatsApp capture schema.
 
 To prove repeatability against a fresh local database, remove only the named development volume and restart:
 
@@ -79,7 +79,7 @@ docker volume rm leadsrelay_leadsrelay-postgres
 docker compose --env-file .env up -d postgres
 ```
 
-This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report `V1` as applied with no pending migration.
+This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V8` as applied with no pending migration.
 
 ## Troubleshooting
 
@@ -89,7 +89,7 @@ This deletes local development data. Start the backend twice and inspect `/actua
 - Java error: confirm `java -version` reports 21 and set `$env:JAVA_HOME` to the JDK directory (for example `C:\Program Files\Java\jdk-21`).
 - Node error: `node --version` must satisfy Angular's supported range. Reinstall Node 22 LTS or 24 LTS, then rerun `npm ci`.
 
-See [Meta readiness](docs/phase-01-meta-readiness.md) and [Phase 1 progress](docs/PHASE_01_PROGRESS.md).
+See [Meta readiness](docs/phase-01-meta-readiness.md), [Phase 1 progress](docs/PHASE_01_PROGRESS.md), and [Phase 8 WhatsApp Cloud API setup](docs/phase-08-whatsapp-cloud-api.md).
 
 ## Phase 2 local bootstrap and sign-in
 

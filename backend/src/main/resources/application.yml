@@ -26,6 +26,15 @@ app:
   webhook-max-attempts: ${WEBHOOK_MAX_ATTEMPTS:5}
   webhook-poll-ms: ${WEBHOOK_POLL_MS:2000}
   webhook-worker-enabled: ${WEBHOOK_WORKER_ENABLED:true}
+  credential-encryption-key: ${CREDENTIAL_ENCRYPTION_KEY:local-development-key-change-me}
+  meta-app-id: ${META_APP_ID:}
+  meta-app-secret: ${META_APP_SECRET:}
+  meta-webhook-verify-token: ${META_WEBHOOK_VERIFY_TOKEN:}
+  meta-app-environment: ${META_APP_ENVIRONMENT:primary}
+  meta-api-version: ${META_API_VERSION:v27.0}
+  meta-base-url: ${META_BASE_URL:https://graph.facebook.com}
+  meta-media-max-bytes: ${META_MEDIA_MAX_BYTES:26214400}
+  meta-media-max-attempts: ${META_MEDIA_MAX_ATTEMPTS:5}
 management:
   endpoints:
     web:

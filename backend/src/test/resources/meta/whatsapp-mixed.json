@@ -1,0 +1,13 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [{"id": "waba-test-100", "changes": [{"field": "messages", "value": {
+    "messaging_product": "whatsapp",
+    "metadata": {"display_phone_number": "+27 87 000 0100", "phone_number_id": "phone-test-100"},
+    "contacts": [{"profile": {"name": "Mixed Fixture"}, "wa_id": "27820000200"}],
+    "messages": [
+      {"from": "27820000200", "id": "wamid.fixture.mixed.text", "timestamp": "1796983300", "type": "text", "text": {"body": "Valid text"}},
+      {"from": "27820000200", "id": "wamid.fixture.mixed.location", "timestamp": "1796983301", "type": "location", "location": {"latitude": -25.7, "longitude": 28.2}}
+    ],
+    "statuses": [{"id": "wamid.fixture.outbound", "status": "delivered", "timestamp": "1796983302", "recipient_id": "27820000200"}]
+  }}]}]
+}

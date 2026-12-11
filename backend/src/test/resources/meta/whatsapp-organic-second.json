@@ -1,0 +1,9 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [{"id": "waba-test-100", "changes": [{"field": "messages", "value": {
+    "messaging_product": "whatsapp",
+    "metadata": {"display_phone_number": "+27 87 000 0100", "phone_number_id": "phone-test-100"},
+    "contacts": [{"profile": {"name": "Fixture Customer"}, "wa_id": "27820000100"}],
+    "messages": [{"from": "27820000100", "id": "wamid.fixture.organic.2", "timestamp": "1796983260", "type": "text", "text": {"body": "Please tell me more"}}]
+  }}]}]
+}
