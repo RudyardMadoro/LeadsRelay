@@ -11,6 +11,9 @@ describe('AppComponent', () => {
   it('defines the complete sales pipeline and terminal outcomes', () => {
     const component = TestBed.createComponent(AppComponent).componentInstance;
     expect(component.stageIds).toEqual(['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'WON', 'LOST']);
+    expect(component.tabs).toContain('Assignments');
+    expect(component.tabs).toContain('Follow-up');
+    expect(component.tabs).toContain('Inbox');
     expect(component.terminal('WON')).toBeTrue();
     expect(component.terminal('QUALIFIED')).toBeFalse();
   });

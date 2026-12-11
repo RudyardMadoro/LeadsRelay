@@ -8,7 +8,7 @@ Because the repository began with requirements only, Phase 1 uses a single repos
 
 ## Windows PowerShell setup
 
-Prerequisites: Git, JDK 21, Node.js 22.12 or newer (Node 24 is also supported by Angular 21), npm 10+, Docker Desktop with Compose v2, and PowerShell 7. A global Maven installation is not required.
+Prerequisites: Git, JDK 21 with `JAVA_HOME` set to that installation, Node.js 22.12 or newer (Node 24 is also supported by Angular 21), npm 10+, Docker Desktop with Compose v2, and PowerShell 7. A global Maven installation is not required.
 
 ```powershell
 git clone https://github.com/RudyardMadoro/LeadsRelay.git
@@ -43,7 +43,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V8` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V9` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -69,7 +69,7 @@ No Meta credential is needed for fixture-backed local tests or CI. A live Phase 
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V8` is the authority for the current IAM, lead, assignment, work, inbox and WhatsApp capture schema.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V9` is the authority for the current IAM, lead, assignment, work, inbox and WhatsApp capture schema.
 
 To prove repeatability against a fresh local database, remove only the named development volume and restart:
 
@@ -79,7 +79,7 @@ docker volume rm leadsrelay_leadsrelay-postgres
 docker compose --env-file .env up -d postgres
 ```
 
-This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V8` as applied with no pending migration.
+This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V9` as applied with no pending migration.
 
 ## Troubleshooting
 
