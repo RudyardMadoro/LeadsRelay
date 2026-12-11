@@ -36,7 +36,7 @@ import {FormsModule} from '@angular/forms';
         </div>
         <div class="messages">
           <div *ngFor="let m of chronological" class="message" [class.outbound]="m.direction==='OUTBOUND'">
-            <small>{{m.direction==='INBOUND'?'Customer':'Representative'}} · {{m.occurredAt|date:'short'}}</small>
+            <small>{{m.direction==='INBOUND'?'Customer':(m.sentBy||'Representative')}} · {{m.occurredAt|date:'short'}}</small>
             <p *ngIf="m.body">{{m.body}}</p>
             <p *ngIf="!m.body&&m.contentType==='TEXT'">[Empty text message]</p>
             <p *ngIf="m.mediaState==='PENDING'||m.mediaState==='FETCHING'||m.mediaState==='RETRY_SCHEDULED'">[{{label(m.contentType)}} is being retrieved — the message is retained]</p>
@@ -44,9 +44,47 @@ import {FormsModule} from '@angular/forms';
             <p *ngIf="m.attachmentUnavailable||m.mediaState==='UNAVAILABLE'">[Unsupported or unavailable {{label(m.contentType)}}]</p>
             <small *ngIf="m.replyToProviderMessageId">Reply to {{m.replyToProviderMessageId}}</small>
             <small *ngIf="m.referral">Referral: {{referral(m.referral)}}</small>
+            <small *ngIf="m.direction==='OUTBOUND'">{{label(m.deliveryState)}}<span *ngIf="m.templateName"> · {{m.templateName}} ({{m.templateLanguage}})</span></small>
+            <small *ngIf="m.failureReason">{{m.failureReason}}</small>
+            <small *ngIf="m.correlationId">Reference {{m.correlationId}}<span *ngIf="m.reviewRequired"> · outcome needs operator review</span></small>
           </div>
         </div>
         <button *ngIf="thread.total>(thread.page+1)*thread.size" (click)="older()">Load older messages</button>
+        <section class="reply-composer" *ngIf="eligibility">
+          <div class="heading">
+            <div><h3>Reply on WhatsApp</h3><small>Send from {{eligibility.sendingNumber}} · {{windowLabel()}}</small></div>
+            <button (click)="loadEligibility(true)" [disabled]="loading">Refresh templates</button>
+          </div>
+          <p class="inline-status error" *ngFor="let reason of eligibility.reasons">{{reason}}</p>
+          <div class="choice">
+            <button [class.active]="replyKind==='FREE_FORM'" [disabled]="!eligibility.freeFormAllowed" (click)="chooseReplyKind('FREE_FORM')">Free-form</button>
+            <button [class.active]="replyKind==='TEMPLATE'" [disabled]="!eligibility.templateAllowed" (click)="chooseReplyKind('TEMPLATE')">Approved template</button>
+          </div>
+          <label *ngIf="replyKind==='FREE_FORM'">Reply<textarea [(ngModel)]="replyText" (ngModelChange)="draftChanged()" maxlength="4096" placeholder="Write a reply"></textarea></label>
+          <ng-container *ngIf="replyKind==='TEMPLATE'">
+            <label>Template and language
+              <select [(ngModel)]="selectedTemplateKey" (ngModelChange)="templateChanged()">
+                <option value="">Choose a template</option>
+                <option *ngFor="let t of eligibility.templates" [value]="templateKey(t)" [disabled]="!t.eligible">{{t.name}} · {{t.language}} · {{label(t.status)}}</option>
+              </select>
+            </label>
+            <p *ngIf="selectedTemplate" class="inline-status">{{selectedTemplate.reason||'Approved and eligible'}}<br><strong>Preview:</strong> {{templatePreview()}}</p>
+            <ul><li *ngFor="let t of eligibility.templates"><span><strong>{{t.name}} · {{t.language}}</strong><small>{{t.eligible?'Available':t.reason}}</small></span></li></ul>
+            <label *ngFor="let parameter of selectedTemplate?.parameters">{{parameter.label}}
+              <input [(ngModel)]="templateParameters[parameter.key]" (ngModelChange)="draftChanged()" [placeholder]="parameter.key">
+            </label>
+          </ng-container>
+          <button (click)="sendReply()" [disabled]="loading||!canSend()">Queue reply</button>
+          <details>
+            <summary>Record consent or opt-out evidence</summary>
+            <div class="grid">
+              <label>Decision<select [(ngModel)]="preference"><option value="OPT_IN">Consent recorded</option><option value="OPT_OUT">Opt-out recorded</option></select></label>
+              <label>Scope<select [(ngModel)]="preferenceScope"><option value="WHATSAPP_ALL">All WhatsApp messages</option><option value="WHATSAPP_MARKETING">Marketing only</option></select></label>
+            </div>
+            <label>Evidence<textarea [(ngModel)]="preferenceReason" placeholder="Where and when the customer gave this instruction"></textarea></label>
+            <button (click)="recordPreference()" [disabled]="loading||!preferenceReason.trim()">Record evidence</button>
+          </details>
+        </section>
         <section *ngIf="lead">
           <h3>Internal notes</h3>
           <ul><li *ngFor="let n of notes"><span><strong>{{n.redactedAt?'[Redacted]':n.body}}</strong><small>Internal · {{n.authorLabel}} · {{n.createdAt|date:'short'}}</small></span></li></ul>
@@ -99,26 +137,43 @@ import {FormsModule} from '@angular/forms';
     </section>
     <p class="notice error" *ngIf="error">{{error}}</p>
     <p class="notice" *ngIf="notice">{{notice}}</p>
-  </section>`
+  </section>`,
+  styles:[`.inline-status{background:#edf6f1;border-left:4px solid #4b8b73;border-radius:6px;padding:.65rem .8rem}.inline-status.error{background:#fff0ed;border-left-color:#a84438}.reply-composer{background:#f5f8f5;border:1px solid #dbe4dc;border-radius:10px;margin:1rem 0;padding:1rem}.reply-composer>label,.reply-composer details label{display:grid;gap:.4rem;margin:.65rem 0}.reply-composer textarea{min-height:90px;resize:vertical}.reply-composer details{margin-top:1rem}`]
 })
 export class Phase7Component implements OnChanges {
   private http=inject(HttpClient);
   @Input({required:true}) workspace='';
   tabs=[{id:'TEAM',label:'Team'},{id:'MINE',label:'Assigned to me'},{id:'UNASSIGNED',label:'Unassigned'},{id:'REVIEW',label:'Needs review'},{id:'CONNECTIONS',label:'Connections'}];
-  tab='TEAM';threads:any[]=[];thread:any;lead:any;notes:any[]=[];tasks:any[]=[];health:any[]=[];reviews:any[]=[];
+  tab='TEAM';threads:any[]=[];thread:any;lead:any;notes:any[]=[];tasks:any[]=[];health:any[]=[];reviews:any[]=[];eligibility:any;
   connection={wabaId:'',phoneNumberId:'',environment:'SANDBOX',accessToken:'',productionApproved:false};
-  reconnectTokens:Record<string,string>={};reviewReasons:Record<string,string>={};error='';notice='';loading=false;
+  reconnectTokens:Record<string,string>={};reviewReasons:Record<string,string>={};templateParameters:Record<string,string>={};
+  replyKind='FREE_FORM';replyText='';selectedTemplateKey='';requestId='';preference='OPT_IN';preferenceScope='WHATSAPP_ALL';preferenceReason='';
+  error='';notice='';loading=false;
   ngOnChanges(){if(this.workspace)this.refresh();}
   label(v:string){return v?.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());}
   names(v:any[]){return(v||[]).map(x=>x.displayName).join(', ')||'No collaborators';}
   get chronological(){return[...(this.thread?.messages||[])].reverse();}
   referral(v:any){return [v.channel,v.source_type||'Unknown source',v.headline,v.body,v.source_id,v.source_url,v.ctwa_clid].filter(Boolean).join(' · ');}
   attachmentUrl(id:string){return `/api/workspaces/${this.workspace}/attachments/${id}`;}
-  select(id:string){this.tab=id;this.thread=undefined;this.lead=undefined;this.refresh();}
+  select(id:string){this.tab=id;this.thread=undefined;this.lead=undefined;this.eligibility=undefined;this.refresh();}
   refresh(){this.clear();if(this.tab==='REVIEW')this.loadReviews();else if(this.tab==='CONNECTIONS')this.loadHealth();else this.loadInbox();}
   loadInbox(){this.get(`inbox?view=${this.tab}`,v=>this.threads=v.items);}
-  open(t:any){this.get(`inbox/${t.id}`,v=>{this.thread=v;this.lead=undefined;this.notes=[];this.tasks=[];this.post(`inbox/${t.id}/read`,{},()=>t.unread=false);if(v.leadId){this.get(`leads/${v.leadId}`,x=>this.lead=x);this.get(`leads/${v.leadId}/notes`,x=>this.notes=x);this.get(`leads/${v.leadId}/tasks`,x=>this.tasks=x.filter((q:any)=>q.status==='OPEN'));}});}
+  open(t:any){this.eligibility=undefined;this.resetDraft();this.get(`inbox/${t.id}`,v=>{this.thread=v;this.lead=undefined;this.notes=[];this.tasks=[];this.post(`inbox/${t.id}/read`,{},()=>t.unread=false);this.loadEligibility(false);if(v.leadId){this.get(`leads/${v.leadId}`,x=>this.lead=x);this.get(`leads/${v.leadId}/notes`,x=>this.notes=x);this.get(`leads/${v.leadId}/tasks`,x=>this.tasks=x.filter((q:any)=>q.status==='OPEN'));}});}
   older(){this.get(`inbox/${this.thread.id}?page=${this.thread.page+1}&size=${this.thread.size}`,v=>this.thread={...v,messages:[...this.thread.messages,...v.messages]});}
+  loadEligibility(refresh=false){if(!this.thread)return;this.get(`inbox/${this.thread.id}/reply-eligibility?refreshTemplates=${refresh}`,v=>{this.eligibility=v;if(!v.freeFormAllowed&&v.templateAllowed)this.chooseReplyKind('TEMPLATE');if(this.replyKind==='TEMPLATE'&&!this.selectedTemplateKey){const first=v.templates?.find((x:any)=>x.eligible);if(first){this.selectedTemplateKey=this.templateKey(first);this.templateChanged();}}});}
+  windowLabel(){if(!this.eligibility)return'';if(this.eligibility.windowOpen)return`Free-form window open until ${new Date(this.eligibility.windowExpiresAt).toLocaleString()}`;return'Template required outside the customer-service window';}
+  chooseReplyKind(kind:string){this.replyKind=kind;this.draftChanged();if(kind==='TEMPLATE'&&!this.selectedTemplateKey){const first=this.eligibility?.templates?.find((x:any)=>x.eligible);if(first){this.selectedTemplateKey=this.templateKey(first);this.templateChanged();}}}
+  templateKey(t:any){return`${t.name}|${t.language}`;}
+  get selectedTemplate(){return this.eligibility?.templates?.find((t:any)=>this.templateKey(t)===this.selectedTemplateKey);}
+  templateChanged(){this.templateParameters={};this.draftChanged();}
+  templatePreview(){const template=this.selectedTemplate;if(!template)return'';let preview=template.preview||'';for(const parameter of template.parameters||[]){const value=this.templateParameters[parameter.key]||`[${parameter.label}]`;const token=parameter.key.includes('.')?parameter.key.split('.').at(-1):parameter.key;preview=preview.replaceAll(`{{${token}}}`,value);}return preview;}
+  canSend(){if(this.replyKind==='FREE_FORM')return!!this.eligibility?.freeFormAllowed&&!!this.replyText.trim();const t=this.selectedTemplate;return!!this.eligibility?.templateAllowed&&!!t?.eligible&&(t.parameters||[]).every((p:any)=>!!this.templateParameters[p.key]?.trim());}
+  draftChanged(){this.requestId='';}
+  sendReply(){if(!this.canSend()||!this.thread)return;this.requestId=this.requestId||this.newRequestId();const template=this.selectedTemplate;const body={requestId:this.requestId,kind:this.replyKind,text:this.replyKind==='FREE_FORM'?this.replyText:null,templateName:template?.name||null,language:template?.language||null,parameters:this.replyKind==='TEMPLATE'?this.templateParameters:{}};this.post(`inbox/${this.thread.id}/replies`,body,v=>{this.notice=`Reply ${this.label(v.state)}. Reference ${v.correlationId}.`;this.resetDraft();this.reloadThread();});}
+  recordPreference(){const reason=this.preferenceReason.trim();if(!reason||!this.thread)return;this.post(`inbox/${this.thread.id}/messaging-preferences`,{preference:this.preference,scope:this.preferenceScope,reason},()=>{this.notice='Messaging preference evidence recorded.';this.preferenceReason='';this.loadEligibility(false);});}
+  private reloadThread(){const current={id:this.thread.id,unread:false};this.open(current);}
+  private resetDraft(){this.replyText='';this.selectedTemplateKey='';this.templateParameters={};this.requestId='';this.replyKind='FREE_FORM';}
+  private newRequestId(){return globalThis.crypto?.randomUUID?.()||`reply-${Date.now()}-${Math.random().toString(16).slice(2)}`;}
   loadHealth(){this.get('integrations/health',v=>this.health=v);}
   loadReviews(){this.get('integrations/reviews',v=>this.reviews=v);}
   connect(){if(!this.connection.wabaId||!this.connection.phoneNumberId||!this.connection.accessToken){this.error='WABA ID, phone number ID and access token are required.';return;}this.post('integrations/whatsapp',this.connection,v=>{this.connection.accessToken='';this.notice=v.verificationState==='VERIFIED'?'WhatsApp asset verified and connected.':v.latestError;this.loadHealth();});}

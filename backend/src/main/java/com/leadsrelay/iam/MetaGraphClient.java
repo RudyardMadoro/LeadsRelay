@@ -18,9 +18,19 @@ class MetaGraphClient {
     static final Set<String> REQUIRED_PERMISSIONS = Set.of("whatsapp_business_management", "whatsapp_business_messaging");
     record Verification(String displayNumber, String verifiedName, Set<String> permissions, boolean subscribed) {}
     record Media(byte[] bytes, String contentType, long size, String checksum) {}
+    record Template(String id, String name, String language, String category, String status,
+                    String parameterFormat, List<Map<String,Object>> components) {}
+    record SendResult(String providerMessageId) {}
+    enum SendOutcome { CONFIRMED_RETRYABLE, CONFIRMED_FAILURE, UNCERTAIN }
     static class GraphFailure extends RuntimeException {
         final boolean transientFailure;
         GraphFailure(String message, boolean transientFailure) { super(message); this.transientFailure=transientFailure; }
+    }
+    static class SendFailure extends RuntimeException {
+        final SendOutcome outcome; final String providerCode;
+        SendFailure(String message, SendOutcome outcome, String providerCode) {
+            super(message); this.outcome=outcome; this.providerCode=providerCode;
+        }
     }
 
     private final ObjectMapper json;
@@ -65,6 +75,53 @@ class MetaGraphClient {
             && (listRaw(x.get("subscribed_fields")).isEmpty() || listRaw(x.get("subscribed_fields")).stream().map(this::text).anyMatch("messages"::equals)));
         if (!subscribed) throw new GraphFailure("The WABA webhook subscription for messages could not be verified",false);
         return new Verification(text(phone.get("display_phone_number")),text(phone.get("verified_name")),Set.copyOf(scopes),true);
+    }
+
+    List<Template> templates(String wabaId, String accessToken) {
+        var templates=new ArrayList<Template>();
+        String next=path(wabaId)+"/message_templates?limit=250&fields=id,name,language,category,status,parameter_format,components";
+        for(int page=0;next!=null&&page<20;page++) {
+            Map<String,Object> response=getJson(next,accessToken);
+            for(Map<String,Object> value:list(response.get("data"))) {
+                String id=text(value.get("id")),name=text(value.get("name")),language=text(value.get("language"));
+                if(id==null||name==null||language==null)continue;
+                templates.add(new Template(id,name,language,Objects.requireNonNullElse(text(value.get("category")),"UNKNOWN"),
+                    Objects.requireNonNullElse(text(value.get("status")),"UNKNOWN"),
+                    Objects.requireNonNullElse(text(value.get("parameter_format")),"POSITIONAL").toUpperCase(Locale.ROOT),
+                    List.copyOf(list(value.get("components")))));
+            }
+            next=text(map(response.get("paging")).get("next"));
+        }
+        if(next!=null)throw new GraphFailure("The WhatsApp template list exceeded the supported pagination bound",false);
+        return List.copyOf(templates);
+    }
+
+    SendResult sendMessage(String phoneNumberId, String accessToken, Map<String,Object> payload) {
+        String body;
+        try { body=json.writeValueAsString(payload); }
+        catch(Exception e) { throw new SendFailure("Outbound message could not be encoded",SendOutcome.CONFIRMED_FAILURE,"ENCODING"); }
+        HttpRequest request=HttpRequest.newBuilder(URI.create(path(phoneNumberId)+"/messages")).timeout(Duration.ofSeconds(30))
+            .header("Authorization","Bearer "+accessToken).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8)).build();
+        HttpResponse<String> response;
+        try { response=http.send(request,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)); }
+        catch(Exception e) {
+            if(e instanceof InterruptedException)Thread.currentThread().interrupt();
+            throw new SendFailure("Provider response was not received; delivery is uncertain",SendOutcome.UNCERTAIN,"NO_RESPONSE");
+        }
+        Map<String,Object> value;
+        try { value=json.readValue(response.body(),new TypeReference<>(){}); }
+        catch(Exception e) { value=new LinkedHashMap<>(); }
+        if(response.statusCode()/100==2) {
+            String providerId=list(value.get("messages")).stream().map(x->text(x.get("id"))).filter(Objects::nonNull).findFirst().orElse(null);
+            if(providerId==null)throw new SendFailure("Provider accepted the request without a message identifier",SendOutcome.UNCERTAIN,"MISSING_MESSAGE_ID");
+            return new SendResult(providerId);
+        }
+        Map<String,Object> error=map(value.get("error"));String code=Objects.requireNonNullElse(text(error.get("code")),Integer.toString(response.statusCode()));
+        String message=Objects.requireNonNullElse(text(error.get("message")),"Provider rejected the outbound message");
+        SendOutcome outcome=response.statusCode()==429?SendOutcome.CONFIRMED_RETRYABLE:
+            response.statusCode()>=500?SendOutcome.UNCERTAIN:SendOutcome.CONFIRMED_FAILURE;
+        throw new SendFailure("Meta send failed: "+safe(message),outcome,code);
     }
 
     Media retrieveMedia(String mediaId, String accessToken, String expectedType) {

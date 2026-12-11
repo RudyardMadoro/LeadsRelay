@@ -26,6 +26,10 @@ app:
   webhook-max-attempts: ${WEBHOOK_MAX_ATTEMPTS:5}
   webhook-poll-ms: ${WEBHOOK_POLL_MS:2000}
   webhook-worker-enabled: ${WEBHOOK_WORKER_ENABLED:true}
+  outbound-dispatch-enabled: ${OUTBOUND_DISPATCH_ENABLED:false}
+  outbound-max-attempts: ${OUTBOUND_MAX_ATTEMPTS:5}
+  whatsapp-service-window-hours: ${WHATSAPP_SERVICE_WINDOW_HOURS:24}
+  meta-template-cache-minutes: ${META_TEMPLATE_CACHE_MINUTES:15}
   credential-encryption-key: ${CREDENTIAL_ENCRYPTION_KEY:local-development-key-change-me}
   meta-app-id: ${META_APP_ID:}
   meta-app-secret: ${META_APP_SECRET:}

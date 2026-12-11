@@ -22,14 +22,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 class WhatsAppService {
     private static final Logger log=LoggerFactory.getLogger(WhatsAppService.class);
     private static final Set<String> SUPPORTED=Set.of("TEXT","IMAGE","AUDIO","VOICE","VIDEO","DOCUMENT","STICKER");
-    private final JdbcTemplate db;private final IamService iam;private final ObjectMapper json;private final TransactionTemplate tx;
+    private final JdbcTemplate db;private final IamService iam;private final ObjectMapper json;private final TransactionTemplate tx;private final WhatsAppOutboundService outbound;
     private final MetaGraphClient meta;private final CredentialCipher credentials;private final String appSecret;private final String verifyToken;
     private final String appEnvironment;private final int mediaMaxAttempts;
 
-    WhatsAppService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,MetaGraphClient meta,CredentialCipher credentials,
+    WhatsAppService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,MetaGraphClient meta,CredentialCipher credentials,WhatsAppOutboundService outbound,
         @Value("${app.meta-app-secret:}")String appSecret,@Value("${app.meta-webhook-verify-token:}")String verifyToken,
         @Value("${app.meta-app-environment:primary}")String appEnvironment,@Value("${app.meta-media-max-attempts:5}")int mediaMaxAttempts){
-        this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.meta=meta;this.credentials=credentials;this.appSecret=appSecret;
+        this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.meta=meta;this.credentials=credentials;this.outbound=outbound;this.appSecret=appSecret;
         this.verifyToken=verifyToken;this.appEnvironment=appEnvironment;this.mediaMaxAttempts=mediaMaxAttempts;
     }
 
@@ -65,7 +65,7 @@ class WhatsAppService {
 
     void process(UUID wid,UUID connection,Map<String,Object> item){String kind=text(item.get("kind"));if("MESSAGE".equals(kind))ingest(wid,connection,item);else if("STATUS".equals(kind))status(wid,connection,map(item.get("status")));}
 
-    private void status(UUID wid,UUID connection,Map<String,Object> status){String providerId=text(status.get("id")),incoming=Objects.requireNonNullElse(text(status.get("status")),"unknown").toUpperCase(Locale.ROOT);if(providerId==null)return;db.update("update conversation_message set delivery_state=? where workspace_id=? and connection_id=? and provider_message_id=? and direction='OUTBOUND' and (delivery_state is null or case upper(coalesce(delivery_state,'')) when 'READ' then 5 when 'DELIVERED' then 4 when 'SENT' then 3 when 'ACCEPTED' then 2 when 'FAILED' then 1 else 0 end <= case ? when 'READ' then 5 when 'DELIVERED' then 4 when 'SENT' then 3 when 'ACCEPTED' then 2 when 'FAILED' then 1 else 0 end)",incoming,wid,connection,providerId,incoming);}
+    private void status(UUID wid,UUID connection,Map<String,Object> status){outbound.handleStatus(wid,connection,status);}
 
     private void ingest(UUID wid,UUID connection,Map<String,Object> item){
         Map<String,Object> source=map(item.get("message"));String type=Objects.requireNonNullElse(text(source.get("type")),"unsupported").toLowerCase(Locale.ROOT);String contentType=type.toUpperCase(Locale.ROOT),body=null,mediaId=null,mime=null,caption=null,filename=null,checksum=null;
@@ -82,7 +82,8 @@ class WhatsAppService {
         Choice choice=chooseConversation(wid,connection,contact,m,created,!weak.isEmpty());
         int inserted=db.update("insert into conversation_message(workspace_id,conversation_id,connection_id,provider,provider_message_id,direction,content_type,body,unavailable_attachment,provider_occurred_at,received_at,lead_id,sender_external_id,reply_to_provider_message_id,referral,provider_content,media_id,media_mime_type,media_caption,media_filename,provider_checksum,media_state) values(?,?,?,'WHATSAPP_CLOUD',?,'INBOUND',?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?,?,?,?) on conflict(connection_id,provider_message_id) do nothing",wid,choice.conversation,connection,m.providerMessage,m.contentType,m.body,!SUPPORTED.contains(m.contentType),offset(m.occurred),offset(m.received),choice.lead,m.participant,m.replyTo,m.referral==null?null:string(m.referral),string(m.providerContent),m.mediaId,m.mime,m.caption,m.filename,m.checksum,m.mediaId==null?"NONE":"PENDING");if(inserted==0)return;
         UUID messageId=db.queryForObject("select id from conversation_message where connection_id=? and provider_message_id=?",UUID.class,connection,m.providerMessage);
-        db.update("update conversation set latest_customer_at=?,updated_at=current_timestamp where id=?",offset(m.occurred),choice.conversation);
+        db.update("update conversation set latest_customer_at=greatest(coalesce(latest_customer_at,?::timestamptz),?::timestamptz),updated_at=current_timestamp where id=?",offset(m.occurred),offset(m.occurred),choice.conversation);
+        outbound.recordInboundPreference(wid,contact,connection,choice.conversation,messageId,m.body,m.occurred);
         if(m.mediaId!=null)db.update("insert into private_attachment(workspace_id,conversation_id,message_id,connection_id,media_id,original_filename,content_type,provider_checksum) values(?,?,?,?,?,?,?,?) on conflict(message_id) do nothing",wid,choice.conversation,messageId,connection,m.mediaId,m.filename,m.mime,m.checksum);if(!SUPPORTED.contains(m.contentType))db.update("update conversation_message set media_state='UNAVAILABLE' where id=?",messageId);
         if(!weak.isEmpty())createReview(wid,choice.conversation,messageId,contact,"POSSIBLE_CONTACT_MATCH","Possible contacts match only weak name or phone signals",weak);else if(choice.reviewType!=null)createReview(wid,choice.conversation,messageId,contact,choice.reviewType,choice.reviewReason,List.of());
         if(choice.lead!=null)addActivity(wid,choice.lead,choice.conversation,messageId,m);db.update("update integration_connection set last_inbound_at=current_timestamp where id=?",connection);

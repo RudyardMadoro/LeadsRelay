@@ -80,6 +80,13 @@ public class IamService {
     public void switchWorkspace(String raw, UUID wid) { Identity u=identity(raw); requireActive(u,wid,null); db.update("update user_session set active_workspace_id=? where token_hash=?",wid,hash(raw)); }
 
     Access require(String raw, UUID wid, String permission) { return requireActive(identity(raw),wid,permission); }
+    Access requireMembership(UUID wid, UUID membershipId, String permission) {
+        var rows=db.query("select m.user_id,u.email,u.display_name,m.role::text,m.delegated_permissions from workspace_membership m join app_user u on u.id=m.user_id where m.workspace_id=? and m.id=? and m.status='ACTIVE'",
+            (rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),array(rs.getArray(5))},wid,membershipId);
+        if(rows.isEmpty()) throw hidden(); Object[] r=rows.getFirst(); Set<String> p=effective((String)r[3],(Set<String>)r[4]);
+        if(permission!=null && !p.contains(permission)) throw forbidden();
+        return new Access(new Identity((UUID)r[0],(String)r[1],(String)r[2]),membershipId,wid,(String)r[3],p);
+    }
     private Access requireActive(Identity u, UUID wid, String permission) {
         var rows=db.query("select id,role::text,delegated_permissions from workspace_membership where workspace_id=? and user_id=? and status='ACTIVE'",
             (rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),array(rs.getArray(3))},wid,u.id());

@@ -45,7 +45,7 @@ jobs:
         run: |
           for attempt in {1..30}; do curl --fail --silent http://localhost:8080/actuator/health && break; sleep 2; done
           curl --fail --silent http://localhost:8080/actuator/health | grep '"status":"UP"'
-          curl --fail --silent http://localhost:8080/actuator/flyway | grep 'V9__harden_assignment_and_webhook_integrity.sql'
+          curl --fail --silent http://localhost:8080/actuator/flyway | grep 'V10__create_whatsapp_outbound_pilot.sql'
       - name: Upload log on failure
         if: failure()
         uses: actions/upload-artifact@v4
