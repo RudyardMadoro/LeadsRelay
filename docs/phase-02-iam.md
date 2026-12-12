@@ -6,6 +6,12 @@ LeadsRelay uses server-managed opaque sessions. Passwords are Argon2id hashes. A
 
 Every protected request resolves the session and then reloads the requested workspace membership. Workspace IDs sent by clients are requested context, never authority. Suspension or membership revocation therefore blocks the next request without waiting for session expiry while other active workspace memberships continue to work. Inaccessible cross-workspace objects return the same `404 NOT_FOUND` response as missing objects.
 
+## Local first-login provisioning
+
+Public self-registration is absent. On a fresh database, an operator must call `POST /api/bootstrap` with the configured `X-Bootstrap-Secret` to create a workspace and its first verified administrator atomically. The password must contain 12 to 200 characters. The administrator then signs into the Angular frontend with the exact email and password supplied to bootstrap; a successful `POST /api/auth/login` creates the normal opaque session cookie.
+
+Spring Boot may print `Using generated security password` during local startup because its development user-details auto-configuration is present. That value is not part of the LeadsRelay identity model and cannot replace the bootstrapped application credential. Local operators should ignore it and follow the bootstrap procedure in the root README.
+
 ## Default permission matrix
 
 All unspecified capabilities default to denied. Explicit delegated permissions may add capability, but a non-admin grantor cannot grant a role or permission beyond their own authority.

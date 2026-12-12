@@ -1,6 +1,6 @@
 # Phase 2 progress — workspaces, users and access control
 
-Last updated: 10 December 2026 (Africa/Johannesburg).
+Last updated: 11 December 2026 (Africa/Johannesburg).
 
 ## Status and requirements
 
@@ -30,9 +30,9 @@ The integration fixture creates two workspaces for one identity plus additional 
 
 ## Local verification
 
-1. Copy `.env.example` to `.env`, set a strong `BOOTSTRAP_SECRET`, start PostgreSQL, and start the backend with JDK 21 as documented in the README.
-2. Call `POST /api/bootstrap` using `X-Bootstrap-Secret` and create the first workspace administrator.
-3. Run `npm start` in `frontend`, sign in, select the workspace, create a team and issue an invitation.
+1. Copy `.env.example` to `.env`, set a strong `BOOTSTRAP_SECRET`, start PostgreSQL, and start the backend with JDK 21 as documented in the README. `JAVA_HOME` must identify the JDK installation directory, not its `bin` child.
+2. Confirm `/actuator/health` reports the application and database `UP`, then call `POST /api/bootstrap` using `X-Bootstrap-Secret` and create the first workspace administrator with a password of at least 12 characters. Ignore Spring's generated development password; it is not a LeadsRelay login.
+3. Run `npm start` in `frontend`, open `http://localhost:4200`, and sign in with the exact email and password supplied to bootstrap. Select the workspace, create a team and issue an invitation.
 4. Create the invited verified identity through the operator bootstrap (it may own a separate test workspace), sign in as that identity, paste the development token and accept it.
 5. Suspend that new membership from the admin session. Its next request to that workspace is denied, while its other workspace remains available. Reactivate deliberately and inspect the audit tab.
 

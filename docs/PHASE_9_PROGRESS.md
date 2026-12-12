@@ -30,12 +30,15 @@ The reply request accepts the stable ID in `Idempotency-Key` or `requestId`; the
 
 - `backend\mvnw.cmd -Dtest=WhatsAppOutboundIntegrationTests test`: **passed**, 4 tests. Covers service-window boundaries, approved/ineligible templates and parameters, pre-dispatch opt-out, handover visibility, access denial, idempotency, provider response loss without resend, correlation/unmatched callbacks, and duplicate/out-of-order statuses.
 - `backend\mvnw.cmd --batch-mode clean verify`: **passed**, 40 tests, 0 failures/errors/skips. Every Spring test database migrated fresh through V10.
+- `backend\mvnw.cmd -Dtest=DemoDataSeederTests test`: **passed**, 1 test. A fresh V10 database receives login-ready, representative Phase 1–9 demo data; a second seed run preserves the expected counts without duplicates.
 - `MigrationCompatibilityTests`: **passed** inside the full run, upgrading representative V8 inbox data through V9/V10 without changing existing task, reminder, conversation, message or lead links.
 - `frontend\npm run lint`: **passed**.
 - `frontend\npm test -- --watch=false --browsers=ChromeHeadless`: **passed**, 3 tests.
 - `frontend\npm run build`: **passed**, production bundle generated.
 
 The local frontend commands reported that Node 23.5.0 is an odd-numbered non-LTS release. Verification passed, but the documented Node 22.12+ LTS runtime remains the supported development/CI choice.
+
+During the demo-seed follow-up on 11 December 2026, a full regression rerun had no assertion failures but one disposable PostgreSQL container timed out while starting for `WhatsAppInboundIntegrationTests`. The isolated retry then passed all 8 inbound tests. This was treated as a Docker/Testcontainers startup interruption rather than an application failure.
 
 ## Live pilot
 

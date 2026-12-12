@@ -8,22 +8,26 @@ Because the repository began with requirements only, Phase 1 uses a single repos
 
 ## Windows PowerShell setup
 
-Prerequisites: Git, JDK 21 with `JAVA_HOME` set to that installation, Node.js 22.12 or newer (Node 24 is also supported by Angular 21), npm 10+, Docker Desktop with Compose v2, and PowerShell 7. A global Maven installation is not required.
+Prerequisites: Git, JDK 21 with `JAVA_HOME` set to the JDK installation directory (for example `C:\Program Files\Java\jdk-21`, not its `bin` directory), Node.js 22.12 or newer (Node 24 is also supported by Angular 21), npm 10+, Docker Desktop with Compose v2, and PowerShell 7. A global Maven installation is not required.
 
 ```powershell
 git clone https://github.com/RudyardMadoro/LeadsRelay.git
 Set-Location .\LeadsRelay
 Copy-Item .env.example .env
 docker compose --env-file .env up -d postgres
-docker compose ps
+docker compose --env-file .env ps
 ```
 
 Docker Compose reads `.env`. The backend reads the same named variables from the current process, so import the safe local file before starting it:
 
 ```powershell
-Get-Content .env | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
-  $name, $value = $_ -split '=', 2
-  Set-Item -Path "Env:$name" -Value $value
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'
+Get-Content -LiteralPath .env | ForEach-Object {
+  $line = $_.Trim()
+  if ($line -and -not $line.StartsWith('#')) {
+    $name, $value = $line -split '=', 2
+    Set-Item -Path "Env:$name" -Value $value
+  }
 }
 Set-Location .\backend
 .\mvnw.cmd spring-boot:run
@@ -49,6 +53,47 @@ It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
 docker compose exec postgres psql -U leadsrelay -d leadsrelay -c "select version, description, success from flyway_schema_history order by installed_rank;"
 ```
+
+## First local login (Phase 2 bootstrap)
+
+Public registration is intentionally disabled. A fresh database therefore has no application login until an operator creates the first workspace administrator. The random `Using generated security password` value that Spring may print during startup is framework development output; it is **not** a LeadsRelay frontend credential.
+
+With the backend running, open another PowerShell window and call the bootstrap endpoint. Use the value configured as `BOOTSTRAP_SECRET`; `local-bootstrap-only` is the repository's local fallback when the setting is absent. Replace the example identity and password as needed. Passwords must be between 12 and 200 characters, and the workspace slug must contain only lowercase letters, digits and hyphens.
+
+```powershell
+$bootstrapSecret = 'local-bootstrap-only' # Replace if BOOTSTRAP_SECRET has a different value.
+$headers = @{ 'X-Bootstrap-Secret' = $bootstrapSecret }
+$body = @{
+  workspaceName = 'Local Test Workspace'
+  slug = 'local-test'
+  email = 'admin@local.test'
+  displayName = 'Local Administrator'
+  password = 'LeadsRelayLocal!2026'
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri 'http://localhost:8080/api/bootstrap' `
+  -Headers $headers `
+  -ContentType 'application/json' `
+  -Body $body
+```
+
+Open `http://localhost:4200` and sign in with the exact email and password supplied in the request (`admin@local.test` and `LeadsRelayLocal!2026` in this example). An operator may use the same verified email and password to bootstrap another workspace; this adds a membership to the existing identity. The development invitation endpoint returns its one-time token in the response as a local mail sink. See [Phase 2 IAM design](docs/phase-02-iam.md) and [Phase 2 progress](docs/PHASE_2_PROGRESS.md).
+
+### Optional demo data for Phases 1–9
+
+For broader local UI testing, enable the explicit demo seeder for one backend start:
+
+```powershell
+$env:DEMO_SEED_ENABLED = 'true'
+$env:DEMO_SEED_PASSWORD = 'LeadsRelayDemo!2026'
+$env:OUTBOUND_DISPATCH_ENABLED = 'false'
+Set-Location C:\codes\LeadsRelay\backend
+.\mvnw.cmd spring-boot:run
+```
+
+The idempotent seed creates the `LeadsRelay Demo` workspace, four role-based users, six leads across the pipeline, assignments, notes, follow-up tasks, reminders and two simulated WhatsApp conversations with delivered outbound history. Sign in with `admin@demo.local` and `LeadsRelayDemo!2026`. The simulated connection is not live Meta evidence and must never be used with outbound dispatch enabled. See the [local demo seed guide](docs/local-demo-seed.md) for all users, contents, verification and reset instructions.
 
 ## Tests and builds
 
@@ -86,20 +131,11 @@ This deletes local development data. Start the backend twice and inspect `/actua
 - Port busy: local PostgreSQL uses host port `55432` by default to avoid common `5432`/`5433` conflicts. Find a process with `Get-NetTCPConnection -LocalPort 55432,8080,4200 -ErrorAction SilentlyContinue`. Stop the owning process or change `POSTGRES_PORT`, `BACKEND_PORT`, or run `npm start -- --port 4201`. Keep `DATABASE_URL` consistent when changing the database port.
 - PostgreSQL not ready: run `docker compose ps` and `docker compose logs postgres`; wait for the health state before starting the backend.
 - Migration failure: run `docker compose logs postgres` and restart the backend with `-Dspring-boot.run.arguments=--logging.level.org.flywaydb=DEBUG`. Fix the new migration; never enable ORM auto-update or manually alter a shared schema.
-- Java error: confirm `java -version` reports 21 and set `$env:JAVA_HOME` to the JDK directory (for example `C:\Program Files\Java\jdk-21`).
+- Java error: confirm `java -version` reports 21 and set `$env:JAVA_HOME` to the JDK directory (for example `C:\Program Files\Java\jdk-21`, not `C:\Program Files\Java\jdk-21\bin`).
 - Node error: `node --version` must satisfy Angular's supported range. Reinstall Node 22 LTS or 24 LTS, then rerun `npm ci`.
+- Login rejected on a fresh database: create the first administrator through `/api/bootstrap`, then use the email and password from that request. Do not use Spring's generated development password.
+- Demo login rejected: confirm the seed log contains `demo.seed.ready`, use the configured `DEMO_SEED_PASSWORD`, and restart the normal backend after changing seed settings.
+- `HikariPool` thread-starvation or clock-leap warning after the computer sleeps: check `/actuator/health`. If the API and database are `UP`, the warning is informational; otherwise restart the backend.
 
 See [Meta readiness](docs/phase-01-meta-readiness.md), [Phase 1 progress](docs/PHASE_01_PROGRESS.md), [Phase 8 WhatsApp Cloud API setup](docs/phase-08-whatsapp-cloud-api.md), and the [Phase 9 pilot runbook](docs/phase-09-whatsapp-outbound-pilot.md).
-
-## Phase 2 local bootstrap and sign-in
-
-Public registration is intentionally disabled. Set a non-default `BOOTSTRAP_SECRET`, start PostgreSQL and the backend, then atomically create a workspace and its first verified administrator:
-
-```powershell
-$headers = @{ 'X-Bootstrap-Secret' = $env:BOOTSTRAP_SECRET }
-$body = @{ workspaceName='Acme'; slug='acme'; email='admin@acme.test'; displayName='Acme Admin'; password='replace-with-a-long-password' } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/bootstrap -Headers $headers -ContentType application/json -Body $body
-```
-
-An operator may use the same verified email and password to bootstrap another workspace; this adds a membership to the existing identity. Start the Angular app and open `http://localhost:4200` to sign in, switch workspaces, manage members/teams/invitations and read audit events. The development invitation endpoint returns the one-time token in its response as a local mail sink. See [Phase 2 IAM design](docs/phase-02-iam.md) and [Phase 2 progress](PHASE_2_PROGRESS.md).
 

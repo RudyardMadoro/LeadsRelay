@@ -30,6 +30,8 @@ app:
   outbound-max-attempts: ${OUTBOUND_MAX_ATTEMPTS:5}
   whatsapp-service-window-hours: ${WHATSAPP_SERVICE_WINDOW_HOURS:24}
   meta-template-cache-minutes: ${META_TEMPLATE_CACHE_MINUTES:15}
+  demo-seed-enabled: ${DEMO_SEED_ENABLED:false}
+  demo-seed-password: ${DEMO_SEED_PASSWORD:LeadsRelayDemo!2026}
   credential-encryption-key: ${CREDENTIAL_ENCRYPTION_KEY:local-development-key-change-me}
   meta-app-id: ${META_APP_ID:}
   meta-app-secret: ${META_APP_SECRET:}
