@@ -39,7 +39,9 @@ app:
   meta-app-environment: ${META_APP_ENVIRONMENT:primary}
   meta-api-version: ${META_API_VERSION:v27.0}
   meta-base-url: ${META_BASE_URL:https://graph.facebook.com}
+  facebook-page-credentials: ${FACEBOOK_PAGE_CREDENTIALS:}
   meta-media-max-bytes: ${META_MEDIA_MAX_BYTES:26214400}
+  facebook-raw-retention-days: ${FACEBOOK_RAW_RETENTION_DAYS:30}
   meta-media-max-attempts: ${META_MEDIA_MAX_ATTEMPTS:5}
 management:
   endpoints:

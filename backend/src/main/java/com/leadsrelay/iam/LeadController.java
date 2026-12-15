@@ -44,6 +44,12 @@ public class LeadController {
     @PostMapping("/leads/{id}/lost") Object lost(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.loseAuthorized(token(r),wid,id,b.reason,b.version);}
     @PostMapping("/leads/{id}/reopen") Object reopen(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.reopenAuthorized(token(r),wid,id,b.reason,b.version);}
     @GetMapping("/pipeline") Object pipeline(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign){return leads.scopedPipeline(token(r),wid,search,serviceId,intakeSource,campaign);}
-    @GetMapping("/leads") Object list(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign,@RequestParam(required=false)String status,@RequestParam(defaultValue="false")boolean assignedToMe,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size){return leads.scopedList(token(r),wid,search,serviceId,intakeSource,campaign,status,page,size,assignedToMe);}
+    @GetMapping("/leads") Object list(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,
+        @RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign,
+        @RequestParam(required=false)String status,@RequestParam(defaultValue="false")boolean assignedToMe,@RequestParam(defaultValue="0")int page,
+        @RequestParam(defaultValue="25")int size,@RequestParam(required=false)String pageId,@RequestParam(required=false)String formId,
+        @RequestParam(required=false)java.time.LocalDate submittedFrom,@RequestParam(required=false)java.time.LocalDate submittedTo) {
+        return leads.scopedList(token(r),wid,search,serviceId,intakeSource,campaign,status,page,size,assignedToMe,pageId,formId,submittedFrom,submittedTo);
+    }
     private String token(HttpServletRequest r){if(r.getCookies()!=null)for(Cookie c:r.getCookies())if(IamService.COOKIE.equals(c.getName()))return c.getValue();return null;}
 }

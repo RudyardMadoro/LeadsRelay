@@ -1,6 +1,6 @@
 # LeadsRelay
 
-LeadsRelay is an independent lead-management product for service providers. The current implementation includes workspace IAM, manual lead and pipeline workflows, assignment/handover, follow-up work, reporting foundations, a durable shared inbox, Phase 8 inbound capture, and Phase 9 durable WhatsApp replies and approved templates through the official WhatsApp Cloud API. Other Meta channels remain later-phase work.
+LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
 ## Implementation defaults
 
@@ -47,7 +47,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V10` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V13` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -110,11 +110,11 @@ npm test
 npm run build
 ```
 
-No Meta credential is needed for fixture-backed local tests or CI. A live inbound or outbound check needs the server configuration and authorised test asset described in [Phase 8 WhatsApp Cloud API setup](docs/phase-08-whatsapp-cloud-api.md) and the [Phase 9 pilot runbook](docs/phase-09-whatsapp-outbound-pilot.md). Deployment secrets belong in the deployment platform or GitHub environment secrets, never in the repository, fixtures, logs or evidence.
+No Meta credential is needed for fixture-backed local tests or CI. A live inbound or outbound check needs the server configuration and authorised test asset described in [Phase 8 WhatsApp Cloud API setup](docs/phase-08-whatsapp-cloud-api.md) and the [Phase 9 pilot runbook](docs/phase-09-whatsapp-outbound-pilot.md). Deployment secrets belong in the deployment platform or GitHub environment secrets, never in the repository, fixtures, logs or evidence. For Facebook Instant Forms, follow the [Page setup and API guide](docs/FACEBOOK_LEAD_ADS_SETUP.md), [mapping guide](docs/FACEBOOK_FORM_MAPPING.md), [troubleshooting guide](docs/FACEBOOK_LEAD_ADS_TROUBLESHOOTING.md) and [Phase 10 verification report](docs/PHASE_10_PROGRESS.md).
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V10` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp capture and outbound messaging schema.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V13` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, Facebook forms, mapping revisions and submission schema.
 
 To prove repeatability against a fresh local database, remove only the named development volume and restart:
 
@@ -124,7 +124,7 @@ docker volume rm leadsrelay_leadsrelay-postgres
 docker compose --env-file .env up -d postgres
 ```
 
-This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V10` as applied with no pending migration.
+This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V13` as applied with no pending migration.
 
 ## Troubleshooting
 

@@ -1,0 +1,66 @@
+<section [attr.aria-label]="reviewOnly?'Submission review queue':'Submission history'">
+  <h3>{{reviewOnly?'Review queue':'Submission history'}}</h3>
+  <form (ngSubmit)="load(0)" class="filters">
+    <label>Search submissions<input name="search" type="search" [(ngModel)]="criteria.search" placeholder="Submission or customer"></label>
+    <label>Facebook Page<select name="page" [(ngModel)]="criteria.pageId" (ngModelChange)="criteria.formId=''"><option value="">All Pages</option><option *ngFor="let p of filters.pages" [value]="p.id">{{p.name}}</option></select></label>
+    <label>Instant Form<select name="form" [(ngModel)]="criteria.formId"><option value="">All forms</option><option *ngFor="let f of formChoices" [value]="f.id">{{f.name}}</option></select></label>
+    <label>Status<select name="status" [(ngModel)]="criteria.status"><option value="">All statuses</option><option *ngFor="let s of statuses" [value]="s">{{label(s)}}</option></select></label>
+    <label>Failure category<input name="failure" [(ngModel)]="criteria.failureCategory" placeholder="e.g. MAPPING_REQUIRED"></label>
+    <label>Campaign<input name="campaign" [(ngModel)]="criteria.campaign" placeholder="Campaign name or ID"></label>
+    <label>Submitted from<input name="from" type="date" [(ngModel)]="criteria.submittedFrom"></label>
+    <label>Submitted through<input name="through" type="date" [(ngModel)]="criteria.submittedTo"></label>
+    <label>Retry eligibility<select name="eligible" [(ngModel)]="criteria.retryEligible"><option value="">Any eligibility</option><option value="true">Eligible</option><option value="false">Ineligible</option></select></label>
+    <label>Order<select name="sort" [(ngModel)]="criteria.sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+    <button [disabled]="pending('mutation')">Apply filters</button>
+  </form>
+  <p class="feedback error" *ngIf="error" role="alert">{{error}}</p>
+  <p class="feedback" *ngIf="notice" role="status">{{notice}}</p>
+  <p *ngIf="busy" role="status">Loading submission information…</p>
+  <p *ngIf="!rows.length&&!busy&&!error" class="empty">{{reviewOnly?'No submissions need review for these filters.':'No submissions match these filters.'}}</p>
+  <div *ngIf="rows.length" class="table-scroll" role="region" aria-label="Submissions" tabindex="0"><table>
+    <thead><tr><th>Submission</th><th>Page / form</th><th>Customer</th><th>Campaign</th><th>Status / reason</th><th>Attempts</th><th>Age</th></tr></thead>
+    <tbody><tr *ngFor="let row of rows">
+      <td><button (click)="open(row.id)" [disabled]="pending('mutation')">{{row.externalLeadId}}</button><small>{{(row.submittedAt||row.receivedAt)|date:'medium'}}</small></td>
+      <td>{{row.pageName||row.pageId}}<small>{{row.formName||row.formId||'Unknown'}}</small></td>
+      <td>{{row.customerName||'Unknown'}}<small>{{[row.maskedEmail,row.maskedPhone].join(' ')}}</small></td>
+      <td>{{row.campaignName||row.campaignId||'Unknown'}}</td>
+      <td>{{label(row.status)}}<small>{{row.failureReason}}</small></td>
+      <td>{{row.attemptCount}}<small *ngIf="row.lastAttemptAt">Last {{row.lastAttemptAt|date:'short'}}</small><small *ngIf="row.nextAttemptAt">Next {{row.nextAttemptAt|date:'short'}}</small></td>
+      <td>{{age(row.receivedAt)}}</td>
+    </tr></tbody>
+  </table></div>
+  <div class="pager" *ngIf="total>size"><button (click)="load(page-1)" [disabled]="!page">Previous</button><span>Page {{page+1}} · {{total}} submissions</span><button (click)="load(page+1)" [disabled]="(page+1)*size>=total">Next</button></div>
+  <article class="inset" *ngIf="detail as d" aria-label="Submission details">
+    <div class="heading"><div><h3>Submission {{d.externalLeadId}}</h3><small>{{label(d.status)}} · Reference {{d.correlationId}}</small></div><button (click)="detail=undefined" [disabled]="pending('mutation')">Close details</button></div>
+    <button *ngIf="d.leadId" (click)="openLead.emit(d.leadId)">Open resulting lead</button>
+    <p *ngIf="d.failureReason" class="feedback error">{{label(d.failureCategory)}} · {{d.failureReason}}</p>
+    <p *ngIf="d.providerErrorReference">Provider error reference · {{d.providerErrorReference}}</p>
+    <ul *ngIf="d.errors?.length" aria-label="Validation errors"><li *ngFor="let issue of d.errors">{{issue}}</li></ul>
+    <app-facebook-answers [detail]="d"></app-facebook-answers>
+    <h4>Processing history</h4>
+    <p>{{d.retrievalAttempts}} retrieval attempts · {{d.attemptCount}} total attempts</p>
+    <small *ngIf="d.mappingVersionId">Mapping version {{d.mappingVersionId}}</small>
+    <ul class="timeline"><li *ngFor="let h of d.history"><span><strong>{{label(h.action)}}</strong><small>{{h.occurredAt|date:'medium'}} · {{h.actorLabel||'Integration'}} · {{label(h.status)}}</small>{{h.reason}}</span></li></ul>
+    <section *ngIf="actionable"><h4>Resolve submission</h4>
+      <p>{{guidance(d.failureCategory)}}</p>
+      <button *ngIf="canConfigure" (click)="editForm.emit(d)">{{d.instantFormId&&hasRetrieved?'Correct form mapping':'Manage Facebook Page'}}</button>
+      <div class="toolbar"><label>Find another contact<input type="search" [(ngModel)]="contactSearch" placeholder="Name, email or phone"></label>
+        <button [disabled]="!contactSearch.trim()||busy" (click)="searchContacts()">Search contacts</button></div>
+      <div class="grid">
+        <label>Contact<select [ngModel]="contactChoice" (ngModelChange)="chooseContact($event)"><option value="">Apply identity matching</option><option value="new">Create a separate contact</option><option *ngFor="let c of contactMatches" [value]="c.id">{{c.displayName}} · {{c.matchReasons.join(', ')}}</option></select></label>
+        <label>Opportunity<select [(ngModel)]="leadChoice"><option value="">Apply opportunity matching</option><option value="new">Create a distinct opportunity</option><option *ngFor="let l of leadMatches" [value]="l.id">{{l.title}}</option></select></label>
+        <label>Service<select [(ngModel)]="serviceId"><option value="">Use configured service</option><option *ngFor="let s of services" [value]="s.id">{{s.name}}</option></select></label>
+        <label>Resolution reason<textarea rows="2" [(ngModel)]="reason" maxlength="500" placeholder="Explain the decision"></textarea></label>
+      </div>
+      <details><summary>Supply missing answers</summary><div class="toolbar">
+        <label>Source question<input [(ngModel)]="answerKey" list="fb-answer-keys" placeholder="Source field identifier"><datalist id="fb-answer-keys"><option *ngFor="let a of d.questionLabels|keyvalue" [value]="a.key">{{a.value}}</option><option *ngFor="let a of d.answers|keyvalue" [value]="a.key"></option></datalist></label>
+        <button [disabled]="!answerKey.trim()" (click)="addOverride()">Add answer</button>
+      </div><div *ngFor="let v of overrides;let i=index" class="toolbar"><label>{{v.key}} (one value per line)<textarea [(ngModel)]="v.text"></textarea></label><button (click)="overrides.splice(i,1)">Remove</button></div></details>
+      <label *ngIf="unidentified"><input type="checkbox" [(ngModel)]="discardUnidentifiedAnswers"> Discard malformed answers with no usable question identifier when applying this resolution.</label>
+      <div class="toolbar"><button *ngIf="!hasRetrieved" [disabled]="!reason.trim()||busy" (click)="act('retry')">Retry retrieval</button>
+        <button *ngIf="hasRetrieved" [disabled]="!reason.trim()||busy" (click)="act('reprocess')">Reprocess with current mapping</button>
+        <button *ngIf="hasRetrieved" class="primary" [disabled]="!reason.trim()||busy" (click)="act('resolve')">Apply resolution</button>
+        <button [disabled]="!reason.trim()||busy" (click)="act('dismiss')">Dismiss submission</button></div>
+    </section>
+  </article>
+</section>

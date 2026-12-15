@@ -15,8 +15,10 @@ class CredentialCipher {
     private static final byte[] CONTEXT = "LeadsRelay/Meta/v1".getBytes(StandardCharsets.UTF_8);
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
+    private final boolean productionKey;
 
     CredentialCipher(@Value("${app.credential-encryption-key:local-development-key-change-me}") String material) {
+        this.productionKey = material.strip().length() >= 32 && !"local-development-key-change-me".equals(material);
         try {
             this.key = new SecretKeySpec(MessageDigest.getInstance("SHA-256")
                 .digest(material.getBytes(StandardCharsets.UTF_8)), "AES");
@@ -24,6 +26,8 @@ class CredentialCipher {
             throw new IllegalStateException("Credential encryption is unavailable", e);
         }
     }
+
+    boolean hasProductionKey() { return productionKey; }
 
     String encrypt(String cleartext) {
         if (cleartext == null || cleartext.isBlank()) throw new IllegalArgumentException("Credential is required");

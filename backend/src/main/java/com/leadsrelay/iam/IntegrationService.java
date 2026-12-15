@@ -22,10 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class IntegrationService {
  private static final Logger log=LoggerFactory.getLogger(IntegrationService.class);
  private final JdbcTemplate db; private final IamService iam; private final ObjectMapper json; private final TransactionTemplate tx; private final WhatsAppService whatsApp; private final WhatsAppOutboundService outbound; private final LeadAccessPolicy accessPolicy;
- private final String fixtureSecret; private final int maxAttempts;
- IntegrationService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,WhatsAppService whatsApp,WhatsAppOutboundService outbound,LeadAccessPolicy accessPolicy,
+ private final String fixtureSecret; private final int maxAttempts; private final FacebookWebhookService facebook;
+ IntegrationService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,WhatsAppService whatsApp,WhatsAppOutboundService outbound,LeadAccessPolicy accessPolicy,FacebookWebhookService facebook,
    @Value("${app.fixture-webhook-secret:local-fixture-webhook-only}") String fixtureSecret,
-   @Value("${app.webhook-max-attempts:5}") int maxAttempts){this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.whatsApp=whatsApp;this.outbound=outbound;this.accessPolicy=accessPolicy;this.fixtureSecret=fixtureSecret;this.maxAttempts=maxAttempts;}
+   @Value("${app.webhook-max-attempts:5}") int maxAttempts){this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.whatsApp=whatsApp;this.outbound=outbound;this.accessPolicy=accessPolicy;this.facebook=facebook;this.fixtureSecret=fixtureSecret;this.maxAttempts=maxAttempts;}
 
  public String verifyWhatsAppCallback(String mode,String challenge,String token){return whatsApp.verifyCallback(mode,challenge,token);}
  public Map<String,Object> receiveWhatsApp(String signature,byte[] raw){return whatsApp.receive(signature,raw);}
@@ -58,18 +58,83 @@ public class IntegrationService {
   int completed=0; for(UUID id:ids)if(processOne(id))completed++; return completed;
  }
 
- boolean processOne(UUID id){
-  try{return Boolean.TRUE.equals(tx.execute(s->{
-   var rows=db.query("select workspace_id,connection_id,item_payload::text,attempt_count,provider from webhook_item where id=? and state in('PENDING','RETRY_SCHEDULED') for update skip locked",(r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getInt(4),r.getString(5)},id);if(rows.isEmpty())return false;
-   Object[] row=rows.getFirst(); UUID wid=(UUID)row[0],connection=(UUID)row[1];int attempt=(int)row[3]+1;String provider=(String)row[4];
-   db.update("update webhook_item set state='PROCESSING',processing_started_at=current_timestamp,attempt_count=? where id=?",attempt,id);
-   Map<String,Object> item;try{item=json.readValue((String)row[2],new TypeReference<>(){});}catch(Exception e){return fail(id,attempt,"Malformed item",false);}
-   if(Boolean.TRUE.equals(item.get("transientFailure")))return fail(id,attempt,"Fixture transient failure",true);
-   if("FIXTURE".equals(provider)){if(text(item.get("messageId"))==null||text(item.get("participantId"))==null)return fail(id,attempt,"Missing message or participant identity",false);ingest(wid,connection,item);}else if("WHATSAPP_CLOUD".equals(provider))whatsApp.process(wid,connection,item);else return fail(id,attempt,"Unsupported integration provider",false);
-   db.update("update webhook_item set state='COMPLETED',completed_at=current_timestamp,failure_reason=null where id=?",id);
-   db.update("update integration_connection set last_success_at=current_timestamp,latest_error=null where id=?",connection);
-   log.info("webhook.processed provider={} item={} attempt={}",provider,id,attempt);return true;
-  }));}catch(Exception e){log.error("webhook.processing_failed item={} type={}",id,e.getClass().getSimpleName());tx.executeWithoutResult(s->{var a=db.queryForObject("select attempt_count from webhook_item where id=?",Integer.class,id);fail(id,a==null?1:a+1,redact(e),true);});return false;}
+ private enum Work { COMPLETE, NEXT_PHASE, INCOMPLETE }
+ private record Item(UUID workspace, UUID connection, String payload, int attempt, String provider) {}
+
+ boolean processOne(UUID id) {
+  for (int phase=0; phase<2; phase++) {
+   try {
+    Work result=tx.execute(s->processClaim(id));
+    if(result!=Work.NEXT_PHASE) return result==Work.COMPLETE;
+   } catch(Exception e) {
+    log.error("webhook.processing_failed item={} type={}",id,e.getClass().getSimpleName());
+    // The failed transaction rolled back. A different worker may already have completed its claim.
+    tx.executeWithoutResult(s->{
+     Item item=claim(id);
+     if(item==null)return;
+     if(FacebookWebhookService.PROVIDER.equals(item.provider())) {
+      facebook.rolledBackAttempt(item.workspace(),id);
+      facebookFailure(id,item,new FacebookLeadAdsClient.Failure("PROCESSING",redact(e),true,0));
+     } else fail(id,item.attempt(),redact(e),true);
+    });
+    return false;
+   }
+  }
+  return false;
+ }
+
+ private Item claim(UUID id) {
+  return db.query("""
+    select workspace_id,connection_id,item_payload::text,attempt_count,provider from webhook_item
+    where id=? and state in('PENDING','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp for update skip locked
+    """,(r,n)->new Item(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getInt(4)+1,r.getString(5)),id)
+    .stream().findFirst().orElse(null);
+ }
+
+ private Work processClaim(UUID id) {
+  Item claim=claim(id);
+  if(claim==null) return Work.INCOMPLETE;
+  db.update("update webhook_item set state='PROCESSING',processing_started_at=current_timestamp,attempt_count=? where id=?",claim.attempt(),id);
+  Map<String,Object> item;
+  try { item=json.readValue(claim.payload(),new TypeReference<>(){}); }
+  catch(Exception e) { fail(id,claim.attempt(),"Malformed item",false); return Work.INCOMPLETE; }
+  switch(claim.provider()) {
+   case "FIXTURE" -> {
+    if(Boolean.TRUE.equals(item.get("transientFailure"))) { fail(id,claim.attempt(),"Fixture transient failure",true); return Work.INCOMPLETE; }
+    if(text(item.get("messageId"))==null || text(item.get("participantId"))==null) {
+     fail(id,claim.attempt(),"Missing message or participant identity",false); return Work.INCOMPLETE;
+    }
+    ingest(claim.workspace(),claim.connection(),item);
+   }
+   case "WHATSAPP_CLOUD" -> whatsApp.process(claim.workspace(),claim.connection(),item);
+   case FacebookWebhookService.PROVIDER -> {
+    try {
+     if(!facebook.process(claim.workspace(),claim.connection(),id,item))return Work.NEXT_PHASE;
+    } catch(FacebookLeadAdsClient.Failure failure) {
+     facebookFailure(id,claim,failure);
+     return Work.INCOMPLETE;
+    }
+   }
+   default -> { fail(id,claim.attempt(),"Unsupported integration provider",false); return Work.INCOMPLETE; }
+  }
+  db.update("update webhook_item set state='COMPLETED',completed_at=current_timestamp,processing_started_at=null,failure_reason=null where id=?",id);
+  if (!FacebookWebhookService.PROVIDER.equals(claim.provider()) || Boolean.TRUE.equals(db.queryForObject(
+          "select exists(select 1 from facebook_lead_submission where id=? and status='COMPLETED')",Boolean.class,id)))
+   db.update("update integration_connection set last_success_at=current_timestamp,latest_error=case when test_ready or provider<>'FACEBOOK_LEAD_ADS' then null else latest_error end where id=?",claim.connection());
+  log.info("webhook.processed provider={} item={} attempt={}",claim.provider(),id,claim.attempt());
+  return Work.COMPLETE;
+ }
+
+ private void facebookFailure(UUID id, Item claim, FacebookLeadAdsClient.Failure failure) {
+  boolean retry=failure.retry && claim.attempt()<maxAttempts;
+  fail(id,claim.attempt(),failure.getMessage(),retry);
+  if (retry) {
+   long bound=Math.min(300,1L<<Math.min(claim.attempt()+1,12));
+   long jittered=java.util.concurrent.ThreadLocalRandom.current().nextLong(Math.max(1,bound/2),bound+1);
+   db.update("update webhook_item set next_attempt_at=clock_timestamp()+(? * interval '1 second') where id=?",
+           Math.max(jittered,failure.retryAfterSeconds),id);
+  }
+  facebook.failed(claim.workspace(),claim.connection(),id,failure,retry);
  }
 
  private boolean fail(UUID id,int attempt,String reason,boolean retry){boolean again=retry&&attempt<maxAttempts;long seconds=Math.min(300,1L<<Math.min(attempt,8));db.update("update webhook_item set state=?::integration_state,attempt_count=greatest(attempt_count,?),next_attempt_at=current_timestamp+(? * interval '1 second'),processing_started_at=null,failure_reason=? where id=?",again?"RETRY_SCHEDULED":"QUARANTINED",attempt,seconds,reason,id);db.update("update integration_connection set latest_error=? where id=(select connection_id from webhook_item where id=?)",reason,id);log.warn("webhook.failed item={} retry={} attempt={} reason={}",id,again,attempt,reason);return false;}
@@ -95,7 +160,7 @@ public class IntegrationService {
  @Transactional public void link(String token,UUID wid,UUID conversation,UUID lead,String reason){var a=iam.require(token,wid,"MANAGE_SALES");requireConversation(a,conversation);if(db.queryForObject("select count(*) from lead l join conversation c on c.workspace_id=l.workspace_id and c.contact_id=l.contact_id where l.workspace_id=? and l.id=? and c.id=?",Integer.class,wid,lead,conversation)==0)throw bad("A conversation can only be linked to an opportunity for the same contact");UUID old=db.queryForObject("select lead_id from conversation where workspace_id=? and id=?",UUID.class,wid,conversation);if(Objects.equals(old,lead))return;db.update("update conversation set lead_id=?,link_state='LINKED',link_reason=null,updated_at=current_timestamp where workspace_id=? and id=?",lead,wid,conversation);db.update("update conversation_message set lead_id=? where workspace_id=? and conversation_id=?",lead,wid,conversation);db.update("insert into lead_activity(workspace_id,lead_id,event_type,actor_user_id,actor_label,details) values(?,?,'CONVERSATION_LINKED',?,?,jsonb_strip_nulls(jsonb_build_object('conversationId',?,'previousLeadId',?,'reason',?)))",wid,lead,a.user().id(),a.user().name(),conversation,old,reason);iam.audit(wid,a.user().id(),"CONVERSATION_LINKED","conversation",conversation,map("previousLeadId",old,"leadId",lead),reason);}
  public List<Map<String,Object>> health(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select c.id,c.provider,c.display_name,c.external_asset_id,c.environment::text,c.verification_state,c.enabled,c.last_receipt_at,c.last_success_at,c.latest_error,count(*) filter(where i.state='RETRY_SCHEDULED'),count(*) filter(where i.state='QUARANTINED'),c.waba_id,c.business_display_number,c.api_version,c.required_permissions,c.webhook_subscribed,c.test_ready,c.production_ready,c.verified_at,c.last_inbound_at from integration_connection c left join webhook_item i on i.connection_id=c.id where c.workspace_id=? group by c.id order by c.environment,c.display_name",(r,n)->map("id",r.getObject(1),"channel",r.getString(2),"name",r.getString(3),"assetId",r.getString(4),"environment",r.getString(5),"verificationState",r.getString(6),"enabled",r.getBoolean(7),"lastReceiptAt",r.getObject(8),"lastSuccessAt",r.getObject(9),"latestError",r.getString(10),"retryCount",r.getLong(11),"quarantineCount",r.getLong(12),"wabaId",r.getString(13),"businessDisplayNumber",r.getString(14),"apiVersion",r.getString(15),"permissions",Arrays.asList((String[])r.getArray(16).getArray()),"webhookSubscribed",r.getBoolean(17),"testReady",r.getBoolean(18),"productionReady",r.getBoolean(19),"verifiedAt",r.getObject(20),"lastInboundAt",r.getObject(21)),wid);}
  public List<Map<String,Object>> failures(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select id,external_asset_id,state::text,attempt_count,next_attempt_at,failure_reason,created_at from webhook_item where workspace_id=? and state in('RETRY_SCHEDULED','QUARANTINED') order by created_at desc",(r,n)->map("id",r.getObject(1),"assetId",r.getString(2),"state",r.getString(3),"attemptCount",r.getInt(4),"nextAttemptAt",r.getObject(5),"failureReason",r.getString(6),"createdAt",r.getObject(7)),wid);}
- @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled)",id,wid);if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
+ @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.provider<>'FACEBOOK_LEAD_ADS' and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled)",id,wid);if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
  @Transactional public Map<String,Object> createFixtureConnection(String token,UUID wid,String appEnvironment,String asset,String name){var a=iam.require(token,wid,"MANAGE_SALES");UUID id=UUID.randomUUID();db.update("insert into integration_connection(id,workspace_id,provider,app_environment,environment,external_asset_id,display_name,secret_ciphertext) values(?,?,'FIXTURE',?,'FIXTURE',?,?,?)",id,wid,appEnvironment,asset,name,"configured-by-server");iam.audit(wid,a.user().id(),"INTEGRATION_CONNECTED","integration_connection",id,Map.of("provider","FIXTURE","assetId",asset),null);return Map.of("id",id,"assetId",asset);}
  public int processDueMedia(){return whatsApp.processMedia();}
  public ResponseEntity<byte[]> attachment(String token,UUID wid,UUID id){return whatsApp.attachment(token,wid,id);}

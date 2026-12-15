@@ -7,8 +7,6 @@ import java.security.MessageDigest;
 import java.sql.ResultSet;
 import java.time.*;
 import java.util.*;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,20 +21,20 @@ class WhatsAppService {
     private static final Logger log=LoggerFactory.getLogger(WhatsAppService.class);
     private static final Set<String> SUPPORTED=Set.of("TEXT","IMAGE","AUDIO","VOICE","VIDEO","DOCUMENT","STICKER");
     private final JdbcTemplate db;private final IamService iam;private final ObjectMapper json;private final TransactionTemplate tx;private final WhatsAppOutboundService outbound;
-    private final MetaGraphClient meta;private final CredentialCipher credentials;private final String appSecret;private final String verifyToken;
+    private final MetaGraphClient meta;private final CredentialCipher credentials;private final MetaWebhookAuth webhookAuth;
     private final String appEnvironment;private final int mediaMaxAttempts;
 
     WhatsAppService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,MetaGraphClient meta,CredentialCipher credentials,WhatsAppOutboundService outbound,
-        @Value("${app.meta-app-secret:}")String appSecret,@Value("${app.meta-webhook-verify-token:}")String verifyToken,
+        MetaWebhookAuth webhookAuth,
         @Value("${app.meta-app-environment:primary}")String appEnvironment,@Value("${app.meta-media-max-attempts:5}")int mediaMaxAttempts){
-        this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.meta=meta;this.credentials=credentials;this.outbound=outbound;this.appSecret=appSecret;
-        this.verifyToken=verifyToken;this.appEnvironment=appEnvironment;this.mediaMaxAttempts=mediaMaxAttempts;
+        this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.meta=meta;this.credentials=credentials;this.outbound=outbound;this.webhookAuth=webhookAuth;
+        this.appEnvironment=appEnvironment;this.mediaMaxAttempts=mediaMaxAttempts;
     }
 
-    String verifyCallback(String mode,String challenge,String supplied){if(!"subscribe".equals(mode)||verifyToken.isBlank()||!constantEquals(verifyToken,supplied))throw new ApiException(HttpStatus.FORBIDDEN,"CALLBACK_VERIFICATION_FAILED","Meta callback verification failed");return Objects.toString(challenge,"");}
+    String verifyCallback(String mode,String challenge,String supplied){return webhookAuth.verify(mode,challenge,supplied);}
 
     Map<String,Object> receive(String signature,byte[] raw){
-        if(appSecret.isBlank()||!validSignature(raw,signature,appSecret))throw new ApiException(HttpStatus.UNAUTHORIZED,"INVALID_SIGNATURE","Invalid webhook signature");
+        webhookAuth.authenticate(signature,raw);
         Map<String,Object> envelope=parse(raw);if(!"whatsapp_business_account".equals(text(envelope.get("object"))))throw bad("Unexpected webhook object");
         try{return Objects.requireNonNull(tx.execute(s->{
             UUID receipt=UUID.randomUUID();String receiptAt=Instant.now().toString();db.update("insert into webhook_receipt(id,provider,app_environment,payload,payload_sha256) values(?,'WHATSAPP_CLOUD',?,?::jsonb,?)",receipt,appEnvironment,utf8(raw),sha256(raw));int accepted=0,deduplicated=0;
@@ -141,8 +139,6 @@ class WhatsAppService {
     private Map<String,String> contactNames(Object raw){var result=new HashMap<String,String>();for(Object value:list(raw)){Map<String,Object> contact=map(value);String id=text(contact.get("wa_id")),name=text(map(contact.get("profile")).get("name"));if(id!=null&&name!=null)result.put(id,name);}return result;}
     private OffsetDateTime occurred(Object seconds){Instant i=instant(seconds);return i==null?null:offset(i);}private Instant instant(Object seconds){try{return seconds==null?null:Instant.ofEpochSecond(Long.parseLong(seconds.toString()));}catch(Exception e){return null;}}private Instant receiptInstant(Object value){try{return value==null?Instant.now():Instant.parse(value.toString());}catch(Exception e){return Instant.now();}}private OffsetDateTime offset(Instant i){return OffsetDateTime.ofInstant(i,ZoneOffset.UTC);}
     private Map<String,Object> parse(byte[] raw){try{return json.readValue(raw,new TypeReference<>(){});}catch(Exception e){throw bad("Malformed webhook payload");}}
-    private boolean validSignature(byte[] raw,String supplied,String secret){if(supplied==null||!supplied.startsWith("sha256="))return false;try{Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));return MessageDigest.isEqual(HexFormat.of().formatHex(mac.doFinal(raw)).getBytes(StandardCharsets.US_ASCII),supplied.substring(7).getBytes(StandardCharsets.US_ASCII));}catch(Exception e){throw new IllegalStateException(e);}}
-    private boolean constantEquals(String expected,String actual){return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),Objects.toString(actual,"").getBytes(StandardCharsets.UTF_8));}
     private String string(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}}private byte[] bytes(Object value){return string(value).getBytes(StandardCharsets.UTF_8);}private String utf8(byte[] value){return new String(value,StandardCharsets.UTF_8);}private String sha256(byte[] value){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value));}catch(Exception e){throw new IllegalStateException(e);}}
     private String safeFilename(String value){return value.replaceAll("[\\r\\n\\\"\\\\/]","_").replaceAll("[^A-Za-z0-9._ -]","_");}private String lastFour(String value){return value==null?"unknown":value.substring(Math.max(0,value.length()-4));}
     private String text(Object value){return value==null||value.toString().isBlank()?null:value.toString().trim();}@SuppressWarnings("unchecked")private Map<String,Object> map(Object value){return value instanceof Map<?,?> m?(Map<String,Object>)m:new LinkedHashMap<>();}private List<?> list(Object value){return value instanceof List<?> l?l:List.of();}private List<UUID> uuidArray(java.sql.Array value)throws java.sql.SQLException{return value==null?List.of():Arrays.asList((UUID[])value.getArray());}

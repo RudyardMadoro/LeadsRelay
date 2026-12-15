@@ -1,0 +1,14 @@
+{
+  "id":"LEAD_ID","form_id":"form-42","created_time":"2026-12-12T08:00:00+0000",
+  "ad_id":"90071992547409930001","ad_name":"Test creative","adset_id":"set-12","adset_name":"Test set",
+  "campaign_id":"campaign-24","campaign_name":"Winter enquiries","platform":"instagram","is_organic":false,
+  "custom_disclaimer_responses":[{"checkbox_key":"test_statement","is_checked":false}],
+  "field_data":[
+    {"name":"full_name","values":["Test Person"]},
+    {"name":"email","values":[" Example@EXAMPLE.TEST "]},
+    {"name":"phone_number","values":["+27 82 000 0042"]},
+    {"name":"estimated_budget","values":["42.50"]},
+    {"name":"preferred_date","values":["2027-02-16"]},
+    {"name":"interests","values":["Installation","Support"]}
+  ]
+}
