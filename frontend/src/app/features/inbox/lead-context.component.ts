@@ -1,19 +1,19 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, input } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { catchError, distinctUntilChanged, forkJoin, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, combineLatest, map, of, startWith, Subject, switchMap } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { StatusBadgeComponent } from '../../shared/components/ui';
 import { LeadApi } from '../leads/lead-api.service';
+import { NotesComponent } from '../tasks/notes.component';
 import { WorkApi } from '../tasks/work-api.service';
 import { dueLabel } from '../tasks/work.models';
 import { describeReferral, Thread } from './inbox.models';
 
 @Component({
   selector: 'app-lead-context',
-  imports: [DatePipe, RouterLink, StatusBadgeComponent],
+  imports: [NotesComponent, RouterLink, StatusBadgeComponent],
   templateUrl: './lead-context.component.html',
   styles: `
     section { padding: 1rem; border-bottom: 1px solid var(--border); }
@@ -30,14 +30,18 @@ export class LeadContextComponent {
   readonly thread = input.required<Thread>();
   readonly referral = describeReferral;
   readonly dueLabel = dueLabel;
-  readonly context = toSignal(toObservable(computed(() => this.thread().leadId)).pipe(
-    distinctUntilChanged(),
-    switchMap(id => id ? this.leads.detail(id).pipe(
-      switchMap(lead => forkJoin({
-        notes: this.work.notes(id),
-        tasks: this.work.tasks(id).pipe(map(tasks => tasks.filter(task => task.status === 'OPEN')))
-      }).pipe(map(({notes, tasks}) => ({lead, notes, tasks, error: ''})))),
-      catchError(e => of({lead: null, notes: [], tasks: [], error: errorMessage(e)})),
+  readonly retry = new Subject<void>();
+  readonly context = toSignal(combineLatest([
+    toObservable(computed(() => this.thread().leadId)),
+    this.retry.pipe(startWith(null))
+  ]).pipe(
+    switchMap(([id]) => id ? this.leads.detail(id).pipe(
+      switchMap(lead => this.work.tasks(id).pipe(
+        map(tasks => ({lead, tasks: tasks.filter(task => task.status === 'OPEN'), error: ''})),
+        catchError(e => of({lead, tasks: [], error: errorMessage(e)})),
+        startWith({lead, tasks: null, error: ''})
+      )),
+      catchError(e => of({lead: null, tasks: [], error: errorMessage(e)})),
       startWith(null)
     ) : of(null))
   ));

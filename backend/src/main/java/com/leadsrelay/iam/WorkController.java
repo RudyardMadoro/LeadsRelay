@@ -16,7 +16,11 @@ public class WorkController {
  record TaskUpdate(@NotBlank @Size(max=300) String title,@NotBlank @Size(max=100) String taskType,@NotBlank String priority,@NotNull LocalDateTime dueLocal,@NotNull UUID assigneeMembershipId,@NotNull @PositiveOrZero Long version){}
  record VersionInput(@NotNull @PositiveOrZero Long version){}
  @GetMapping("/leads/{lead}/notes") Object notes(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID lead){return work.notes(token(r),wid,lead);}
- @PostMapping("/leads/{lead}/notes") @ResponseStatus(HttpStatus.CREATED) Object addNote(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID lead,@Valid @RequestBody NoteInput b){return work.addNote(token(r),wid,lead,b.body);}
+ @PostMapping("/leads/{lead}/notes") @ResponseStatus(HttpStatus.CREATED)
+ Object addNote(HttpServletRequest r, @PathVariable UUID wid, @PathVariable UUID lead, @Valid @RequestBody NoteInput b,
+                @RequestHeader(value="Idempotency-Key", required=false) UUID requestId) {
+     return work.addNote(token(r), wid, lead, b.body, requestId);
+ }
  @PutMapping("/leads/{lead}/notes/{id}") Object editNote(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID lead,@PathVariable UUID id,@Valid @RequestBody NoteInput b,@RequestParam long version){return work.editNote(token(r),wid,lead,id,b.body,version);}
  @DeleteMapping("/leads/{lead}/notes/{id}") Object redactNote(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID lead,@PathVariable UUID id,@RequestParam long version){return work.redactNote(token(r),wid,lead,id,version);}
  @GetMapping("/leads/{lead}/tasks") Object tasks(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID lead){return work.leadTasks(token(r),wid,lead);}

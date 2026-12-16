@@ -1,44 +1,61 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { catchError, EMPTY, Observable, startWith, Subject, switchMap } from 'rxjs';
-import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
-import { WorkApi } from './work-api.service';
 import { WorkDialogComponent } from '../../shared/components/work-dialog.component';
+import { noteControl, NoteDraft, NoteDrafts, noteLimit } from './note-drafts.service';
+import { NotePreviewComponent } from './note-preview.component';
+import { WorkApi } from './work-api.service';
 import { InternalNote } from './work.models';
-
-function noteControl() {
-  return new FormControl('', {
-    nonNullable: true, validators: [Validators.required, Validators.pattern(/\S/), Validators.maxLength(10000)]
-  });
-}
 
 @Component({
   selector: 'app-notes',
-  imports: [AvatarComponent, DatePipe, FormsModule, ReactiveFormsModule, WorkDialogComponent],
+  imports: [AvatarComponent, DatePipe, FormsModule, ReactiveFormsModule, WorkDialogComponent, NotePreviewComponent],
   templateUrl: './notes.component.html',
   styleUrl: './notes.component.scss'
 })
 export class NotesComponent implements OnInit {
   private readonly api = inject(WorkApi);
   private readonly destroy = inject(DestroyRef);
-  private readonly manager = inject(SessionService).can('MANAGE_SALES');
-  private readonly own = new Set<string>();
+  private readonly injector = inject(Injector);
+  private readonly drafts = inject(NoteDrafts);
+  private readonly editor = viewChild<ElementRef<HTMLTextAreaElement>>('editor');
+  private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
   readonly leadId = input.required<string>();
+  readonly conversationId = input<string>();
   readonly changed = output<void>();
   readonly reload = new Subject<void>();
   readonly items = signal<InternalNote[] | null>(null);
-  readonly draft = noteControl();
+  readonly canWrite = this.drafts.canWrite;
+  readonly limit = noteLimit;
+  readonly composing = signal(false);
+  readonly notice = signal('');
+  readonly recent = 3;
+  readonly pageSize = 10;
+  readonly visibleCount = signal(this.recent);
+  readonly visible = computed(() => this.conversationId() ? this.items()?.slice(0, this.visibleCount()) : this.items());
+  draft!: NoteDraft;
   readonly editedBody = noteControl();
   readonly editing = signal<InternalNote | null>(null);
   readonly redacting = signal<InternalNote | null>(null);
   readonly error = signal('');
-  readonly saving = signal(false);
+  private readonly changing = signal(false);
+  readonly saving = computed(() => this.changing() || this.draft.saving());
 
   ngOnInit() {
+    this.draft = this.drafts.open(this.leadId(), this.conversationId());
+    this.composing.set(!!this.draft.body.value);
+    this.draft.created.pipe(takeUntilDestroyed(this.destroy)).subscribe(note => {
+      // A return to this thread may have started a GET before the POST committed.
+      if (!this.items()) this.reload.next();
+      this.items.update(notes => [note, ...(notes ?? []).filter(item => item.id !== note.id)]);
+      this.closeEditor();
+      this.notice.set('Internal note saved.');
+      this.changed.emit();
+    });
     this.reload.pipe(
       startWith(null),
       switchMap(() => {
@@ -54,8 +71,40 @@ export class NotesComponent implements OnInit {
   }
 
   canChange(note: InternalNote) {
-    // GET /notes only returns the author's display label. Never infer ownership from a name.
-    return !note.redactedAt && (this.manager || this.own.has(note.id));
+    return this.canWrite() && !note.redactedAt && note.canChange;
+  }
+
+  add() {
+    this.notice.set('');
+    this.composing.set(true);
+    afterNextRender(() => {
+      const editor = this.editor()?.nativeElement;
+      editor?.focus();
+      editor?.form?.scrollIntoView({block: 'nearest'});
+    }, {injector: this.injector});
+  }
+
+  cancel() {
+    if (this.draft.saving()) return;
+    this.draft.body.reset();
+    this.closeEditor();
+  }
+
+  private closeEditor() {
+    const form = this.editor()?.nativeElement.form;
+    this.composing.set(false);
+    if (form?.contains(form.ownerDocument.activeElement)) {
+      afterNextRender(() => this.addButton()?.nativeElement.focus({preventScroll: true}), {injector: this.injector});
+    }
+  }
+
+  shortcut(event: KeyboardEvent) {
+    if (event.key !== 'Enter') return;
+    event.stopPropagation();
+    if (!event.isComposing && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      this.post();
+    }
   }
 
   edit(note: InternalNote) {
@@ -64,39 +113,36 @@ export class NotesComponent implements OnInit {
   }
 
   post() {
-    if (this.draft.invalid) return;
-    this.save(this.api.saveNote(this.leadId(), this.draft.value.trim()), true);
+    if (this.saving() || !this.items() || this.draft.body.invalid) return;
+    this.notice.set('');
+    this.drafts.post(this.draft);
   }
 
   update(note: InternalNote) {
     if (!this.canChange(note) || this.editedBody.invalid) return;
-    this.save(this.api.saveNote(this.leadId(), this.editedBody.value.trim(), note));
+    this.save(this.api.saveNote(this.leadId(), this.editedBody.value.trim(), {existing: note}));
   }
 
   redact(note: InternalNote) {
     if (this.canChange(note)) this.save(this.api.redact(this.leadId(), note));
   }
 
-  private save(request: Observable<InternalNote>, creating = false) {
+  private save(request: Observable<InternalNote>) {
     if (this.saving()) return;
-    this.saving.set(true);
+    this.changing.set(true);
     this.error.set('');
+    this.notice.set('');
     request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: note => {
-        if (creating) {
-          this.own.add(note.id);
-          this.draft.reset();
-        }
-        this.items.update(notes => creating ? [note, ...(notes ?? [])] :
-          (notes ?? []).map(item => item.id === note.id ? note : item));
-        this.saving.set(false);
+        this.items.update(notes => (notes ?? []).map(item => item.id === note.id ? note : item));
+        this.changing.set(false);
         this.editing.set(null);
         this.redacting.set(null);
         this.editedBody.reset();
         this.changed.emit();
       },
       error: err => {
-        this.saving.set(false);
+        this.changing.set(false);
         this.editing.set(null);
         this.redacting.set(null);
         this.error.set(errorMessage(err));

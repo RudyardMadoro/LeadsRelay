@@ -1,6 +1,7 @@
 package com.leadsrelay.iam;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -19,11 +20,79 @@ public class WorkService {
  private ZoneId zone(UUID wid){String z=db.queryForObject("select timezone from workspace where id=?",String.class,wid);try{return ZoneId.of(z);}catch(Exception e){throw bad("The workspace timezone is invalid");}}
  private Instant due(UUID wid,LocalDateTime local){return local.atZone(zone(wid)).toInstant();}
 
- public List<Map<String,Object>> notes(String token,UUID wid,UUID lead){access(token,wid,lead);return db.query("select id,author_label,body,created_at,edited_at,redacted_at,version from internal_note where workspace_id=? and lead_id=? order by created_at desc,id desc",(r,n)->map("id",r.getObject(1),"authorLabel",r.getString(2),"body",Objects.toString(r.getString(3),""),"createdAt",r.getObject(4),"editedAt",r.getObject(5),"redactedAt",r.getObject(6),"version",r.getLong(7),"internal",true),wid,lead);}
- @Transactional public Map<String,Object> addNote(String token,UUID wid,UUID lead,String body){var a=access(token,wid,lead);UUID id=UUID.randomUUID();db.update("insert into internal_note(id,workspace_id,lead_id,author_user_id,author_label,body) values(?,?,?,?,?,?)",id,wid,lead,a.user().id(),a.user().name(),body.trim());event(wid,lead,"INTERNAL_NOTE_ADDED",a,Map.of("noteId",id,"internal",true));iam.audit(wid,a.user().id(),"INTERNAL_NOTE_ADDED","internal_note",id,Map.of("leadId",lead),null);return notes(token,wid,lead).getFirst();}
- @Transactional public Map<String,Object> editNote(String token,UUID wid,UUID lead,UUID id,String body,long version){var a=access(token,wid,lead);int n=db.update("update internal_note set body=?,edited_at=current_timestamp,version=version+1 where workspace_id=? and lead_id=? and id=? and redacted_at is null and version=? and (author_user_id=? or ?)",body.trim(),wid,lead,id,version,a.user().id(),a.permissions().contains("MANAGE_SALES"));if(n==0)throw conflict();event(wid,lead,"INTERNAL_NOTE_EDITED",a,Map.of("noteId",id,"internal",true));iam.audit(wid,a.user().id(),"INTERNAL_NOTE_EDITED","internal_note",id,Map.of("leadId",lead),null);return oneNote(token,wid,lead,id);}
- @Transactional public Map<String,Object> redactNote(String token,UUID wid,UUID lead,UUID id,long version){var a=access(token,wid,lead);int n=db.update("update internal_note set body=null,redacted_at=current_timestamp,redacted_by=?,version=version+1 where workspace_id=? and lead_id=? and id=? and redacted_at is null and version=? and (author_user_id=? or ?)",a.user().id(),wid,lead,id,version,a.user().id(),a.permissions().contains("MANAGE_SALES"));if(n==0)throw conflict();event(wid,lead,"INTERNAL_NOTE_REDACTED",a,Map.of("noteId",id,"internal",true));iam.audit(wid,a.user().id(),"INTERNAL_NOTE_REDACTED","internal_note",id,Map.of("leadId",lead),null);return oneNote(token,wid,lead,id);}
- private Map<String,Object> oneNote(String token,UUID wid,UUID lead,UUID id){return notes(token,wid,lead).stream().filter(x->x.get("id").equals(id)).findFirst().orElseThrow(this::hidden);}
+ private static final String NOTE_CHANGE_ALLOWED = "redacted_at is null and (author_user_id=? or ?)";
+ private static final Set<String> NOTE_WRITERS = Set.of("WORKSPACE_ADMIN","SALES_MANAGER","SALES_REPRESENTATIVE");
+
+ private IamService.Access noteWriter(String token, UUID wid, UUID lead) {
+     var actor = access(token, wid, lead);
+     if (!NOTE_WRITERS.contains(actor.role())) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "You cannot change internal notes");
+     return actor;
+ }
+
+ public List<Map<String,Object>> notes(String token, UUID wid, UUID lead) {
+     return readNotes(token, wid, lead, null);
+ }
+
+ private Map<String,Object> oneNote(String token, UUID wid, UUID lead, UUID id) {
+     return readNotes(token, wid, lead, id).stream().findFirst().orElseThrow(this::hidden);
+ }
+
+ private List<Map<String,Object>> readNotes(String token, UUID wid, UUID lead, UUID id) {
+     var actor = access(token, wid, lead);
+     return db.query("select id,author_label,body,created_at,edited_at,redacted_at,version," + NOTE_CHANGE_ALLOWED
+             + " as can_change from internal_note where workspace_id=? and lead_id=? and (?::uuid is null or id=?)"
+             + " order by created_at desc,id desc",
+         (r,n) -> map("id",r.getObject("id"),"authorLabel",r.getString("author_label"),
+             "body",Objects.toString(r.getString("body"),""),"createdAt",r.getObject("created_at"),
+             "editedAt",r.getObject("edited_at"),"redactedAt",r.getObject("redacted_at"),
+             "version",r.getLong("version"),"internal",true,"canChange",NOTE_WRITERS.contains(actor.role()) && r.getBoolean("can_change")),
+         actor.user().id(),actor.permissions().contains("MANAGE_SALES"),wid,lead,id,id);
+ }
+
+ @Transactional public Map<String,Object> addNote(String token, UUID wid, UUID lead, String body) {
+     return addNote(token, wid, lead, body, null);
+ }
+
+ @Transactional public Map<String,Object> addNote(String token, UUID wid, UUID lead, String body, UUID requestId) {
+     var actor = noteWriter(token, wid, lead);
+     // Scope retries to the authenticated author and lead. The primary key serializes concurrent retries.
+     UUID id = requestId == null ? UUID.randomUUID() : UUID.nameUUIDFromBytes(
+         (wid + ":" + lead + ":" + actor.user().id() + ":" + requestId).getBytes(StandardCharsets.UTF_8));
+     String text = body.trim();
+     int created = db.update("insert into internal_note(id,workspace_id,lead_id,author_user_id,author_label,body)"
+             + " values(?,?,?,?,?,?) on conflict(id) do nothing",
+         id,wid,lead,actor.user().id(),actor.user().name(),text);
+     var note = oneNote(token,wid,lead,id);
+     if (created == 1) {
+         event(wid,lead,"INTERNAL_NOTE_ADDED",actor,Map.of("noteId",id,"internal",true));
+         iam.audit(wid,actor.user().id(),"INTERNAL_NOTE_ADDED","internal_note",id,Map.of("leadId",lead),null);
+     } else if (!text.equals(note.get("body"))) {
+         throw new ApiException(HttpStatus.CONFLICT,"NOTE_CHANGED","This note has already been saved and differs from your draft. Refresh notes to review it.");
+     }
+     return note;
+ }
+
+ @Transactional public Map<String,Object> editNote(String token, UUID wid, UUID lead, UUID id, String body, long version) {
+     var actor = noteWriter(token, wid, lead);
+     int n = db.update("update internal_note set body=?,edited_at=current_timestamp,version=version+1"
+             + " where workspace_id=? and lead_id=? and id=? and version=? and " + NOTE_CHANGE_ALLOWED,
+         body.trim(),wid,lead,id,version,actor.user().id(),actor.permissions().contains("MANAGE_SALES"));
+     if (n == 0) throw conflict();
+     event(wid,lead,"INTERNAL_NOTE_EDITED",actor,Map.of("noteId",id,"internal",true));
+     iam.audit(wid,actor.user().id(),"INTERNAL_NOTE_EDITED","internal_note",id,Map.of("leadId",lead),null);
+     return oneNote(token,wid,lead,id);
+ }
+
+ @Transactional public Map<String,Object> redactNote(String token, UUID wid, UUID lead, UUID id, long version) {
+     var actor = noteWriter(token, wid, lead);
+     int n = db.update("update internal_note set body=null,redacted_at=current_timestamp,redacted_by=?,version=version+1"
+             + " where workspace_id=? and lead_id=? and id=? and version=? and " + NOTE_CHANGE_ALLOWED,
+         actor.user().id(),wid,lead,id,version,actor.user().id(),actor.permissions().contains("MANAGE_SALES"));
+     if (n == 0) throw conflict();
+     event(wid,lead,"INTERNAL_NOTE_REDACTED",actor,Map.of("noteId",id,"internal",true));
+     iam.audit(wid,actor.user().id(),"INTERNAL_NOTE_REDACTED","internal_note",id,Map.of("leadId",lead),null);
+     return oneNote(token,wid,lead,id);
+ }
 
  public List<Map<String,Object>> leadTasks(String token,UUID wid,UUID lead){access(token,wid,lead);return taskQuery("where t.workspace_id=? and t.lead_id=? order by case t.status when 'OPEN' then 0 else 1 end,t.due_at,t.id",wid,lead);}
  public List<Map<String,Object>> assignees(String token,UUID wid,UUID lead){access(token,wid,lead);return db.query("select m.id,u.display_name from lead_assignment a join workspace_membership m on m.id=a.membership_id and m.workspace_id=a.workspace_id join app_user u on u.id=m.user_id where a.workspace_id=? and a.lead_id=? and a.ended_at is null and m.status='ACTIVE' order by lower(u.display_name)",(r,n)->Map.of("membershipId",r.getObject(1),"displayName",r.getString(2)),wid,lead);}

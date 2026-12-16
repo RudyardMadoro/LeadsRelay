@@ -12,6 +12,7 @@ export interface InternalNote {
   redactedAt: string | null;
   version: number;
   internal: true;
+  canChange: boolean;
 }
 
 export interface TaskInput {

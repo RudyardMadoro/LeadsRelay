@@ -33,11 +33,13 @@ export class WorkApi {
     return this.api.get<InternalNote[]>(`leads/${encodeURIComponent(leadId)}/notes`);
   }
 
-  saveNote(leadId: string, body: string, existing?: InternalNote) {
+  saveNote(leadId: string, body: string, options: {existing: InternalNote} | {requestId: string}) {
     const path = `leads/${encodeURIComponent(leadId)}/notes`;
-    return existing
-      ? this.api.put<InternalNote>(`${path}/${existing.id}?version=${existing.version}`, {body})
-      : this.api.post<InternalNote>(path, {body});
+    if ('existing' in options) {
+      const {id, version} = options.existing;
+      return this.api.put<InternalNote>(`${path}/${id}?version=${version}`, {body});
+    }
+    return this.api.post<InternalNote>(path, {body}, {'Idempotency-Key': options.requestId});
   }
 
   redact(leadId: string, note: InternalNote) {

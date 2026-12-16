@@ -1,3 +1,5 @@
+:host { display: block; min-width: 0; }
+
 article {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -5,4 +7,25 @@ article {
   padding: 1rem;
   border-top: 1px solid var(--border);
   p { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+
+.compact {
+  padding: 1rem;
+  h2 { font-size: .95rem; }
+  .btn-sm { font-size: .78rem; }
+  article { grid-template-columns: minmax(0, 1fr); border: 0; padding: .85rem 0 0; }
+  article + article { margin-top: .7rem; border-top: 1px solid var(--border); }
+  form {
+    margin-top: .6rem;
+    padding: .75rem;
+    background: var(--soft);
+    border-radius: .5rem;
+  }
+  textarea {
+    field-sizing: content;
+    min-height: calc(4lh + 1rem + 2px);
+    max-height: 16rem;
+    overflow-wrap: anywhere;
+    resize: vertical;
+  }
 }

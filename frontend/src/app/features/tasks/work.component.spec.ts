@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { Subject } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { RemindersService } from '../reminders/reminders.service';
 import { LeadWorkComponent } from './lead-work.component';
@@ -27,7 +28,10 @@ describe('Tasks and internal notes', () => {
     TestBed.configureTestingModule({providers: [
       provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       {provide: RemindersService, useValue: {refresh}},
-      {provide: SessionService, useValue: {workspaceId: () => 'west', can: () => false}}
+      {provide: SessionService, useValue: {
+        workspaceId: () => 'west', can: (permission: string) => permission === 'VIEW_SALES_DATA',
+        membership: () => ({role: 'SALES_REPRESENTATIVE'}), invalidate: new Subject<void>()
+      }}
     ]});
     http = TestBed.inject(HttpTestingController);
   });
@@ -112,11 +116,11 @@ describe('Tasks and internal notes', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('article button')).toBeNull();
     const component = fixture.componentInstance;
-    component.draft.setValue('  Staff only ');
+    component.draft.body.setValue('  Staff only ');
     component.post();
     const post = http.expectOne({method: 'POST', url: base + 'lead/notes'});
     expect(post.request.body).toEqual({body: 'Staff only'});
-    post.flush({...note, id: 'my-note', body: 'Staff only'});
+    post.flush({...note, id: 'my-note', body: 'Staff only', canChange: true});
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Staff only');
     component.redact(component.items()![0]);

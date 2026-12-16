@@ -1,44 +1,104 @@
-<section class="card" aria-labelledby="note-heading">
-  <div class="card-header d-flex align-items-center flex-wrap gap-2">
-    <h2 id="note-heading">Internal notes</h2>
-    <small class="text-body-secondary"><i class="ti ti-lock" aria-hidden="true"></i> Never sent to the customer</small>
+@let compact = !!conversationId();
+@let notes = items();
+<section [class.card]="!compact" [class.compact]="compact" aria-labelledby="note-heading">
+  <div class="d-flex align-items-center flex-wrap gap-2" [class.card-header]="!compact">
+    <h2 id="note-heading" class="mb-0">Internal notes{{ compact && notes ? ' (' + notes.length + ')' : '' }}</h2>
+    @if (compact) {
+      @if (canWrite() && !composing()) {
+        <button #addButton type="button" class="btn btn-sm btn-outline-primary ms-auto px-1" (click)="add()"
+                [disabled]="!notes || saving()"><i class="ti ti-plus" aria-hidden="true"></i> Add note</button>
+      }
+    } @else {
+      <small class="text-body-secondary"><i class="ti ti-lock" aria-hidden="true"></i> Never sent to the customer</small>
+    }
   </div>
-  @if (error()) {
-    <div role="alert" class="alert alert-danger m-3">{{ error() }}
-      <button class="btn btn-sm btn-outline-secondary" (click)="reload.next()">Refresh notes</button>
+  @if (notice()) {
+    <div class="text-success small mt-2" [class.px-3]="!compact" role="status">
+      <i class="ti ti-check" aria-hidden="true"></i> {{ notice() }}
     </div>
   }
-  @if (items(); as notes) {
-    <form class="card-body" (ngSubmit)="post()">
-      <label class="d-block">Add an internal note
-        <textarea [formControl]="draft" [readOnly]="saving()" class="form-control mt-1" rows="3" required maxlength="10000"></textarea>
-      </label>
-      <div class="d-flex justify-content-end mt-2">
-        <button class="btn btn-primary btn-sm" [disabled]="draft.invalid || saving()">Post internal note</button>
-      </div>
-    </form>
-    @for (note of notes; track note.id) {
+  @if (error()) {
+    <div role="alert" class="alert alert-danger p-2 mt-2" [class.mx-3]="!compact">{{ error() }}
+      <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="saving()" (click)="reload.next()">Refresh notes</button>
+    </div>
+  }
+  @if (notes) {
+    @if (canWrite() && (!compact || composing())) {
+      <form [class.card-body]="!compact" (ngSubmit)="post()" [attr.aria-busy]="draft.saving()">
+        @if (compact) {
+          <label class="form-label mb-0" for="internal-note"><i class="ti ti-lock" aria-hidden="true"></i> Internal note</label>
+          <small id="note-visibility" class="d-block text-body-secondary mb-2">Only visible to your team</small>
+        } @else {
+          <label for="internal-note" class="d-block mb-1">Add an internal note</label>
+        }
+        @let tooLong = draft.body.hasError('maxlength');
+        <textarea #editor id="internal-note" class="form-control" [formControl]="draft.body" [readOnly]="saving()"
+                  [rows]="compact ? 4 : 3" required [class.is-invalid]="tooLong" [attr.aria-invalid]="tooLong"
+                  [attr.aria-describedby]="compact ? 'note-visibility note-count' : 'note-count'"
+                  placeholder="Add an internal note about this lead..." autocomplete="off"
+                  aria-keyshortcuts="Control+Enter Meta+Enter" (keydown)="shortcut($event)"></textarea>
+        <small id="note-count" class="d-block text-end mt-1 text-body-secondary" [class.text-danger]="tooLong">
+          @if (tooLong) { Shorten your note. }
+          {{ draft.body.value.length }} / {{ limit }}
+        </small>
+        @if (draft.error()) {
+          <div role="alert" class="text-danger small mb-1">{{ draft.error() }}
+            <button type="button" class="btn btn-sm btn-link p-0" (click)="reload.next()">Refresh notes</button>
+          </div>
+        }
+        <div class="d-flex flex-wrap gap-2 justify-content-end mt-2">
+          @if (compact) {
+            <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="saving()" (click)="cancel()">Cancel</button>
+          }
+          <button type="submit" class="btn btn-primary btn-sm" [disabled]="draft.body.invalid || saving()">
+            @if (draft.saving()) { <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Saving… }
+            @else { {{ compact ? 'Save note' : 'Post internal note' }} }
+          </button>
+        </div>
+      </form>
+    }
+    @for (note of visible(); track note.id) {
       <article>
-        <app-avatar [name]="note.authorLabel" />
+        @if (!compact) { <app-avatar [name]="note.authorLabel" /> }
         <div>
-          <strong>{{ note.authorLabel }}</strong>
-          <small class="text-body-secondary ms-2">{{ note.createdAt | date:'medium' }}</small>
-          @if (note.redactedAt) {
-            <p class="text-body-secondary">Redacted {{ note.redactedAt | date:'medium' }}</p>
+          @if (compact) {
+            @if (note.redactedAt) { <p class="text-body-secondary">[Redacted]</p> }
+            @else { <app-note-preview [body]="note.body" /> }
+            <small class="d-block text-body-secondary mt-1">
+              {{ note.authorLabel }} · <time [attr.datetime]="note.createdAt" [title]="note.createdAt | date:'medium'">{{ note.createdAt | date:'dd MMM, HH:mm' }}</time>
+              @if (note.editedAt && !note.redactedAt) { · Edited }
+            </small>
           } @else {
-            <p>{{ note.body }}</p>
-            @if (note.editedAt) { <small class="text-body-secondary">Edited {{ note.editedAt | date:'medium' }}</small> }
+            <strong>{{ note.authorLabel }}</strong>
+            <small class="text-body-secondary ms-2">{{ note.createdAt | date:'medium' }}</small>
+            @if (note.redactedAt) {
+              <p class="text-body-secondary">Redacted {{ note.redactedAt | date:'medium' }}</p>
+            } @else {
+              <p>{{ note.body }}</p>
+              @if (note.editedAt) { <small class="text-body-secondary">Edited {{ note.editedAt | date:'medium' }}</small> }
+            }
           }
           @if (canChange(note)) {
             <div class="d-flex gap-3">
-              <button class="btn btn-link btn-sm px-0" [disabled]="saving()" (click)="edit(note)">Edit</button>
-              <button class="btn btn-link btn-sm px-0 text-danger" [disabled]="saving()" (click)="redacting.set(note)">Redact</button>
+              <button type="button" class="btn btn-link btn-sm px-0" [disabled]="saving()" (click)="edit(note)">Edit</button>
+              <button type="button" class="btn btn-link btn-sm px-0 text-danger" [disabled]="saving()" (click)="redacting.set(note)">Redact</button>
             </div>
           }
         </div>
       </article>
     } @empty {
-      <p class="text-center text-body-secondary">No notes yet.</p>
+      <p class="text-body-secondary mt-2" [class.text-center]="!compact">No notes yet.</p>
+    }
+    @if (compact && notes.length > recent) {
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <button type="button" class="btn btn-sm btn-link px-0" [attr.aria-expanded]="visibleCount() > recent"
+                (click)="visibleCount.set(visibleCount() === recent ? pageSize : recent)">
+          {{ visibleCount() === recent ? 'View all notes (' + notes.length + ')' : 'Show less' }}
+        </button>
+        @if (visibleCount() > recent && visibleCount() < notes.length) {
+          <button type="button" class="btn btn-sm btn-link px-0 ms-auto" (click)="visibleCount.set(visibleCount() + pageSize)">Load more</button>
+        }
+      </div>
     }
   } @else if (!error()) {
     <div class="skeleton m-3" aria-label="Loading internal notes" role="status"></div>
@@ -48,7 +108,7 @@
   <app-work-dialog heading="Edit internal note" [busy]="saving()" (dismissed)="editing.set(null)">
     <form (ngSubmit)="update(note)">
       <label class="d-block">Note
-        <textarea class="form-control" rows="5" [formControl]="editedBody" [readOnly]="saving()" maxlength="10000" required></textarea>
+        <textarea class="form-control" rows="5" [formControl]="editedBody" [readOnly]="saving()" [maxlength]="limit" required></textarea>
       </label>
       <div class="d-flex gap-2 flex-wrap mt-3 justify-content-end">
         <button type="button" class="btn btn-outline-secondary" [disabled]="saving()" (click)="editing.set(null)">Cancel</button>

@@ -14,6 +14,10 @@
     <p>{{ t.linkReason || 'No linked lead.' }}</p>
     @if (session.can('MANAGE_SALES')) { <a routerLink="/integrations/reviews">Open review queue</a> }
   </section>
+  <section>
+    <h2>Internal notes</h2>
+    <p>Link this conversation to a lead to add internal notes.</p>
+  </section>
 } @else if (context(); as data) {
   @if (data.lead; as lead) {
     <section>
@@ -28,24 +32,28 @@
     </section>
     <section>
       <h2>Outstanding work</h2>
-      @for (task of data.tasks.slice(0,3); track task.id) {
-        <p>{{ task.title }}
-          <small [class.text-danger]="task.overdue">{{ task.overdue ? 'Overdue · ' : '' }}{{ dueLabel(task) }} {{ task.workspaceTimezone }}</small>
-          <small>{{ task.assigneeLabel }}</small>
-        </p>
-      } @empty { <p>No open tasks.</p> }
+      @if (data.error) {
+        <p role="alert">{{ data.error }}</p>
+      } @else if (data.tasks; as tasks) {
+        @for (task of tasks.slice(0,3); track task.id) {
+          <p>{{ task.title }}
+            <small [class.text-danger]="task.overdue">{{ task.overdue ? 'Overdue · ' : '' }}{{ dueLabel(task) }} {{ task.workspaceTimezone }}</small>
+            <small>{{ task.assigneeLabel }}</small>
+          </p>
+        } @empty { <p>No open tasks.</p> }
+      } @else { <div class="skeleton mb-2" role="status" aria-label="Loading tasks"></div> }
       <a [routerLink]="['/leads',lead.id]" fragment="tasks">Tasks and follow-ups</a>
     </section>
-    <section>
-      <h2>Internal notes</h2>
-      @for (note of data.notes.slice(0,3); track note.id) {
-        <p>{{ note.redactedAt ? '[Redacted]' : note.body }}
-          <small>{{ note.authorLabel }} · {{ note.createdAt | date:'short' }}</small>
-        </p>
-      } @empty { <p>No notes yet.</p> }
-      <a [routerLink]="['/leads',lead.id]" fragment="notes">View or add notes</a>
-    </section>
+    @if (lead.id === t.leadId) {
+      @for (item of [t]; track item.id + ':' + item.leadId) {
+        <app-notes [leadId]="lead.id" [conversationId]="item.id" />
+      }
+    }
   } @else {
-    <section role="status"><h2>Lead unavailable</h2><p>{{ data.error }}</p><a routerLink="/unassigned">Check unassigned leads</a></section>
+    <section role="status">
+      <h2>Lead unavailable</h2><p>{{ data.error }}</p>
+      <button class="btn btn-sm btn-outline-secondary me-2" type="button" (click)="retry.next()">Retry</button>
+      <a routerLink="/unassigned">Check unassigned leads</a>
+    </section>
   }
 } @else { <div class="skeleton m-3" style="height: 6rem"></div> }
