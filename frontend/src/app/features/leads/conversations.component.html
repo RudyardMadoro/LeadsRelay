@@ -1,0 +1,26 @@
+<section class="card">
+  <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+    <h2>Conversations</h2><a routerLink="/inbox">Shared inbox</a>
+  </div>
+  <div class="card-body">
+    @for (thread of items(); track thread.id) {
+      <a class="d-block mb-2" [routerLink]="['/inbox',thread.id]">
+        {{thread.channel === 'WHATSAPP' ? 'WhatsApp' : title(thread.channel)}} · {{thread.customer}}
+        @if (thread.unread) { <span class="status-badge">Unread</span> }
+        <small class="d-block text-muted">{{thread.latestCustomerAt | date:'medium'}}</small>
+      </a>
+    }
+    @if (loading()) {
+      <div role="status" class="skeleton" aria-label="Finding conversations"></div>
+    } @else if (error()) {
+      <p role="alert" class="text-danger">{{error()}} <button type="button" class="btn btn-link" (click)="revision.set(revision()+1)">Retry</button></p>
+    } @else {
+      @if (!items().length) {
+        <p class="text-muted mb-0">{{more() ? 'No matches in the conversations checked so far.' : 'No linked conversations in your inbox.'}}</p>
+      }
+      @if (more()) {
+        <button class="btn btn-sm btn-outline-secondary mt-2" type="button" (click)="page.set(page()+1)">Check older conversations</button>
+      }
+    }
+  </div>
+</section>

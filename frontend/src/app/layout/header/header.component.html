@@ -1,0 +1,42 @@
+<header class="pc-header">
+  <button class="icon-button" aria-label="Toggle navigation" (click)="menuToggle.emit()"><i class="ti ti-menu" aria-hidden="true"></i></button>
+  <select #workspace class="workspace form-select" aria-label="Active workspace" [disabled]="session.busy()"
+          (change)="switchWorkspace(workspace)">
+    @for (item of session.memberships(); track item.workspaceId) {
+      <option [value]="item.workspaceId" [selected]="item.workspaceId === session.workspaceId()">{{item.workspaceName}}</option>
+    }
+  </select>
+  @if (session.can('VIEW_SALES_DATA')) {
+    <form role="search" class="header-search" (submit)="$event.preventDefault(); search(query.value)">
+      <i class="ti ti-search" aria-hidden="true"></i>
+      <input #query type="search" aria-label="Search leads" placeholder="Search leads…" class="form-control">
+    </form>
+  }
+  <div class="actions">
+    @if (session.can('VIEW_SALES_DATA')) {
+      <a routerLink="/leads/new" class="btn btn-primary quick-add" aria-label="Add lead" title="Add lead"><i class="ti ti-plus" aria-hidden="true"></i><span>Add lead</span></a>
+      <a class="icon-button notifications" routerLink="/reminders" [attr.aria-label]="'Notifications, ' + reminders.unread() + ' unread'" title="Reminders">
+        <i class="ti ti-bell" aria-hidden="true"></i>
+        @if (reminders.unread()) { <small>{{reminders.unread()}}</small> }
+      </a>
+    }
+    <button class="icon-button" aria-label="Dark mode" [attr.aria-pressed]="display.dark()" title="Toggle theme"
+            (click)="display.toggleTheme()"><i [class]="display.dark() ? 'ti ti-sun' : 'ti ti-moon'" aria-hidden="true"></i></button>
+    <button class="profile-button" popovertarget="profile-menu" aria-label="Account menu">
+      <app-avatar [name]="session.me()?.user?.displayName" />
+      <span class="text-truncate">{{session.me()?.user?.displayName}}</span>
+      <i class="ti ti-chevron-down" aria-hidden="true"></i>
+    </button>
+    <div #menu popover="auto" class="profile-menu" id="profile-menu">
+      <div class="identity">
+        <strong>{{session.me()?.user?.displayName}}</strong>
+        <small>{{session.me()?.user?.email}}</small>
+        <small>{{label(session.membership()?.role)}}</small>
+      </div>
+      <a routerLink="/profile" (click)="menu.hidePopover()"><i class="ti ti-user" aria-hidden="true"></i> My profile</a>
+      <a routerLink="/workspaces" (click)="menu.hidePopover()"><i class="ti ti-switch-horizontal" aria-hidden="true"></i> Switch workspace</a>
+      <button (click)="menu.hidePopover(); session.logout()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+    </div>
+  </div>
+</header>
+

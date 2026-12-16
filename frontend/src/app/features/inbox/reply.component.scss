@@ -1,0 +1,17 @@
+:host {
+  display: block;
+  max-height: 51%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .65rem .9rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.window { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+small, details { font-size: .8rem; color: var(--muted); }
+summary { padding: .25rem 0; color: var(--text); }
+.alert { padding: .5rem; margin-block: .35rem; font-size: .85rem; }
+fieldset { display: grid; gap: .5rem; margin-block: .5rem; min-width: 0; }
+input[type=radio] { accent-color: var(--primary); }
+textarea[formControlName=text] { flex: 1 1 10rem; min-width: 0; }
+.preview { padding: .5rem; border-radius: .35rem; background: var(--bg); white-space: pre-wrap; }

@@ -1,0 +1,36 @@
+<div class="page-heading">
+  <h1>Reminders</h1>
+  <button class="btn btn-outline-secondary" [disabled]="store.loading() || reading()" (click)="error.set(''); store.refresh()">
+    <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+  </button>
+</div>
+<section class="card">
+  <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+    <strong>{{ store.unread() }} unread</strong>
+    <label class="d-flex align-items-center gap-2">
+      <input type="checkbox" class="form-check-input mt-0" [checked]="unreadOnly()" (change)="unreadOnly.set(!unreadOnly())">
+      Unread only
+    </label>
+  </div>
+  @if (error() || store.error()) {
+    <div class="alert alert-danger m-3" role="alert">{{ error() || store.error() }}</div>
+  }
+  @if (store.loading()) {
+    <div class="skeleton m-3" aria-label="Loading reminders" role="status"></div>
+  } @else if (!store.error()) {
+    @for (item of reminders(); track item.id) {
+      <button class="reminder" [class.unread]="!item.readAt" (click)="open(item)" [disabled]="!!reading()">
+        <i class="ti ti-bell" aria-hidden="true"></i>
+        <span>
+          @if (!item.readAt) { <span class="visually-hidden">Unread</span> }
+          {{ item.title }}
+          <small>{{ item.createdAt | date:'medium' }}</small>
+        </span>
+        <app-status-badge [status]="item.trigger" />
+        <i class="ti ti-chevron-right" aria-hidden="true"></i>
+      </button>
+    } @empty {
+      <p class="empty">{{ unreadOnly() ? 'You have no unread reminders.' : 'Task assignments and upcoming or overdue work will appear here.' }}</p>
+    }
+  }
+</section>

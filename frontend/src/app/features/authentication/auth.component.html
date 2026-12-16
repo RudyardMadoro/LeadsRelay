@@ -1,0 +1,45 @@
+@switch (mode) {
+  @case ('login') {
+    <h1>Sign in</h1>
+    <p class="text-muted mb-4">Use your LeadsRelay account to access your workspace.</p>
+    <form [formGroup]="login" (ngSubmit)="submit()">
+      <label class="form-label" for="email">Email address</label>
+      <input id="email" class="form-control" type="email" formControlName="email" autocomplete="username" required>
+      @if (login.controls.email.touched && login.controls.email.invalid) {
+        <small role="alert" class="text-danger">Enter a valid email address.</small>
+      }
+      <label class="form-label mt-3" for="password">Password</label>
+      <input id="password" class="form-control" type="password" formControlName="password" autocomplete="current-password" required>
+      @if (login.controls.password.touched && login.controls.password.invalid) {
+        <small role="alert" class="text-danger">Enter your password.</small>
+      }
+      <button class="btn btn-primary w-100 mt-4" [disabled]="session.busy()">{{session.busy() ? 'Signing in…' : 'Sign in'}}</button>
+    </form>
+    <p class="mt-4 mb-0 small text-muted">Have an invitation? Sign in with the invited email to accept it.</p>
+  }
+  @case ('workspaces') {
+    <h1>Choose a workspace</h1>
+    <p class="text-muted">{{session.me()?.user?.email}}</p>
+    @for (membership of session.memberships(); track membership.workspaceId) {
+      <button class="workspace btn btn-outline-secondary" (click)="session.choose(membership.workspaceId, target)" [disabled]="session.busy()">
+        <i class="ti ti-building" aria-hidden="true"></i>
+        <span>{{membership.workspaceName}}<small>{{label(membership.role)}}</small></span>
+        <i class="ti ti-chevron-right ms-auto" aria-hidden="true"></i>
+      </button>
+    } @empty { <p>No active workspaces. Use an invitation or contact a workspace administrator.</p> }
+    <details class="my-3">
+      <summary>Accept an invitation</summary>
+      <form class="mt-3" [formGroup]="acceptance" (ngSubmit)="accept()">
+        <label for="token" class="form-label">Invitation token</label>
+        <input id="token" type="password" class="form-control" autocomplete="off" formControlName="token">
+        <button class="btn btn-primary mt-2" [disabled]="!invitation.value.trim() || session.busy()">Accept invitation</button>
+      </form>
+    </details>
+    <button class="btn btn-link px-0" (click)="session.logout()" [disabled]="session.busy()">Sign out</button>
+  }
+  @default {
+    <h1>Access denied</h1>
+    <p>Your active workspace does not grant access to this page.</p>
+    <a class="btn btn-primary me-2" routerLink="/">Return home</a><a routerLink="/workspaces">Switch workspace</a>
+  }
+}

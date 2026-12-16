@@ -1,0 +1,29 @@
+<div class="page-heading"><h1>Audit logs</h1>
+  <button class="btn btn-outline-secondary" (click)="entries.reload()" [disabled]="entries.isLoading()">Refresh</button>
+</div>
+<section class="card">
+  @if (entries.isLoading()) { <div class="skeleton m-3" role="status" aria-label="Loading audit logs"></div> }
+  @else if (entries.error()) { <p role="alert" class="alert alert-danger m-3">{{message(entries.error())}}</p> }
+  @else if (entries.value(); as rows) {
+    <div class="table-responsive">
+      <table class="table table-hover mb-0" style="min-width: 620px">
+        <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Record type</th><th>Reason</th></tr></thead>
+        <tbody>
+          @for (row of rows.slice(0,50); track row.id) {
+            <tr>
+              <td>{{row.occurredAt | date:'medium'}}</td><td>{{label(row.action)}}</td>
+              <td>{{actor(row.actorUserId)}}</td><td>{{label(row.entityType)}}</td><td>{{row.reason || '—'}}</td>
+            </tr>
+          } @empty { <tr><td class="empty" colspan="5">No audit entries found.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+    @if (page() || rows.length > 50) {
+      <div class="pager">
+        <button class="btn btn-outline-secondary" [disabled]="!page()" (click)="page.set(page()-1)">Newer</button>
+        Page {{page()+1}}
+        <button class="btn btn-outline-secondary" [disabled]="rows.length <= 50" (click)="page.set(page()+1)">Older</button>
+      </div>
+    }
+  }
+</section>

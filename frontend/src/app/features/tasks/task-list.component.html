@@ -1,0 +1,57 @@
+<div class="card-header d-flex align-items-center flex-wrap gap-2 justify-content-between">
+  <h2 class="h6 m-0">{{ lead() ? 'Tasks and follow-ups' : 'My work' }} ({{ tasks().length }})</h2>
+  <button class="btn btn-sm btn-primary" [disabled]="saving()" (click)="editing.set('create')">
+    <i class="ti ti-plus" aria-hidden="true"></i> Create task
+  </button>
+</div>
+<ng-content />
+@if (error()) {
+  <div class="alert alert-danger m-3" role="alert">{{ error() }}
+    <button class="btn btn-sm btn-outline-secondary" (click)="refresh()">Refresh</button>
+  </div>
+}
+@for (task of tasks(); track task.id) {
+  <article class="task-row">
+    <div>
+      <strong>{{ task.title }}</strong>
+      <small class="text-body-secondary">{{ label(task.taskType) }} · {{ label(task.priority) }} priority</small>
+      @if (lead()) {
+        <small>{{ task.assigneeLabel }}</small>
+      } @else {
+        <a [routerLink]="['/leads', task.leadId]" fragment="tasks">Open lead</a>
+      }
+    </div>
+    <div>
+      <app-status-badge [status]="task.overdue ? 'OVERDUE' : task.status" />
+      <small>Due {{ dueLabel(task) }}</small>
+      <small class="text-body-secondary">{{ task.workspaceTimezone }}</small>
+      @if (task.status === 'OPEN' && task.needsReassignment) { <small class="text-danger">Needs reassignment</small> }
+    </div>
+    @if (task.status === 'OPEN') {
+      <div class="task-actions">
+        <button class="btn btn-sm btn-outline-primary" [disabled]="saving()" (click)="finish(task, 'complete')">Complete</button>
+        <button class="btn btn-sm btn-outline-secondary" [disabled]="saving()" (click)="editing.set(task)">Edit</button>
+        <button class="btn btn-sm btn-link text-danger" [disabled]="saving()" (click)="cancel.set(task)">Cancel</button>
+      </div>
+    } @else if (task.completedAt) {
+      <small>Completed by {{ task.completedByLabel }} · {{ task.completedAt | date:'medium' }}</small>
+    } @else {
+      <small>Cancelled {{ task.cancelledAt | date:'medium' }}</small>
+    }
+  </article>
+} @empty {
+  <p class="empty">{{ lead() ? 'No tasks yet. Create a task to schedule the next contact.' : 'No tasks match this view.' }}</p>
+}
+@if (editing(); as current) {
+  <app-task-editor [lead]="lead()" [task]="current === 'create' ? undefined : current"
+    [zone]="current === 'create' ? zone() : current.workspaceTimezone" (saved)="refresh()" (closed)="editing.set(null)" />
+}
+@if (cancel(); as task) {
+  <app-work-dialog heading="Cancel task" [busy]="saving()" (dismissed)="cancel.set(null)">
+    <p>Cancel “{{ task.title }}” and its pending reminders?</p>
+    <div class="d-flex flex-wrap gap-2 justify-content-end">
+      <button class="btn btn-outline-secondary" [disabled]="saving()" (click)="cancel.set(null)">Keep task</button>
+      <button class="btn btn-danger" [disabled]="saving()" (click)="finish(task, 'cancel')">Cancel task</button>
+    </div>
+  </app-work-dialog>
+}

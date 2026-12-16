@@ -1,0 +1,36 @@
+<div class="navbar-wrapper" [class.rail]="compact()">
+  <div class="m-header">
+    <a routerLink="/" aria-label="LeadsRelay home" (click)="closeMenu.emit()">
+      @if (compact()) { <img src="mark.svg" width="32" height="32" alt=""> }
+      @else { <app-brand /> }
+    </a>
+    @if (mobile()) {
+      <button class="icon-button" aria-label="Close menu" (click)="closeMenu.emit()"><i class="ti ti-x" aria-hidden="true"></i></button>
+    }
+  </div>
+  <nav aria-label="Main" class="navbar-content">
+    @for (group of groups(); track group.name) {
+      <section [attr.aria-label]="group.name">
+        @if (!compact()) {
+          <button class="pc-caption" [attr.aria-expanded]="!folded().includes(group.name)" (click)="toggle(group.name)">
+            {{group.name}}<i class="ti ti-chevron-down" aria-hidden="true"></i>
+          </button>
+        }
+        @if (compact() || !folded().includes(group.name)) {
+          @for (page of group.items; track page.path) {
+            <a class="pc-link" [routerLink]="'/' + page.path" routerLinkActive="active" ariaCurrentWhenActive="page"
+               [attr.title]="compact() ? page.name : null" [attr.aria-label]="page.name" (click)="closeMenu.emit()">
+              <i aria-hidden="true" [class]="'ti ti-' + page.icon"></i>
+              @if (!compact()) {
+                {{page.name}}
+                @if (page.path === 'reminders' && reminders.unread()) {
+                  <span class="badge rounded-pill text-bg-danger ms-auto">{{reminders.unread()}}</span>
+                }
+              }
+            </a>
+          }
+        }
+      </section>
+    }
+  </nav>
+</div>

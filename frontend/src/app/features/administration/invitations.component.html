@@ -1,0 +1,48 @@
+<div class="page-heading"><h1>Invitations</h1></div>
+@if (action.error()) { <p class="alert alert-danger" role="alert">{{action.error()}}</p> }
+@if (action.success()) { <p class="alert alert-success" role="status">{{action.success()}}</p> }
+<div class="row g-3">
+  <section class="col-lg-7">
+    <div class="card">
+      <div class="card-header"><h2>Invite a workspace user</h2></div>
+      <form class="card-body" [formGroup]="form" (ngSubmit)="invite(grants.value())">
+        <label class="form-label d-block mb-3">Email address
+          <input class="form-control mt-1" formControlName="email" required type="email" autocomplete="email">
+        </label>
+        <app-grants #grants />
+        @if (teams.error()) { <p role="alert">{{message(teams.error())}}</p> }
+        @else if (teams.value()?.length) {
+          <label class="form-label d-block mb-3">Teams (optional)
+            <select class="form-select mt-1" multiple formControlName="teamIds">
+              @for (team of teams.value(); track team.id) { @if (!team.archivedAt) { <option [value]="team.id">{{team.name}}</option> } }
+            </select>
+          </label>
+        }
+        <button class="btn btn-primary" [disabled]="action.saving() || email.invalid || !!issued()">Create invitation</button>
+      </form>
+    </div>
+  </section>
+  <section class="col-lg-5">
+    <div class="card card-body">
+      @if (issued(); as invite) {
+        <h2>Invitation for {{recipient()}}</h2>
+        <p>Expires {{invite.expiresAt | date:'medium'}}</p>
+        @if (invite.delivery === 'development-response') {
+          <p>Development delivery only. Share the single-use token privately. It is available only on this page.</p>
+          <label class="form-label">Invitation token
+            <input class="form-control" readonly autocomplete="off" [type]="show() ? 'text' : 'password'" [value]="invite.token" (focus)="$any($event.target).select()">
+          </label>
+          <button class="btn btn-outline-secondary" (click)="show.set(!show())">{{show() ? 'Hide' : 'Reveal'}} token</button>
+        }
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button class="btn btn-outline-primary" [disabled]="action.saving()" (click)="resend(invite)">Replace invitation</button>
+          <button class="btn btn-outline-danger" [disabled]="action.saving()" (click)="revoke(invite)">Revoke</button>
+          <button class="btn btn-link" [disabled]="action.saving()" (click)="issued.set(null); action.clear()">Done</button>
+        </div>
+      } @else {
+        <h2>Accepting an invitation</h2>
+        <p class="mb-0 text-muted">The recipient signs in with the invited email address, opens Switch workspace and enters the invitation token.</p>
+      }
+    </div>
+  </section>
+</div>

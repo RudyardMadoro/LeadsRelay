@@ -1,0 +1,37 @@
+// Adapted from Mantis themes/layouts/menu/sidebar.
+:host { height: 100%; display: block; }
+.navbar-wrapper { height: 100%; display: flex; flex-direction: column; background: var(--pc-sidebar-background); }
+.m-header {
+  height: var(--header-height); flex-shrink: 0; padding: 0 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  a { display: flex; text-decoration: none; }
+}
+.navbar-content {
+  overflow-y: auto; padding: 0 0 1rem; scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.pc-caption, .pc-link {
+  padding-inline: 22px; width: 100%; display: flex; align-items: center;
+  border: none; background: transparent; text-decoration: none;
+  &:focus-visible { outline-offset: -3px; }
+}
+.pc-caption {
+  justify-content: space-between; padding-block: 16px 7px; color: var(--muted);
+  font-size: .68rem; font-weight: 600; letter-spacing: .055em; text-transform: uppercase;
+  &[aria-expanded=false] i { transform: rotate(-90deg); }
+  &:hover { color: var(--text); }
+}
+.pc-link {
+  min-height: 39px; gap: 12px; color: var(--pc-sidebar-color); font-size: .855rem;
+  .ti { font-size: 19px; }
+  &:hover { background: var(--subtle); color: var(--primary); }
+  &.active {
+    color: var(--pc-sidebar-active-color); background: var(--soft);
+    box-shadow: inset -3px 0 var(--accent); font-weight: 500;
+  }
+}
+.rail {
+  .m-header, .pc-link { justify-content: center; padding-inline: 0; }
+  section + section { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
+}
+@media(max-width: 991px) { .pc-link { min-height: 44px; } }

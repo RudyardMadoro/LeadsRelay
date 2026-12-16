@@ -1,0 +1,73 @@
+<section class="card card-body" *ngIf="canConfigure||canReview" aria-label="Integrations">
+  <h1>Facebook Lead Ads</h1>
+  <nav class="nav nav-tabs my-3" aria-label="Facebook Lead Ads settings"><button class="nav-link" *ngFor="let tab of sections" (click)="select(tab)" [class.active]="section===tab" [attr.aria-current]="section===tab?'page':null">{{tab}}</button></nav>
+  <p class="feedback error" role="alert" *ngIf="error">{{error}}</p>
+  <p class="feedback" role="status" *ngIf="notice">{{notice}}</p>
+  <p *ngIf="busy" role="status">Loading integration information…</p>
+  <section *ngIf="section==='Overview'" class="inset">
+    <div class="heading"><h3>Connection overview</h3><button class="btn btn-outline-secondary" (click)="loadSummary()" [disabled]="busy">Refresh</button></div>
+    <ng-container *ngIf="summary as s">
+      <p>{{s.unhealthyPageCount ? 'Page connection needs attention' : (s.connectedPageCount ? 'Connected' : 'No connected Pages')}}</p>
+      <dl class="metrics">
+        <div><dt>Connected Pages</dt><dd>{{s.connectedPageCount}}</dd></div><div><dt>Active forms</dt><dd>{{s.activeFormCount}}</dd></div>
+        <div><dt>Last successful retrieval</dt><dd>{{(s.lastRetrievedAt|date:'medium')||'None yet'}}</dd></div>
+        <div><dt>Pending reviews</dt><dd>{{s.pendingReviewCount}}</dd></div><div><dt>Unhealthy Pages</dt><dd>{{s.unhealthyPageCount}}</dd></div>
+      </dl>
+    </ng-container>
+    <div class="toolbar"><button *ngIf="canConfigure" class="btn btn-primary" (click)="select('Pages and forms')">Configure Facebook Lead Ads</button>
+      <button class="btn btn-outline-secondary" *ngIf="canReview" (click)="select('Review queue')">Review submissions</button></div>
+  </section>
+  <ng-container *ngIf="section==='Pages and forms'&&canConfigure">
+    <h3>Facebook Pages</h3>
+    <details [open]="!pages.length"><summary>Connect an authorised Page</summary>
+      <div class="toolbar"><label>Available Page<select class="form-select" [(ngModel)]="newPage"><option value="">Choose a Page</option><option *ngFor="let p of available" [value]="p.pageId">{{p.name}} · {{p.pageId}}</option></select></label>
+        <label>Environment<select class="form-select" [(ngModel)]="environment"><option value="SANDBOX">Sandbox</option><option value="PRODUCTION">Production</option></select></label>
+        <button class="btn btn-outline-secondary" [disabled]="!newPage||busy" (click)="connect()">Verify and connect</button></div>
+      <p class="muted" *ngIf="!available.length&&!pending('available')">Ask your server operator to provision a Page credential for this workspace, then refresh the Page list.</p>
+    </details>
+    <div class="toolbar"><label>Connected Page<select class="form-select" [ngModel]="page?.id" (ngModelChange)="selectPage($event)" [disabled]="busy">
+      <option *ngFor="let p of pages" [value]="p.id">{{p.name}} · {{p.pageId}}</option></select></label>
+      <button class="btn btn-outline-secondary" (click)="loadPages()" [disabled]="busy">Refresh Page list</button></div>
+    <p *ngIf="!pages.length&&!busy&&!error" class="empty">No Pages are connected to this workspace.</p>
+    <section class="inset" *ngIf="page as p">
+      <h3>{{p.name}}</h3>
+      <dl>
+        <dt>Page ID</dt><dd>{{p.pageId}}</dd>
+        <dt>Connection</dt><dd>{{p.enabled ? label(p.verificationState) : 'Disabled'}} · {{label(p.environment)}} · {{p.apiVersion}}</dd>
+        <dt>Leadgen subscription</dt><dd>{{p.webhookSubscribed?'Verified':'Missing or unverified'}}</dd>
+        <dt>Permissions</dt><dd>{{p.permissions.join(', ')||'Unverified'}}</dd>
+        <dt>Last verified</dt><dd>{{(p.verifiedAt|date:'medium')||'Never'}}</dd>
+        <dt>Readiness</dt><dd>Test {{p.testReady?'ready':'pending'}} · Production {{p.productionReady?'ready':'pending'}}</dd>
+        <dt>Last successful submission</dt><dd>{{(p.lastSuccessAt|date:'medium')||'None yet'}}</dd>
+        <dt>Last failure</dt><dd>{{p.lastFailureReason||p.latestError||'None recorded'}} {{p.lastFailureAt|date:'medium'}}</dd>
+      </dl>
+      <div class="toolbar"><button class="btn btn-outline-secondary" (click)="pageAction('verify')" [disabled]="busy">Verify health</button>
+        <button class="btn btn-outline-secondary" (click)="pageAction('reconnect')" [disabled]="busy">Reconnect with server credential</button>
+        <button class="btn btn-outline-secondary" (click)="pageAction('disable')" [disabled]="!p.enabled||busy">Disable Page</button></div>
+      <div class="heading"><h3>Instant Forms</h3><button class="btn btn-outline-secondary" (click)="sync()" [disabled]="!p.enabled||busy">Refresh forms from Facebook</button></div>
+      <form (ngSubmit)="loadForms(0)" class="toolbar"><label>Search forms<input class="form-control" name="formSearch" type="search" [(ngModel)]="search"></label>
+        <label>Provider status<select class="form-select" name="formStatus" [(ngModel)]="status"><option value="">All statuses</option><option>ACTIVE</option><option>ARCHIVED</option><option>DELETED</option><option>DRAFT</option></select></label><button class="btn btn-outline-secondary">Filter forms</button></form>
+      <p class="empty" *ngIf="!forms.length&&!busy&&!error">No forms match. Refresh from Facebook to discover available forms.</p>
+      <div *ngIf="forms.length" class="table-scroll" role="region" aria-label="Instant Forms" tabindex="0"><table class="table table-hover">
+        <thead><tr><th>Form</th><th>Status</th><th>Ingestion / mapping</th><th>Submissions</th><th>Last submission</th></tr></thead>
+        <tbody><tr *ngFor="let f of forms">
+          <td><button class="btn btn-outline-secondary" (click)="inspect(f.id)">{{f.name}}</button><small>{{f.externalFormId}}</small></td>
+          <td>{{label(f.providerStatus)}}<small *ngIf="!f.available">Unavailable</small></td>
+          <td>{{f.enabled?'Enabled':'Disabled'}}<small>{{label(f.mappingStatus)}}</small></td>
+          <td>{{f.submissionCount}} total · {{f.failedCount}} failed</td><td>{{(f.lastSubmissionAt|date:'medium')||'None yet'}}</td>
+        </tr></tbody></table></div>
+      <div *ngIf="formsTotal>size" class="pager"><button class="btn btn-outline-secondary" [disabled]="!formsPage" (click)="loadForms(formsPage-1)">Previous</button><span>Page {{formsPage+1}} · {{formsTotal}} forms</span>
+        <button class="btn btn-outline-secondary" [disabled]="(formsPage+1)*size>=formsTotal" (click)="loadForms(formsPage+1)">Next</button></div>
+    </section>
+    <section *ngIf="form as f" class="inset">
+      <div class="heading"><h3>{{f.name}}</h3><button class="btn btn-outline-secondary" (click)="canLeave() && (form=undefined)">Close form</button></div>
+      <p>{{f.externalFormId}} · {{label(f.providerStatus)}} · Ingestion {{f.enabled?'enabled':'disabled'}}</p>
+      <p *ngIf="f.mappingStatus==='NEEDS_REVIEW'" class="feedback">The form questions have changed. Review the mappings before processing new submissions.</p>
+      <details><summary>Questions ({{f.questions.length}})</summary><ul><li *ngFor="let q of f.questions"><span>{{q.label}}<small>{{q.key}} · {{label(q.type)}}{{q.required?' · Required':''}}</small></span></li></ul></details>
+      <div class="toolbar"><button class="btn btn-outline-secondary" (click)="editing=true">Configure field mapping</button><button class="btn btn-outline-secondary" (click)="toggleForm()" [disabled]="busy||(!f.enabled&&!f.available)">{{f.enabled?'Disable':'Enable'}} form</button></div>
+      <app-facebook-mapping *ngIf="editing" [workspace]="workspace" [formId]="f.id" [formName]="f.name" (saved)="loadForms(formsPage)"></app-facebook-mapping>
+    </section>
+  </ng-container>
+  <app-facebook-submissions *ngIf="canReview&&(section==='Submission history'||section==='Review queue')" [workspace]="workspace"
+    [reviewOnly]="section==='Review queue'" [canConfigure]="canConfigure" (editForm)="editFromReview($event)" (openLead)="openLead.emit($event)"></app-facebook-submissions>
+</section>

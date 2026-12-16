@@ -1,0 +1,105 @@
+<div class="page-heading">
+  <h1>Add lead</h1>
+  <a class="btn btn-outline-secondary" routerLink="/leads" queryParamsHandling="preserve">Cancel</a>
+</div>
+<form [formGroup]="form" (ngSubmit)="save()">
+  <fieldset class="intake" [disabled]="saving()">
+    <section class="card">
+      <div class="card-header"><h2>Contact</h2></div>
+      <div class="card-body">
+        <div class="d-flex flex-wrap gap-3 mb-3">
+          <label><input type="radio" name="contactType" [checked]="!existing()" (change)="select(false)"> New contact</label>
+          <label><input type="radio" name="contactType" [checked]="existing()" (change)="select(true)"> Existing contact</label>
+        </div>
+        @if (existing()) {
+          @if (chosen(); as person) {
+            <div class="contact">
+              <div>
+                <strong>{{person.displayName}}</strong>
+                @if (person.companyName) { <small>{{person.companyName}}</small> }
+                <small>{{person.email}}</small><small>{{person.phone}}</small>
+              </div>
+              <button type="button" class="btn btn-link" (click)="select(true)">Change</button>
+            </div>
+          } @else {
+            <app-contact-search (selected)="select(true, $event)" />
+          }
+          @if (loadingRelated()) { <p role="status">Checking recent opportunities…</p> }
+          @if (related().length) {
+            <div class="mt-3">
+              <h3>Existing opportunities</h3>
+              <p class="small text-muted">Saving will create a separate opportunity for this contact.</p>
+              @for (item of related(); track item.id) {
+                <div class="py-2 border-top">
+                  <a [routerLink]="['/leads', item.id]">{{item.title}}</a>
+                  <small>{{item.serviceName}} · {{item.createdAt | date:'mediumDate'}}</small>
+                </div>
+              }
+            </div>
+          }
+        } @else {
+          <div class="fields" [formGroup]="contact">
+            <label>Display name<input class="form-control" formControlName="displayName" maxlength="200" required></label>
+            <label>Company<input class="form-control" formControlName="companyName" maxlength="200"></label>
+            <label>Email<input class="form-control" type="email" formControlName="email" maxlength="320">
+              @if (contact.controls.email.touched && contact.controls.email.invalid) { <small class="text-danger">Enter a valid email.</small> }
+            </label>
+            <label>Phone<input class="form-control" type="tel" formControlName="phone" maxlength="100"></label>
+          </div>
+          <p class="mt-2 mb-0 small text-muted">Provide an email or phone number. Include the country code where known.</p>
+          @if (checking()) { <p class="mt-2" role="status">Checking possible matches…</p> }
+          @if (matches().length) {
+            <section class="mt-3" aria-live="polite">
+              <h3>Possible matching contacts</h3>
+              @for (person of matches(); track person.id) {
+                <div class="contact">
+                  <div>
+                    <strong>{{person.displayName}}</strong>
+                    <small>{{person.email}}</small><small>{{person.phone}}</small>
+                    <small>Matched by {{person.matchReasons.join(' and ').toLowerCase()}}</small>
+                  </div>
+                  <button type="button" class="btn btn-outline-primary btn-sm" (click)="select(true, person)">Reuse contact</button>
+                </div>
+              }
+              <label class="mt-2"><input type="checkbox" [formControl]="reviewed"> I reviewed these matches and want a separate contact</label>
+            </section>
+          }
+        }
+        @if (lookupError()) {
+          <div role="alert" class="alert alert-danger mt-3">{{lookupError()}} <button type="button" class="btn btn-link" (click)="retryLookup()">Retry</button></div>
+        }
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-header"><h2>Opportunity</h2></div>
+      <div class="card-body">
+        <div class="fields">
+          <label class="wide">Lead title<input class="form-control" formControlName="title" maxlength="300" required></label>
+          <label class="wide">Service
+            <select class="form-select" formControlName="serviceId" required>
+              <option value="">Choose an active service</option>
+              @for (service of services(); track service.id) { <option [value]="service.id">{{service.name}}</option> }
+            </select>
+          </label>
+          @if (services()?.length === 0) {
+            <p class="wide alert alert-warning">An active service is required.
+              @if (canManage) { <a routerLink="/services">Manage services</a> }
+              @else { Ask a sales manager to add one. }
+            </p>
+          }
+          <label class="wide">Enquiry summary<textarea class="form-control" rows="4" formControlName="summary" maxlength="10000"></textarea></label>
+          <label>Marketing channel<input class="form-control" formControlName="marketingChannel" maxlength="100"></label>
+          <label>Campaign<input class="form-control" formControlName="campaign" maxlength="200"></label>
+        </div>
+      </div>
+    </section>
+  </fieldset>
+  @if (error()) { <div role="alert" class="alert alert-danger mt-3">{{error()}}</div> }
+  <div class="mt-3 d-flex flex-wrap align-items-center justify-content-end gap-3">
+    <span class="text-muted">Source · Manual</span>
+    <button class="btn btn-primary" type="submit"
+      [disabled]="saving() || !services()?.length || checking() || loadingRelated() || !!lookupError() || (matches().length > 0 && !reviewed.value)">
+      {{saving() ? 'Saving…' : 'Create lead'}}
+    </button>
+  </div>
+</form>

@@ -1,0 +1,51 @@
+@let t = thread();
+<section>
+  <h2>Contact</h2>
+  <strong>{{ t.customer }}</strong>
+  <small>{{ t.sender }}</small>
+  @if (context()?.lead?.contact?.email; as email) { <small>{{ email }}</small> }
+  <small>Received on {{ t.receivingNumber }}</small>
+  @if (t.campaign || t.marketingChannel) { <small>{{ t.marketingChannel }} {{ t.campaign }}</small> }
+  @if (t.firstTouch && referral(t.firstTouch)) { <small>First touch · {{ referral(t.firstTouch) }}</small> }
+</section>
+@if (!t.leadId) {
+  <section>
+    <h2>Opportunity</h2>
+    <p>{{ t.linkReason || 'No linked lead.' }}</p>
+    @if (session.can('MANAGE_SALES')) { <a routerLink="/integrations/reviews">Open review queue</a> }
+  </section>
+} @else if (context(); as data) {
+  @if (data.lead; as lead) {
+    <section>
+      <h2>Linked lead</h2>
+      <a [routerLink]="['/leads',lead.id]">{{ lead.title }}</a>
+      <small class="mb-2">{{ lead.service.name }}</small>
+      <app-status-badge [status]="lead.status" />
+      <small class="mt-2">Primary owner</small>
+      <strong>{{ lead.primaryOwner?.displayName || 'Unassigned' }}</strong>
+      @for (rep of lead.collaborators; track rep.membershipId) { <small>Collaborator · {{ rep.displayName }}</small> }
+      <a class="d-block mt-2" [routerLink]="['/leads',lead.id]" fragment="ownership">Assignments</a>
+    </section>
+    <section>
+      <h2>Outstanding work</h2>
+      @for (task of data.tasks.slice(0,3); track task.id) {
+        <p>{{ task.title }}
+          <small [class.text-danger]="task.overdue">{{ task.overdue ? 'Overdue · ' : '' }}{{ dueLabel(task) }} {{ task.workspaceTimezone }}</small>
+          <small>{{ task.assigneeLabel }}</small>
+        </p>
+      } @empty { <p>No open tasks.</p> }
+      <a [routerLink]="['/leads',lead.id]" fragment="tasks">Tasks and follow-ups</a>
+    </section>
+    <section>
+      <h2>Internal notes</h2>
+      @for (note of data.notes.slice(0,3); track note.id) {
+        <p>{{ note.redactedAt ? '[Redacted]' : note.body }}
+          <small>{{ note.authorLabel }} · {{ note.createdAt | date:'short' }}</small>
+        </p>
+      } @empty { <p>No notes yet.</p> }
+      <a [routerLink]="['/leads',lead.id]" fragment="notes">View or add notes</a>
+    </section>
+  } @else {
+    <section role="status"><h2>Lead unavailable</h2><p>{{ data.error }}</p><a routerLink="/unassigned">Check unassigned leads</a></section>
+  }
+} @else { <div class="skeleton m-3" style="height: 6rem"></div> }

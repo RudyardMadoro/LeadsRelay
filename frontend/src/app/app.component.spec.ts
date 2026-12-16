@@ -1,27 +1,33 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { AppComponent } from './app.component';
+import { routes } from './app.routes';
+import { BrandComponent } from './shared/components/ui';
+import { navigation } from './core/permissions/navigation';
 
-describe('AppComponent', () => {
-  it('renders the product name', async () => {
+describe('LeadsRelay application', () => {
+  it('shows the sign-in form on a signed-out visit to the root', async () => {
+    TestBed.configureTestingModule({providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()]});
+    const harness = await RouterTestingHarness.create('/');
+    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Sign in');
+  });
+
+  it('renders one router outlet and the product brand', () => {
+    TestBed.configureTestingModule({providers: [provideRouter([])]});
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('LeadsRelay');
+    expect(fixture.nativeElement.querySelectorAll('router-outlet').length).toBe(1);
+    expect(TestBed.createComponent(BrandComponent).nativeElement.textContent).toContain('LeadsRelay');
   });
 
-  it('defines the complete sales pipeline and terminal outcomes', () => {
-    const component = TestBed.createComponent(AppComponent).componentInstance;
-    expect(component.stageIds).toEqual(['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'WON', 'LOST']);
-    expect(component.tabs).toContain('Assignments');
-    expect(component.tabs).toContain('Follow-up');
-    expect(component.tabs).toContain('Inbox');
-    expect(component.terminal('WON')).toBeTrue();
-    expect(component.terminal('QUALIFIED')).toBeFalse();
-  });
-
-  it('renders meaningful timeline descriptions', () => {
-    const component = TestBed.createComponent(AppComponent).componentInstance;
-    expect(component.eventText({eventType: 'LEAD_REOPENED', details: {newStage: 'PROPOSAL_SENT', reason: 'Client returned'}}))
-      .toBe('Reopened to Proposal Sent: Client returned');
+  it('offers the previous sales workflows through authorised links', () => {
+    const menu = navigation({workspaceId:'one',workspaceName:'Sales',status:'ACTIVE',role:'SALES_REPRESENTATIVE',
+      permissions:['VIEW_SALES_DATA'],managedTeamCount:0}).flatMap(group => group.items.map(item => item.path));
+    for (const path of ['leads','assignments','follow-ups','inbox','pipeline']) expect(menu).toContain(path);
+    for (const path of ['users','audit','integrations/facebook']) expect(menu).not.toContain(path);
   });
 });
-

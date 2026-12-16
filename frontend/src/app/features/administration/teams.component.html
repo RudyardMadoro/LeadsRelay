@@ -1,0 +1,60 @@
+<div class="page-heading">
+  <h1>Teams</h1>
+  <button class="btn btn-primary" (click)="open('create')">Create team</button>
+</div>
+@if (action.success()) { <p class="alert alert-success" role="status">{{action.success()}}</p> }
+<section class="card">
+  @if (teams.isLoading()) { <div role="status" aria-label="Loading teams" class="skeleton m-3"></div> }
+  @else if (teams.error()) { <p class="alert alert-danger m-3" role="alert">{{message(teams.error())}} <button class="btn btn-link" (click)="teams.reload()">Retry</button></p> }
+  @else {
+    @for (team of teams.value(); track team.id) {
+      <div class="d-flex align-items-center flex-wrap gap-2 p-3 border-bottom">
+        <strong>{{team.name}}</strong><app-status-badge [status]="team.archivedAt ? 'ARCHIVED' : 'ACTIVE'" />
+        @if (!team.archivedAt) {
+          <div class="ms-auto d-flex gap-2 flex-wrap">
+            @if (canAssign) { <button class="btn btn-sm btn-outline-primary" (click)="open('assign', team)">Assign user</button> }
+            <button class="btn btn-sm btn-outline-secondary" (click)="open('rename', team)">Rename</button>
+            <button class="btn btn-sm btn-outline-secondary" (click)="open('archive', team)">Archive</button>
+          </div>
+        }
+      </div>
+    } @empty { <p class="empty m-0">Create a team to group users and manage sales assignments.</p> }
+  }
+</section>
+@if (mode(); as current) {
+  <app-work-dialog [heading]="current === 'assign' ? 'Assign user' : label(current) + ' team'" [busy]="action.saving()" (dismissed)="mode.set(null)">
+    @if (action.error()) { <p role="alert" class="alert alert-danger">{{action.error()}}</p> }
+    @if (current === 'create' || current === 'rename') {
+      <form [formGroup]="form" (ngSubmit)="save()">
+        <label class="form-label d-block">Team name<input class="form-control" formControlName="name" maxlength="200" required></label>
+        <button class="btn btn-primary mt-2" [disabled]="name.invalid || !name.value.trim() || action.saving()">Save team</button>
+      </form>
+    } @else if (selected(); as team) {
+      @if (current === 'archive') {
+        <p>Archive {{team.name}}? Queued leads will lose their team assignment. The history will remain available.</p>
+        <label class="form-label d-block">Reason<textarea #reason maxlength="1000" class="form-control"></textarea></label>
+        <button class="btn btn-danger mt-2" (click)="archive(team,reason.value)" [disabled]="action.saving()">Archive team</button>
+      } @else {
+        <p>{{team.name}}</p>
+        <label class="form-label d-block">Assignment
+          <select #kind class="form-select" (change)="manager.set(kind.value === 'manager')">
+            <option value="member">Team member</option><option value="manager">Team manager</option>
+          </select>
+        </label>
+        <label class="form-label d-block my-3">Find an active user
+          <input type="search" class="form-control" #query placeholder="Name or email" (input)="search.set(query.value.trim().toLowerCase())">
+        </label>
+        @if (people.error()) { <p role="alert">{{message(people.error())}}</p> }
+        @else if (people.isLoading()) { <div class="skeleton" role="status" aria-label="Loading users"></div> }
+        @else {
+          @for (person of options(); track person.membershipId) {
+            <div class="d-flex align-items-center justify-content-between gap-3 border-top py-2">
+              <div>{{person.displayName}}<small class="d-block text-muted">{{person.email}}</small></div>
+              <button class="btn btn-sm btn-outline-primary" (click)="assign(team,person.membershipId)" [disabled]="action.saving()">Assign</button>
+            </div>
+          } @empty { <p>No eligible users found.</p> }
+        }
+      }
+    }
+  </app-work-dialog>
+}

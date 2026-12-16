@@ -1,0 +1,40 @@
+import { DatePipe } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { catchError, EMPTY, Subject, switchMap } from 'rxjs';
+import { SessionService } from '../../core/authentication/session.service';
+import { errorMessage } from '../../core/workspace/workspace-api';
+import { AvatarComponent } from '../../shared/components/ui';
+import { LeadApi } from '../leads/lead-api.service';
+import { LeadContact, RelatedLead } from '../leads/lead.models';
+import { ContactSearchComponent } from './contact-search.component';
+
+@Component({
+  selector: 'app-contacts',
+  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent],
+  templateUrl: './contacts.component.html'
+})
+export class ContactsComponent {
+  private readonly api = inject(LeadApi);
+  readonly workspaceId = inject(SessionService).workspaceId;
+  readonly selection = new Subject<LeadContact>();
+  readonly contact = signal<LeadContact | null>(null);
+  readonly error = signal('');
+  readonly related = signal<RelatedLead[] | null>(null);
+
+  constructor() {
+    this.selection.pipe(
+      switchMap(person => {
+        this.contact.set(person);
+        this.related.set(null);
+        this.error.set('');
+        return this.api.related(person.id).pipe(catchError(error => {
+          this.error.set(errorMessage(error));
+          return EMPTY;
+        }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe(leads => this.related.set(leads));
+  }
+}

@@ -1,0 +1,19 @@
+:host { container-type: inline-size; display: block; min-width: 0; }
+.task-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, .6fr) minmax(14rem, .6fr);
+  padding: 1rem;
+  align-items: center;
+  gap: .75rem;
+  overflow-wrap: anywhere;
+  &:not(:last-child) { border-bottom: 1px solid var(--border); }
+  small { display: block; }
+}
+.task-actions { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
+@container (max-width: 720px) {
+  .task-row { grid-template-columns: minmax(0, 1fr) minmax(9rem, .8fr); }
+  .task-row > :last-child { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@container (max-width: 360px) {
+  .task-row { grid-template-columns: minmax(0, 1fr); }
+}

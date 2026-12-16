@@ -1,0 +1,27 @@
+@for (current of [lead()]; track current.id) {
+  <app-ownership id="ownership" [lead]="current" [tasks]="tasks()" (changed)="updateOwner($event)" />
+  <section id="tasks" class="card" aria-label="Lead tasks">
+    @if (error()) {
+      <div role="alert" class="alert alert-danger m-3">{{ error() }}
+        <button class="btn btn-sm btn-outline-secondary" (click)="refreshTasks()">Retry</button>
+      </div>
+    } @else if (tasks(); as items) {
+      <app-task-list [tasks]="items" [lead]="current" [zone]="items.at(0)?.workspaceTimezone"
+        (changed)="refreshTasks(); activityChanged.emit()">
+        @if (open().length) {
+          <div class="summary">
+            <strong>{{ open().length }} open</strong>
+            @if (next(); as next) {
+              <span>Next · {{ next.title }} · {{ dueLabel(next) }} {{ next.workspaceTimezone }}</span>
+            } @else {
+              <span class="text-danger">All open tasks are overdue</span>
+            }
+          </div>
+        }
+      </app-task-list>
+    } @else {
+      <div role="status" aria-label="Loading tasks" class="skeleton m-3"></div>
+    }
+  </section>
+  <app-notes id="notes" [leadId]="current.id" (changed)="activityChanged.emit()" />
+}

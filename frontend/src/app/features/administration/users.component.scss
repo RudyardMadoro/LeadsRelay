@@ -1,0 +1,7 @@
+@media (max-width: 767px) {
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .member-list tr { display:flex; flex-wrap:wrap; align-items:center; padding:1rem; gap:.65rem; border-top:1px solid var(--border); }
+  .table .member-list td { padding:0; border:none; }
+  .member-list td:first-child { width:100%; }
+}
+

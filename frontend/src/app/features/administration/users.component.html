@@ -1,0 +1,61 @@
+<div class="page-heading">
+  <h1>Users and roles</h1>
+  @if (session.can('MANAGE_INVITATIONS')) {
+    <a class="btn btn-primary" routerLink="/invitations"><i class="ti ti-user-plus me-1" aria-hidden="true"></i> Invite user</a>
+  }
+</div>
+@if (action.success()) { <p class="alert alert-success" role="status">{{action.success()}}</p> }
+<section class="card">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h2>Workspace members</h2>
+    <input type="search" #query aria-label="Find members" class="form-control w-auto" placeholder="Name, email or role"
+           (input)="search.set(query.value.trim().toLowerCase())">
+  </div>
+  @if (users.isLoading()) { <div class="skeleton m-3" role="status" aria-label="Loading members"></div> }
+  @else if (users.error()) { <p class="alert alert-danger m-3" role="alert">{{message(users.error())}} <button class="btn btn-link" (click)="users.reload()">Retry</button></p> }
+  @else {
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>User</th><th>Role</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+        <tbody class="member-list">
+          @for (person of filtered(); track person.membershipId) {
+            <tr>
+              <td><div class="d-flex align-items-center gap-2"><app-avatar [name]="person.displayName" />
+                <div style="min-width: 150px"><strong>{{person.displayName}}</strong><small class="text-muted d-block">{{person.email}}</small></div>
+              </div></td>
+              <td style="min-width: 135px">{{label(person.role)}}</td>
+              <td><app-status-badge [status]="person.status" /></td>
+              <td><div class="d-flex justify-content-end gap-2 text-nowrap">
+                @if (session.admin() || person.role !== 'WORKSPACE_ADMIN') {
+                  <button class="btn btn-outline-secondary btn-sm text-nowrap" (click)="open(person,true)">Edit role</button>
+                }
+                <button class="btn btn-outline-secondary btn-sm text-nowrap" (click)="open(person,false)">{{person.status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}}</button>
+              </div></td>
+            </tr>
+          } @empty { <tr><td colspan="4" class="empty">No users match your search.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+@if (edit(); as editing) {
+  @let person = editing.person;
+  @let title = editing.role ? 'Edit role' : person.status === 'ACTIVE' ? 'Suspend user' : 'Reactivate user';
+  <app-work-dialog [heading]="title" [busy]="action.saving()" (dismissed)="edit.set(null)">
+    <p><strong>{{person.displayName}}</strong> · {{person.email}}</p>
+    @if (action.error()) { <p role="alert" class="alert alert-danger">{{action.error()}}</p> }
+    @if (editing.role) {
+      <app-grants #grants [initial]="person" />
+      @if (grants.role() === 'WORKSPACE_ADMIN' || grants.role() === 'REPORTING_VIEWER') {
+        <p class="alert alert-warning">Saving this role removes active sales assignments and flags open tasks for reassignment.</p>
+      }
+      <label class="form-label d-block">Reason<textarea #reason class="form-control" maxlength="1000"></textarea></label>
+      <button class="btn btn-primary mt-2" [disabled]="action.saving()" (click)="save(person,reason.value,grants.value())">Save role and permissions</button>
+    } @else {
+      @if (person.status === 'ACTIVE') { <p>Suspension revokes access, ends active assignments and flags open tasks for reassignment.</p> }
+      <label class="form-label d-block">Reason<textarea #reason class="form-control" maxlength="1000"></textarea></label>
+      <button class="btn mt-2" [class]="person.status === 'ACTIVE' ? 'btn-danger' : 'btn-primary'" [disabled]="action.saving()" (click)="save(person,reason.value)">{{title}}</button>
+    }
+  </app-work-dialog>
+}
+

@@ -1,0 +1,19 @@
+:host { display: block; }
+.connection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(23rem, 100%), 1fr)); gap: 1rem; }
+.card-header, .card-footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+dl { display: grid; grid-template-columns: minmax(6rem, 34%) minmax(0, 1fr); gap: .55rem; }
+dt { font-weight: 500; color: var(--muted); }
+dd { margin: 0; }
+small { color: var(--muted); }
+fieldset { display: grid; gap: .85rem; min-width: 0; }
+input.form-control, select, textarea { margin-top: .3rem; }
+.message { white-space: pre-wrap; margin: .7rem 0; border-left: 3px solid var(--accent); padding: .7rem 1rem; background: var(--subtle); }
+.candidates { max-height: 15rem; overflow: auto; }
+.option {
+  display: flex; gap: .7rem; align-items: center; border: 1px solid var(--border); border-radius: .4rem;
+  padding: .6rem; margin-bottom: .4rem; cursor: pointer;
+  &:has(input:checked) { border-color: var(--primary); background: var(--soft); }
+}
+.option small, td small { display: block; }
+table { min-width: 39rem; }
+td { max-width: 22rem; }

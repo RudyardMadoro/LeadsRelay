@@ -1,0 +1,24 @@
+<label class="w-100">
+  <span class="form-label">Search contacts</span>
+  <input class="form-control" type="search" [formControl]="search" placeholder="Name, company, email or phone" autocomplete="off">
+</label>
+@if (error()) { <p role="alert" class="alert alert-danger mt-3">{{error()}}</p> }
+@if (loading()) { <div role="status" class="skeleton mt-3" aria-label="Searching contacts"></div> }
+@if (contacts(); as results) {
+  <p class="small text-muted my-2" aria-live="polite">
+    @if (!results.length) { No matching contacts. Try another name, email or phone. }
+    @else if (results.length === 20) { First 20 matches. Narrow your search for more specific results. }
+    @else { {{results.length}} {{results.length === 1 ? 'contact' : 'contacts'}} }
+  </p>
+  @for (person of results; track person.id) {
+    <button type="button" (click)="selected.emit(person)">
+      <app-avatar [name]="person.displayName" />
+      <span>
+        <strong>{{person.displayName}}</strong>
+        @if (person.companyName) { <small>{{person.companyName}}</small> }
+        <small>{{person.email}}{{person.email && person.phone ? ' · ' : ''}}{{person.phone}}</small>
+      </span>
+      <i class="ti ti-chevron-right" aria-hidden="true"></i>
+    </button>
+  }
+}

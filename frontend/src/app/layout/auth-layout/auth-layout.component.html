@@ -1,0 +1,18 @@
+<main class="auth-main">
+  <div class="auth-wrapper v3">
+    <header class="auth-header">
+      <app-brand />
+      <button class="icon-button" aria-label="Dark mode" [attr.aria-pressed]="display.dark()" (click)="display.toggleTheme()">
+        <i aria-hidden="true" [class]="display.dark() ? 'ti ti-sun' : 'ti ti-moon'"></i>
+      </button>
+    </header>
+    <div class="auth-form">
+      <section class="card">
+        <div class="card-body">
+          @if (session.message()) { <p role="status" class="alert alert-info">{{session.message()}}</p> }
+          <router-outlet />
+        </div>
+      </section>
+    </div>
+  </div>
+</main>

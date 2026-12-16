@@ -1,0 +1,7 @@
+<dialog #dialog [attr.aria-label]="heading()" (cancel)="close($event)">
+  <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+    <h2 class="h5 mb-0">{{ heading() }}</h2>
+    <button type="button" class="btn-close" [disabled]="busy()" aria-label="Close" (click)="close($event)"></button>
+  </div>
+  <ng-content />
+</dialog>

@@ -1,0 +1,5 @@
+.workspace { display: flex; align-items: center; width: 100%; text-align: start; gap: .8rem; margin-bottom: .6rem; padding-block: .8rem; }
+.workspace i { font-size: 1.3rem; color: var(--primary); }
+.workspace small { display: block; color: var(--muted); font-weight: 400; }
+summary { color: var(--primary); font-weight: 500; }
+.form-control, button[type=submit] { min-height: 42px; }

@@ -1,0 +1,8 @@
+article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .8rem;
+  padding: 1rem;
+  border-top: 1px solid var(--border);
+  p { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+}

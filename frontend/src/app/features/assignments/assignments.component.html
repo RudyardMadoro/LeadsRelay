@@ -1,0 +1,111 @@
+<div class="page-heading">
+  <h1>{{ queue ? 'Unassigned leads' : 'Assignments' }}</h1>
+  <button class="btn btn-outline-secondary" (click)="claimError.set(''); reload.next()">
+    <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+  </button>
+</div>
+<section class="card">
+  <div class="card-header d-flex flex-wrap justify-content-between gap-2 align-items-center">
+    <strong>{{ queue ? 'Waiting for an owner' : 'Assigned to me' }}
+      @if (result(); as result) { <span class="text-body-secondary">({{ result.page.total }})</span> }
+    </strong>
+    <a [routerLink]="queue ? '/assignments' : '/unassigned'">
+      {{ queue ? 'My assignments' : 'Unassigned leads' }} <i class="ti ti-arrow-right" aria-hidden="true"></i>
+    </a>
+  </div>
+  <div class="toolbar p-3">
+    <input class="form-control" [formControl]="search" type="search" aria-label="Search leads" placeholder="Lead or contact name">
+    <select class="form-select" aria-label="Filter by service" [formControl]="service">
+      <option value="">All services</option>
+      @for (item of services(); track item.id) {
+        <option [value]="item.id">{{ item.name }}{{ item.active ? '' : ' (inactive)' }}</option>
+      }
+    </select>
+    <button class="btn btn-outline-secondary" (click)="reset()">Clear filters</button>
+  </div>
+  @if (serviceError()) { <p class="alert alert-warning mx-3" role="alert">Service filter unavailable. {{ serviceError() }}</p> }
+  @if (claimError()) { <p role="alert" class="alert alert-warning mx-3">{{ claimError() }} The queue has been refreshed.</p> }
+  @if (error()) {
+    <p role="alert" class="alert alert-danger mx-3">{{ error() }}</p>
+  } @else if (result(); as result) {
+    @if (result.page.items.length) {
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          @if (result.queue) {
+            <thead><tr><th>Lead</th><th>Stage</th><th>Queue</th><th>Waiting since</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (lead of result.page.items; track lead.id) {
+                <tr>
+                  <td><strong>{{ lead.title }}</strong><small class="d-block text-body-secondary">{{ lead.serviceName }}</small></td>
+                  <td><app-status-badge [status]="lead.stage" /></td>
+                  <td>{{ lead.queueName }}<small class="d-block text-body-secondary">{{ lead.reason }}</small></td>
+                  <td>{{ lead.unassignedSince | date:'medium' }}</td>
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      @if (canClaim && lead.selfClaimEnabled) {
+                        <button class="btn btn-sm btn-primary" (click)="selected.set(lead)">Claim</button>
+                      }
+                      @if (manager) {
+                        <a class="btn btn-sm btn-outline-primary" [routerLink]="['/leads', lead.id]" fragment="ownership">Assign</a>
+                      } @else if (!canClaim || !lead.selfClaimEnabled) {
+                        <small>Manager assignment only</small>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          } @else {
+            <thead><tr><th>Lead</th><th>Stage</th><th>Primary owner</th><th>Collaborators</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (lead of result.page.items; track lead.id) {
+                <tr>
+                  <td>
+                    <a [routerLink]="['/leads', lead.id]">{{ lead.title }}</a>
+                    <small class="d-block text-body-secondary">{{ lead.contact.displayName }} · {{ lead.service.name }}</small>
+                  </td>
+                  <td><app-status-badge [status]="lead.status" /></td>
+                  <td>
+                    @if (lead.primaryOwner; as owner) {
+                      <span class="d-flex gap-2 align-items-center"><app-avatar [name]="owner.displayName" /> {{ owner.displayName }}</span>
+                    } @else { Unassigned }
+                  </td>
+                  <td>
+                    @for (person of lead.collaborators; track person.membershipId) {
+                      <span class="d-block">{{ person.displayName }}</span>
+                    } @empty { None }
+                  </td>
+                  <td><a [routerLink]="['/leads', lead.id]" fragment="ownership">{{ manager ? 'Manage' : 'View' }}</a></td>
+                </tr>
+              }
+            </tbody>
+          }
+        </table>
+      </div>
+    } @else {
+      <p class="empty">
+        @if (search.value || service.value) { No leads match these filters. }
+        @else { {{ queue ? 'No leads are waiting for an owner.' : 'Your primary and collaborator assignments will appear here.' }} }
+      </p>
+    }
+    @if (result.page.total > result.page.size || result.page.page) {
+      <div class="pager p-3">
+        <button class="btn btn-outline-secondary" [disabled]="!result.page.page" (click)="filter(result.page.page - 1)">Previous</button>
+        <span>Page {{ result.page.page + 1 }}</span>
+        <button class="btn btn-outline-secondary" [disabled]="(result.page.page + 1) * result.page.size >= result.page.total"
+          (click)="filter(result.page.page + 1)">Next</button>
+      </div>
+    }
+  } @else {
+    <div class="skeleton m-3" role="status" aria-label="Loading assignments"></div>
+  }
+</section>
+@if (selected(); as lead) {
+  <app-work-dialog heading="Claim lead" [busy]="saving()" (dismissed)="selected.set(null)">
+    <p>Become the primary owner of <strong>{{ lead.title }}</strong>?</p>
+    <div class="d-flex justify-content-end flex-wrap gap-2">
+      <button class="btn btn-outline-secondary" [disabled]="saving()" (click)="selected.set(null)">Cancel</button>
+      <button class="btn btn-primary" [disabled]="saving()" (click)="claim(lead)">Claim lead</button>
+    </div>
+  </app-work-dialog>
+}

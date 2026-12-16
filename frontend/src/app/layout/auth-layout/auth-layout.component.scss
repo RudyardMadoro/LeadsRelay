@@ -1,0 +1,6 @@
+// Mantis v3 authentication wrapper.
+.auth-wrapper { display: flex; flex-direction: column; min-height: 100dvh; padding: clamp(16px, 3vw, 36px); }
+.auth-header { display: flex; align-items: center; justify-content: space-between; }
+.auth-form { margin: auto; width: min(100%, 440px); padding-block: 28px 64px; }
+.card-body { padding: clamp(1.25rem, 5vw, 2.1rem); }
+.card { box-shadow: 0 4px 14px rgb(15 23 42 / 4%); }

@@ -1,0 +1,9 @@
+.intake, .fields { display:grid; gap:1rem; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.intake { align-items:start; }
+.fields label { display:grid; gap:.4rem; align-content:start; font-weight:500; }
+.wide { grid-column:1/-1; }
+.contact { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; border-top:1px solid var(--border); padding:.75rem 0; }
+small { display:block; color:var(--muted); }
+.ng-invalid.ng-touched:is(input,select) { border-color:var(--danger); }
+@media (max-width:950px) { .intake { grid-template-columns:1fr; } }
+@media (max-width:520px) { .fields { grid-template-columns:1fr; } }

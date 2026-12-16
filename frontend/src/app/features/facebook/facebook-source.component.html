@@ -1,0 +1,8 @@
+<section *ngIf="rows.length||error||busy" aria-label="Facebook form submissions">
+    <h3>Facebook form submissions</h3>
+    <p *ngIf="busy" role="status">Loading submissions…</p>
+    <p *ngIf="error" class="feedback error" role="alert">{{error}} <button class="btn btn-outline-secondary" (click)="ngOnChanges()">Retry</button></p>
+    <details *ngFor="let item of rows; let first=first" [open]="first">
+      <summary>{{item.formName||'Instant Form'}} · {{(item.submittedAt||item.receivedAt)|date:'medium'}}</summary>
+      <app-facebook-answers [detail]="item"></app-facebook-answers>
+    </details></section>

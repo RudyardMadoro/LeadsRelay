@@ -1,0 +1,73 @@
+@if (thread(); as t) {
+  <article [class.context-open]="contextOpen()">
+    <header>
+      <a class="back btn btn-light btn-sm" aria-label="Back to conversations" routerLink="/inbox" queryParamsHandling="preserve">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i>
+      </a>
+      <app-avatar [name]="t.customer" />
+      <div class="flex-grow-1">
+        <strong>{{ t.customer }}</strong>
+        <small>{{ t.channel === 'WHATSAPP' ? 'WhatsApp' : (t.channel | titlecase) }} · {{ t.sender }}</small>
+      </div>
+      <button type="button" class="btn btn-sm btn-light" (click)="load()" [disabled]="loading()" title="Refresh messages" aria-label="Refresh messages">
+        <i class="ti ti-refresh" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="context-toggle btn btn-sm btn-light" (click)="contextOpen.set(true)" aria-label="Show lead context" title="Show lead context">
+        <i class="ti ti-user" aria-hidden="true"></i>
+      </button>
+    </header>
+    @if (error()) { <div class="alert alert-danger mb-0 py-1" role="alert">{{ error() }}</div> }
+    <div #history class="history" tabindex="0" role="region" aria-label="Conversation history" [attr.aria-busy]="loading()">
+      @if (t.total > (t.page+1) * t.size) {
+        <div class="text-center">
+          <button type="button" class="btn btn-sm btn-light" (click)="load(true)" [disabled]="loading()">Load older messages</button>
+        </div>
+      }
+      @for (row of messages(); track row.message.id) {
+        @let m = row.message;
+        @if (row.separator) { <time class="day">{{ m.occurredAt | date:'mediumDate' }}</time> }
+        <section class="bubble" [class.outbound]="m.direction === 'OUTBOUND'">
+          <div class="byline">
+            <strong>{{ m.direction === 'INBOUND' ? t.customer : (m.sentBy || 'Representative') }}</strong>
+            <time [attr.datetime]="m.occurredAt">{{ m.occurredAt | date:'HH:mm' }}</time>
+          </div>
+          @if (m.body) { <p>{{ m.body }}</p> }
+          @else if (m.contentType === 'TEXT') { <small>Empty text message</small> }
+          @if (m.mediaState === 'AVAILABLE' && m.attachmentId) {
+            <a [href]="attachmentPath + m.attachmentId" download>
+              <i class="ti ti-download" aria-hidden="true"></i> Download {{ m.filename || (m.contentType | titlecase) }}
+            </a>
+          } @else if (m.mediaState === 'PENDING' || m.mediaState === 'FETCHING' || m.mediaState === 'RETRY_SCHEDULED') {
+            <small>Retrieving {{ m.contentType | titlecase }}…</small>
+          } @else if (m.attachmentUnavailable || m.mediaState === 'UNAVAILABLE') {
+            <small>Unsupported or unavailable {{ m.contentType | titlecase }}</small>
+          }
+          @if (m.replyToProviderMessageId) { <small>Reply to {{ m.replyToProviderMessageId }}</small> }
+          @if (m.referral && referral(m.referral)) { <small>Referral · {{ referral(m.referral) }}</small> }
+          @if (m.direction === 'OUTBOUND') {
+            @if (m.templateName) { <small>{{ m.templateName }} ({{ m.templateLanguage }})</small> }
+            @if (m.deliveryState) { <app-status-badge [status]="m.deliveryState" /> }
+            @if (m.failureReason) { <small class="text-danger">{{ m.failureReason }}</small> }
+            @if (m.reviewRequired || m.deliveryState === 'UNCERTAIN') { <strong class="d-block">Check delivery with an operator before sending again.</strong> }
+            @if (m.correlationId) { <details><summary class="small text-muted">Delivery reference</summary><small>{{ m.correlationId }}</small></details> }
+          }
+        </section>
+      } @empty { <div class="empty">No messages yet.</div> }
+    </div>
+    @if (t.channel === 'WHATSAPP') {
+      <app-reply [id]="id()" [refreshing]="loading()" (reload)="load()" />
+    }
+  </article>
+  <aside [class.context-open]="contextOpen()">
+    <button class="context-toggle btn btn-sm btn-light m-2" type="button" (click)="contextOpen.set(false)">
+      <i class="ti ti-arrow-left" aria-hidden="true"></i> Messages
+    </button>
+    <app-lead-context [thread]="t" />
+  </aside>
+} @else if (error()) {
+  <div role="alert" class="p-3">
+    <p class="text-danger">{{ error() }}</p>
+    <a class="btn btn-light me-2" routerLink="/inbox" queryParamsHandling="preserve">Back to inbox</a>
+    <button class="btn btn-primary" type="button" (click)="load()">Retry</button>
+  </div>
+} @else { <div class="skeleton m-3"></div> }

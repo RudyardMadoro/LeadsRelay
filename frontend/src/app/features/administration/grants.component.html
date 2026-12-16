@@ -1,0 +1,19 @@
+<label class="form-label d-block">Role
+  <select #choice class="form-select mt-1" [value]="role()" (change)="role.set(choice.value)">
+    @for (option of roles; track option) { <option [value]="option" [selected]="option === role()">{{label(option)}}</option> }
+  </select>
+</label>
+<p class="small text-muted">Included with this role · {{inherited().map(label).join(', ')}}</p>
+<fieldset class="mb-3">
+  <legend class="fs-6">Additional permissions</legend>
+  <div class="row g-2">
+    @for (permission of options; track permission) {
+      @if (!inherited().includes(permission)) {
+        <label class="col-sm-6 d-flex align-items-center gap-2">
+          <input class="form-check-input mt-0" type="checkbox" [checked]="selected().includes(permission)" (change)="toggle(permission)">
+          {{label(permission)}}
+        </label>
+      }
+    }
+  </div>
+</fieldset>

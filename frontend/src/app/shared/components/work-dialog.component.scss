@@ -1,0 +1,13 @@
+dialog {
+  width: min(34rem, 95vw);
+  max-width: 95vw;
+  max-height: 90dvh;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  &::backdrop { background: rgb(17 24 39 / 45%); }
+}

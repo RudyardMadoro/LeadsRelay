@@ -1,0 +1,64 @@
+import { Membership } from '../authentication/session.service';
+
+export interface Page {
+  path: string;
+  name: string;
+  group: string;
+  icon: string;
+  access: string;
+}
+
+export const pages: Page[] = [
+  {group:'Overview', path:'dashboard', name:'Dashboard', icon:'dashboard', access:'VIEW_SALES_DATA'},
+  {group:'Sales', path:'leads', name:'Leads', icon:'briefcase', access:'VIEW_SALES_DATA'},
+  {group:'Sales', path:'contacts', name:'Contacts', icon:'users', access:'VIEW_SALES_DATA'},
+  {group:'Sales', path:'pipeline', name:'Sales pipeline', icon:'layout-kanban', access:'VIEW_SALES_DATA'},
+  {group:'Sales', path:'unassigned', name:'Unassigned leads', icon:'user-off', access:'VIEW_SALES_DATA'},
+  {group:'Sales', path:'assignments', name:'Assignments', icon:'arrows-right-left', access:'VIEW_SALES_DATA'},
+  {group:'Communication', path:'inbox', name:'Shared inbox', icon:'inbox', access:'VIEW_SALES_DATA'},
+  {group:'Productivity', path:'tasks', name:'My tasks', icon:'list-check', access:'VIEW_SALES_DATA'},
+  {group:'Productivity', path:'follow-ups', name:'Follow-ups', icon:'calendar-event', access:'VIEW_SALES_DATA'},
+  {group:'Productivity', path:'reminders', name:'Reminders', icon:'bell', access:'VIEW_SALES_DATA'},
+  {group:'Integrations', path:'integrations/whatsapp', name:'WhatsApp Business', icon:'brand-whatsapp', access:'whatsapp'},
+  {group:'Integrations', path:'integrations/facebook', name:'Facebook Lead Ads', icon:'brand-facebook', access:'facebook'},
+  {group:'Integrations', path:'integrations/webhooks', name:'Webhook activity', icon:'activity', access:'MANAGE_SALES'},
+  {group:'Integrations', path:'integrations/reviews', name:'Review queue', icon:'clipboard-list', access:'MANAGE_SALES'},
+  {group:'Administration', path:'users', name:'Users and roles', icon:'user-check', access:'MANAGE_USERS'},
+  {group:'Administration', path:'teams', name:'Teams', icon:'affiliate', access:'MANAGE_TEAMS'},
+  {group:'Administration', path:'invitations', name:'Invitations', icon:'mail', access:'MANAGE_INVITATIONS'},
+  {group:'Administration', path:'services', name:'Services', icon:'stack', access:'services'},
+  {group:'Administration', path:'audit', name:'Audit logs', icon:'history', access:'VIEW_AUDIT'}
+];
+
+export function canReviewFacebook(member: Membership) {
+  return ['WORKSPACE_ADMIN','SALES_MANAGER'].includes(member.role)
+    && member.permissions.includes('MANAGE_SALES') && member.permissions.includes('VIEW_SALES_DATA');
+}
+
+export function allowed(member: Membership | undefined, access: string): boolean {
+  if (!member || member.status !== 'ACTIVE') return false;
+  switch (access) {
+    case 'services': return member.permissions.includes('VIEW_SALES_DATA') || member.permissions.includes('MANAGE_SALES');
+    case 'whatsapp': return member.role === 'WORKSPACE_ADMIN' || member.permissions.includes('MANAGE_SALES');
+    case 'facebook': return member.role === 'WORKSPACE_ADMIN' || canReviewFacebook(member);
+    case 'profile': return true;
+    default: return member.permissions.includes(access);
+  }
+}
+
+export function navigation(member: Membership | undefined) {
+  const groups = new Map<string, Page[]>();
+  for (const page of pages) {
+    if (!allowed(member, page.access)) continue;
+    if (!groups.has(page.group)) groups.set(page.group, []);
+    groups.get(page.group)!.push(page);
+  }
+  return Array.from(groups, ([name, items]) => ({name, items}));
+}
+
+export function landing(member: Membership | undefined) {
+  if (!member) return '/workspaces';
+  if (allowed(member, 'VIEW_SALES_DATA')) return '/dashboard';
+  if (allowed(member, 'MANAGE_USERS')) return '/users';
+  return '/profile';
+}

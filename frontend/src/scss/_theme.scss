@@ -1,0 +1,65 @@
+@use 'settings/colors' as c;
+
+// Adapted from Mantis settings/theme-variables and preset 1.
+:root {
+  color-scheme: light;
+  --bg: #{c.$gray-200};
+  --surface: #{c.$white};
+  --text: #{c.$gray-800};
+  --muted: #{c.$gray-700};
+  --border: #e4e7ec;
+  --control-border: #c6ccd4;
+  --accent: #{c.$blue};
+  --primary: #095fc7;
+  --soft: #eaf4ff;
+  --subtle: #f8f9fb;
+  --success: #23783c;
+  --warning: #915700;
+  --danger: #c12e3b;
+  --pc-sidebar-background: var(--surface);
+  --pc-sidebar-color: var(--text);
+  --pc-sidebar-active-color: var(--primary);
+  --pc-header-background: var(--surface);
+  --pc-header-color: var(--text);
+  --header-height: 60px;
+  --page-padding: clamp(14px, 1.75vw, 26px);
+  --inbox-height: calc(100dvh - var(--header-height) - 46px - var(--page-padding));
+}
+:root[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10141b;
+  --surface: #191f29;
+  --text: #edf1f6;
+  --muted: #b5bfcc;
+  --border: #343e4d;
+  --control-border: #4e5d72;
+  --primary: #80bdff;
+  --soft: #1c3553;
+  --subtle: #202837;
+  --success: #82df9a;
+  --warning: #ffc462;
+  --danger: #ff9299;
+}
+:root, :root[data-bs-theme] {
+  --bs-body-bg: var(--surface);
+  --bs-body-color: var(--text);
+  --bs-secondary-color: var(--muted);
+  --bs-border-color: var(--border);
+  --bs-tertiary-bg: var(--subtle);
+  --bs-heading-color: var(--text);
+  --bs-link-color: var(--primary);
+}
+body { background: var(--bg); color: var(--text); overflow-wrap: anywhere; }
+a { color: var(--primary); }
+a:hover { color: var(--primary); }
+h1 { font-size: 1.375rem; letter-spacing: -.035em; }
+h2 { font-size: 1.05rem; letter-spacing: -.015em; }
+h3 { font-size: .95rem; }
+h4, h5, h6 { font-size: .875rem; }
+small, .small { font-size: .78rem; }
+.ti { font-size: 1.22em; vertical-align: -.15em; }
+:focus-visible, .btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,32 @@
+<div class="page-heading"><h1>Services</h1></div>
+@if (action.success()) { <p class="alert alert-success" role="status">{{action.success()}}</p> }
+@if (action.error() && !selected()) { <p role="alert" class="alert alert-danger">{{action.error()}}</p> }
+<section class="card">
+  @if (manager) {
+    <form class="card-header d-flex align-items-end flex-wrap gap-2" [formGroup]="form" (ngSubmit)="add()">
+      <label class="flex-grow-1">Service name<input class="form-control mt-1" formControlName="name" required maxlength="200"></label>
+      <button class="btn btn-primary" [disabled]="!name.value.trim() || name.invalid || action.saving()">Add service</button>
+    </form>
+  }
+  @if (!canList) { <p class="p-3 mb-0 text-muted">Viewing existing services requires sales data access.</p> }
+  @else if (items.isLoading()) { <div class="skeleton m-3" role="status" aria-label="Loading services"></div> }
+  @else if (items.error()) { <p class="alert alert-danger m-3" role="alert">{{message(items.error())}} <button class="btn btn-link" (click)="items.reload()">Retry</button></p> }
+  @else {
+    @for (service of items.value(); track service.id) {
+      <div class="d-flex align-items-center flex-wrap gap-2 p-3 border-bottom">
+        <strong>{{service.name}}</strong>
+        <app-status-badge [status]="service.active ? 'ACTIVE' : 'INACTIVE'" />
+        @if (manager && service.active) {
+          <button class="btn btn-sm btn-outline-secondary ms-auto" (click)="action.clear(); selected.set(service)" [disabled]="action.saving()">Deactivate</button>
+        }
+      </div>
+    } @empty { <p class="empty">No services configured.</p> }
+  }
+</section>
+@if (selected(); as service) {
+  <app-work-dialog heading="Deactivate service" [busy]="action.saving()" (dismissed)="selected.set(null)">
+    <p>Remove {{service.name}} from new lead options? Existing leads will keep this service.</p>
+    @if (action.error()) { <p role="alert" class="alert alert-danger">{{action.error()}}</p> }
+    <button class="btn btn-danger" (click)="deactivate(service)" [disabled]="action.saving()">Deactivate service</button>
+  </app-work-dialog>
+}

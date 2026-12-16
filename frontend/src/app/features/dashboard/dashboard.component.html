@@ -1,0 +1,198 @@
+<div class="page-heading">
+  <h1>Dashboard</h1>
+  <span class="text-muted small">Your visible leads and queues · All time</span>
+</div>
+<div class="metrics">
+  @for (metric of metrics(); track metric.label) {
+    <a class="card dashboard-card" [routerLink]="metric.path" [queryParams]="metric.status ? {status:metric.status} : {}">
+      <span class="text-muted">{{metric.label}}</span>
+      <i aria-hidden="true" [class]="'ti ti-' + metric.icon + ' metric-icon ' + metric.color"></i>
+      @if (metric.amount != null) {
+        <strong>{{metric.amount | number}}</strong>
+      } @else if (metric.path === '/unassigned' ? queue.error() : pipeline.error()) {
+        <span>Unavailable</span>
+      } @else {
+        <span class="skeleton" role="status" aria-label="Loading count"></span>
+      }
+    </a>
+  }
+</div>
+@for (item of [pipeline, queue]; track $index) {
+  @if (item.error()) {
+    <div class="alert alert-danger" role="alert">
+      {{$first ? 'Sales data' : 'Unassigned leads'}} · {{item.error()}}
+      <button type="button" class="btn btn-sm btn-outline-danger" (click)="item.refresh()">Retry</button>
+    </div>
+  }
+}
+@if (pipeline.data()) {
+  <div class="row g-3">
+    <section class="col-xl-8">
+      <div class="card chart-panel">
+        <div class="chart-heading">
+          <div>
+            <h2>Lead acquisition</h2>
+            <small class="text-muted">Created in {{timeZone}}</small>
+          </div>
+          <select aria-label="Acquisition and source period" class="form-select w-auto" [ngModel]="period()" (ngModelChange)="setPeriod($event)">
+            <option value="1">Today</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="month">This month</option>
+            <option value="custom">Custom dates</option>
+          </select>
+        </div>
+        @if (period() === 'custom') {
+          <div class="d-flex flex-wrap gap-2 mt-2">
+            <label>Created from<input class="form-control" type="date" [ngModel]="range().start" (ngModelChange)="setBoundary('start',$event)"></label>
+            <label>Through<input class="form-control" type="date" [ngModel]="range().end" (ngModelChange)="setBoundary('end',$event)"></label>
+          </div>
+        }
+        @if (trend(); as chart) {
+          @if (chart.count) {
+            <div class="plot">
+              @for (tick of chart.ticks; track tick) {
+                <div class="guide"><span>{{tick}}</span></div>
+              }
+              <div class="series">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="acquisition-fill" x1="0" x2="0" y1="0" y2="1">
+                      <stop offset="0%" stop-color="currentColor" stop-opacity=".22" />
+                      <stop offset="100%" stop-color="currentColor" stop-opacity=".015" />
+                    </linearGradient>
+                  </defs>
+                  <polygon [attr.points]="'0,100 ' + chart.line + ' 100,100'" fill="url(#acquisition-fill)" />
+                  <polyline [attr.points]="chart.line" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor" stroke-width="2.5" />
+                </svg>
+                @for (point of chart.points; track point.start) {
+                  <a routerLink="/leads" [queryParams]="{createdFrom:point.start, createdTo:point.end}"
+                     [attr.aria-label]="point.label + ', ' + point.count + ' leads'"
+                     [class.near-start]="point.x < 32" [class.near-end]="point.x > 68"
+                     [style.--height]="point.y + '%'" [class.captured]="point.count">
+                    <span>{{point.label}} · {{point.count}}</span>
+                  </a>
+                }
+              </div>
+            </div>
+            <div class="axis">
+              @for (point of chart.labels; track point.start) { <span>{{point.tick}}</span> }
+            </div>
+          } @else {
+            <p class="empty">No leads were created in this period. Try a wider date range.</p>
+          }
+        } @else {
+          <p class="empty" role="alert">Select a start date and an end date on or after it.</p>
+        }
+      </div>
+    </section>
+    <section class="col-xl-4">
+      <div class="card chart-panel">
+        <h2>Leads by source</h2>
+        @if (trend(); as chart) {
+          <small class="text-muted">{{range().start | date:'mediumDate'}} – {{range().end | date:'mediumDate'}}</small>
+          @if (chart.count) {
+            <div class="source-summary">
+              <a class="donut" routerLink="/leads" [queryParams]="{createdFrom:range().start,createdTo:range().end}"
+                 [style.background]="chart.stops">
+                <span><strong>{{chart.count | number}}</strong>Leads</span>
+              </a>
+              <ul class="list-unstyled mb-0">
+                @for (source of chart.sources; track source.name) {
+                  <li><i [style.background]="source.color"></i>{{source.name}} <strong>{{source.value | number}}</strong></li>
+                }
+              </ul>
+            </div>
+          } @else { <p class="empty">No lead sources in this period.</p> }
+        } @else { <p class="empty">Choose valid dates for lead acquisition.</p> }
+      </div>
+    </section>
+    <section class="col-xl-6">
+      <div class="card chart-panel">
+        <div class="chart-heading"><h2>Sales pipeline</h2><a routerLink="/pipeline">View pipeline</a></div>
+        <div class="distribution">
+          @for (stage of distribution(); track stage.id) {
+            <a routerLink="/leads" [queryParams]="{status:stage.id}">
+              {{stage.label}}
+              <span><i [class]="stage.id" [style.width.%]="stage.pct"></i></span>
+              <strong>{{stage.count | number}}</strong>
+            </a>
+          }
+        </div>
+      </div>
+    </section>
+    <section class="col-xl-6">
+      <div class="card chart-panel">
+        <h2>Results by current owner</h2>
+        @if (owners().length) {
+          <div class="table-responsive mt-2 owner-list">
+            <table class="table align-middle mb-0">
+              <thead><tr><th>Representative</th><th>Open</th><th>Won</th><th>Lost</th></tr></thead>
+              <tbody>
+                @for (owner of owners(); track $index) {
+                  <tr>
+                    <td><div class="d-flex align-items-center gap-2"><app-avatar [name]="owner.name" />{{owner.name}}</div></td>
+                    <td>{{owner.open}}</td><td>{{owner.won}}</td><td>{{owner.lost}}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <p class="empty">Assigned leads will appear here by primary owner.</p> }
+      </div>
+    </section>
+    <section class="col-xl-8">
+      <div class="card chart-panel">
+        <div class="chart-heading"><h2>Recent leads</h2><a routerLink="/leads">View all</a></div>
+        @for (lead of recent(); track lead.id) {
+          <a class="activity" [routerLink]="['/leads',lead.id]">
+            <app-avatar [name]="lead.contact.displayName" />
+            <span>{{lead.title}}<small>{{lead.contact.displayName}} · {{lead.service.name}}</small></span>
+            <app-status-badge [status]="lead.status" />
+            <small class="d-none d-sm-block">{{lead.createdAt | date:'mediumDate'}}</small>
+          </a>
+        } @empty { <p class="empty"><a routerLink="/leads/new">Add your first lead</a> to start tracking enquiries.</p> }
+      </div>
+    </section>
+    <section class="col-xl-4">
+      <div class="card chart-panel">
+        <div class="chart-heading"><h2>Recent conversations</h2><a routerLink="/inbox">Inbox</a></div>
+        @if (conversations.data(); as threads) {
+          @for (thread of threads.items; track thread.id) {
+            <a class="activity" [routerLink]="['/inbox',thread.id]">
+              <app-avatar [name]="thread.customer" />
+              <span [class.fw-semibold]="thread.unread">{{thread.customer}}<small>{{thread.channel}} {{thread.unread ? '· Unread' : ''}}</small></span>
+              <small>{{thread.latestCustomerAt | date:'d MMM, HH:mm'}}</small>
+            </a>
+          } @empty { <p class="empty">No conversations in your inbox yet.</p> }
+        } @else if (conversations.error()) {
+          <p role="alert">{{conversations.error()}} <button type="button" class="btn btn-link" (click)="conversations.refresh()">Retry</button></p>
+        } @else { <div class="skeleton" role="status" aria-label="Loading conversations"></div> }
+      </div>
+    </section>
+  </div>
+} @else if (!pipeline.error()) {
+  <div class="skeleton chart-panel" role="status" aria-label="Loading dashboard"></div>
+}
+<div class="row g-3 mt-0">
+  @if (tasks.data(); as taskGroups) {
+    @for (group of taskGroups; track group.label) {
+      <section class="col-lg-6">
+        <div class="card chart-panel">
+          <div class="chart-heading">
+            <h2>{{group.label}} ({{group.items.length}})</h2>
+            <a [routerLink]="group.late ? '/tasks' : '/follow-ups'" [queryParams]="{state: group.late ? 'overdue' : 'upcoming'}">View all</a>
+          </div>
+          @for (task of group.items.slice(0,4); track task.id) {
+            <a [routerLink]="['/leads',task.leadId]" fragment="tasks" class="activity">
+              <i class="ti ti-clock" aria-hidden="true" [class.text-danger]="group.late"></i>
+              <span>{{task.title}}<small>{{dueLabel(task)}}</small></span>
+            </a>
+          } @empty { <p class="empty">{{group.late ? 'You have no overdue tasks.' : 'No upcoming follow-ups scheduled.'}}</p> }
+        </div>
+      </section>
+    }
+  } @else if (tasks.error()) {
+    <p role="alert">{{tasks.error()}} <button type="button" class="btn btn-link" (click)="tasks.refresh()">Retry tasks</button></p>
+  } @else { <div class="skeleton" role="status" aria-label="Loading tasks"></div> }
+</div>

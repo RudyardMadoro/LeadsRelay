@@ -1,0 +1,13 @@
+:host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+:host > * { min-width: 0; scroll-margin-top: calc(var(--header-height) + 1rem); }
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: .8rem;
+  padding: .7rem 1rem;
+  border-bottom: 1px solid var(--border);
+  strong { color: var(--text); }
+}

@@ -1,0 +1,57 @@
+<div class="page-heading">
+  <div>
+    <h1>Webhook activity</h1>
+    <p>Events awaiting retry or operator review</p>
+  </div>
+  <button class="btn btn-outline-secondary" [disabled]="data.isLoading()" (click)="data.reload()">
+    <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+  </button>
+</div>
+@if (notice()) { <p class="alert alert-success" role="status">{{ notice() }}</p> }
+@if (data.isLoading()) {
+  <div class="skeleton" role="status" aria-label="Loading webhook activity"></div>
+} @else if (data.error(); as e) {
+  <p class="alert alert-danger" role="alert">{{ errorMessage(e) }}</p>
+} @else if (data.value(); as rows) {
+  @if (rows.length) {
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <caption class="visually-hidden">Failed webhook events</caption>
+          <thead><tr><th>Connection</th><th>Failure</th><th>Attempts</th><th>Recovery</th></tr></thead>
+          <tbody>
+            @for (row of rows; track row.id) {
+              <tr>
+                <td>{{ row.connection }}<small>{{ row.createdAt | date:'medium' }}</small></td>
+                <td><app-status-badge [status]="row.state" /><small>{{ row.failureReason || 'No reason recorded' }}</small></td>
+                <td>{{ row.attemptCount }}</td>
+                <td>
+                  @if (row.replayable) {
+                    <button class="btn btn-sm btn-outline-primary" (click)="open(row)">Review replay</button>
+                  } @else if (row.state === 'RETRY_SCHEDULED') {
+                    Automatic retry <small>{{ row.nextAttemptAt | date:'medium' }}</small>
+                  } @else { Check the connection or provider review queue. }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  } @else { <div class="card empty">No webhook events are awaiting retry or review.</div> }
+}
+@if (selected(); as row) {
+  <app-work-dialog heading="Replay quarantined event" [busy]="busy()" (dismissed)="selected.set(null)">
+    <p>This schedules another processing attempt for the event received {{ row.createdAt | date:'medium' }}.</p>
+    <p>{{ row.failureReason }}</p>
+    <form (ngSubmit)="replay()" [formGroup]="form">
+      <fieldset [disabled]="busy()">
+        <label>Reason for replay
+          <textarea rows="3" class="form-control" formControlName="reason" maxlength="1000" required></textarea>
+        </label>
+        @if (error()) { <p role="alert" class="text-danger mb-0">{{ error() }}</p> }
+        <button class="btn btn-primary" [disabled]="!reason.value.trim() || reason.invalid">Schedule replay</button>
+      </fieldset>
+    </form>
+  </app-work-dialog>
+}

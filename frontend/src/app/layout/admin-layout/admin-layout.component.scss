@@ -1,0 +1,20 @@
+.pc-wrapper { --sidebar: 242px; }
+.navbar-collapsed { --sidebar: 64px; }
+.pc-sidebar {
+  background: var(--pc-sidebar-background); width: var(--sidebar); position: fixed;
+  top: 0; bottom: 0; left: 0; overflow: hidden; z-index: 1026; display: block; height: 100dvh;
+  color: var(--pc-sidebar-color); border-right: 1px solid var(--border);
+}
+.pc-container { margin-left: var(--sidebar); padding: var(--header-height) var(--page-padding) var(--page-padding); }
+.breadcrumb {
+  height: 46px; margin: 0; display: flex; align-items: center; font-size: .76rem; color: var(--muted);
+  a { color: var(--muted); }
+  * + *::before { content: '/'; margin-inline: 9px; opacity: .55; }
+  [aria-current] { color: var(--text); }
+}
+main { min-width: 0; outline: none; }
+.skip { position: fixed; top: -100px; left: 10px; z-index: 1030; padding: .6rem; background: var(--surface); }
+.skip:focus { top: 6px; }
+dialog { margin: 0; width: min(290px, 87vw); border: 0; padding: 0; height: 100dvh; max-height: none; border-radius: 0; }
+@media(max-width: 991px) { .pc-wrapper { --sidebar: 0px; } }
+@media(max-width: 400px) { .breadcrumb * + *::before { margin-inline: 6px; } }

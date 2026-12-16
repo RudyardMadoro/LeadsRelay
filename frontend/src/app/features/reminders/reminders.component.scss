@@ -1,0 +1,24 @@
+.reminder {
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .8rem;
+  padding: 1rem;
+  border: 0;
+  overflow-wrap: anywhere;
+  &:where(:not(:last-child)) { border-bottom: 1px solid var(--border); }
+  &.unread { font-weight: 600; }
+  .ti-bell { color: var(--muted); font-size: 1.25rem; }
+  &.unread .ti-bell { color: var(--primary); }
+  &:hover { background: var(--soft); }
+  small { display: block; font-weight: 400; color: var(--muted); }
+  @media (max-width: 500px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .5rem;
+    .ti { display: none; }
+    &.unread { border-left: 3px solid var(--primary); }
+  }
+}

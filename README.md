@@ -2,6 +2,8 @@
 
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
+The Angular 21 UI uses the free Mantis v5.3.0 layout and guarded, lazy-loaded routes. See the [migration plan](docs/MANTIS_IMPLEMENTATION_PLAN.md), [progress and verification](docs/MANTIS_IMPLEMENTATION_PROGRESS.md), [frontend architecture](docs/FRONTEND_ARCHITECTURE.md), [design system](docs/UI_DESIGN_SYSTEM.md) and [regression checklist](docs/UI_REGRESSION_CHECKLIST.md). For production hosting, forward `/api` to Spring and serve `index.html` for client routes such as `/leads` and `/inbox`. Keep static files and API errors out of the route fallback.
+
 ## Implementation defaults
 
 Because the repository began with requirements only, Phase 1 uses a single repository with Java 21, Spring Boot 3.5.16, Maven 3.9.12 (wrapper), Angular 21, Node.js 22, PostgreSQL 17.7, Flyway, Docker Compose, and GitHub Actions. `backend/` and `frontend/` are independent application shells. Database migrations are the sole schema authority.

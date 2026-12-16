@@ -1,0 +1,112 @@
+<div class="page-heading">
+  <div>
+    <h1>Integration review queue</h1>
+    <p>Match incoming WhatsApp messages to the right contact and opportunity.</p>
+  </div>
+  <button type="button" class="btn btn-outline-secondary" [disabled]="reviews.isLoading()" (click)="reviews.reload()">
+    <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+  </button>
+</div>
+<div class="toolbar">
+  <div class="btn-group" role="group" aria-label="Review status">
+    @for (status of ['PENDING','RESOLVED']; track status) {
+      <button type="button" class="btn btn-outline-primary" [class.active]="state() === status"
+              [attr.aria-pressed]="state() === status" (click)="state.set(status)">{{ label(status) }}</button>
+    }
+  </div>
+  <label>Search reviews
+    <input type="search" class="form-control" placeholder="Contact, message or reason" [value]="search()" (input)="search.set($any($event.target).value)">
+  </label>
+</div>
+@if (notice()) { <p class="alert alert-success" role="status">{{ notice() }}</p> }
+@if (reviews.isLoading()) {
+  <div class="skeleton" role="status" aria-label="Loading integration reviews"></div>
+} @else if (reviews.error(); as e) {
+  <p class="alert alert-danger" role="alert">{{ errorMessage(e) }}</p>
+} @else {
+  <div class="d-grid gap-3">
+    @for (item of rows(); track item.id) {
+      <article class="card">
+        <header class="card-header">
+          <div class="d-flex align-items-center gap-2">
+            <app-avatar [name]="item.contact" />
+            <div>
+              <h2>{{ item.contact }}</h2>
+              <small>{{ label(item.reviewType) }} · {{ item.occurredAt | date:'medium' }}</small>
+            </div>
+          </div>
+          <app-status-badge [status]="item.state" />
+        </header>
+        <div class="card-body">
+          <p>{{ item.reason }}</p>
+          <blockquote class="message">{{ item.message }}</blockquote>
+          @if (item.state === 'PENDING') {
+            <button class="btn btn-outline-primary mt-2" type="button" (click)="open(item)">Review matches</button>
+          } @else {
+            <strong>{{ label(item.resolutionAction) }}</strong>
+            <small class="d-block">{{ item.resolvedBy }} · {{ item.resolvedAt | date:'medium' }}</small>
+            {{ item.resolutionReason }}
+          }
+        </div>
+      </article>
+    } @empty { <div class="card empty">No {{ state().toLowerCase() }} reviews match this view.</div> }
+  </div>
+}
+@if (selected(); as review) {
+  <app-work-dialog heading="Resolve message match" [busy]="busy()" (dismissed)="selected.set(null)">
+    <strong>{{ review.contact }}</strong>
+    <blockquote class="message">{{ review.message }}</blockquote>
+    <form [formGroup]="form" (ngSubmit)="resolve()">
+      <fieldset [disabled]="busy()">
+        <div class="btn-group" role="group" aria-label="Opportunity">
+          @if (hasLeads()) {
+            <button class="btn btn-sm btn-outline-primary" type="button" [class.active]="action() === 'LINK_EXISTING'"
+                    [attr.aria-pressed]="action() === 'LINK_EXISTING'" (click)="choose('LINK_EXISTING')">Existing opportunity</button>
+          }
+          <button class="btn btn-sm btn-outline-primary" type="button" [class.active]="action() === 'CREATE_NEW'"
+                  [attr.aria-pressed]="action() === 'CREATE_NEW'" (click)="choose('CREATE_NEW')">New opportunity</button>
+        </div>
+        <div class="candidates">
+          @for (c of options(); track $index) {
+            <label class="option">
+              <input type="radio" formControlName="choice" [value]="action() === 'LINK_EXISTING' ? c.leadId : c.contactId">
+              <span>
+                <strong>{{ c.contact }}</strong>
+                @if (c.contactId === review.contactId) { <small>Current contact</small> }
+                @if (c.title) {
+                  <small>{{ c.title }} · {{ c.service }} · {{ label(c.stage) }} · {{ c.owner }}</small>
+                }
+                <small>Last activity {{ c.lastActivity | date:'medium' }}</small>
+              </span>
+            </label>
+          }
+        </div>
+        @if (action() === 'CREATE_NEW') {
+          <label>New lead title
+            <input formControlName="title" maxlength="300" class="form-control" placeholder="WhatsApp enquiry">
+          </label>
+          @if (services.isLoading()) {
+            <small>Loading services…</small>
+          } @else if (services.error()) {
+            <small class="text-danger">Unable to load services. The default service will be used.</small>
+          } @else if (services.value(); as list) {
+            <label>Service
+              <select class="form-select" formControlName="service">
+                <option value="">Default intake service</option>
+                @for (s of list; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+              </select>
+            </label>
+          }
+        }
+        <label>Resolution reason
+          <textarea class="form-control" rows="2" formControlName="reason" required maxlength="1000"></textarea>
+        </label>
+        @if (error()) { <p role="alert" class="text-danger mb-0">{{ error() }}</p> }
+        <small>Confirming links this message and updates the conversation’s current opportunity.</small>
+        <button type="submit" class="btn btn-primary" [disabled]="form.invalid || !form.controls.reason.value.trim() || services.isLoading()">
+          {{ action() === 'LINK_EXISTING' ? 'Confirm and link' : 'Confirm and create lead' }}
+        </button>
+      </fieldset>
+    </form>
+  </app-work-dialog>
+}

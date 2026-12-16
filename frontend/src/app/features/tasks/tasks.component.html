@@ -1,0 +1,26 @@
+<div class="page-heading">
+  <div>
+    <h1>{{ followUps ? 'Follow-ups' : 'My tasks' }}</h1>
+    @if (followUps) {
+      <p>Tasks assigned to you with the follow-up type. <a routerLink="/tasks">See all task types</a></p>
+    }
+  </div>
+  <button class="btn btn-outline-secondary" (click)="reload.next()" [disabled]="!tasks() && !error()">
+    <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+  </button>
+</div>
+@if (error()) {
+  <p role="alert" class="alert alert-danger">{{ error() }}</p>
+} @else if (tasks(); as list) {
+  <app-task-list class="card" [tasks]="visible()" [zone]="list.at(0)?.workspaceTimezone"
+    (changed)="reload.next()">
+    <nav aria-label="Filter by task status" class="d-flex flex-wrap gap-1 p-2 border-bottom">
+      @for (state of states; track state.value) {
+        <a [routerLink]="[]" [queryParams]="{state: state.value}"
+          [attr.aria-current]="selected() === state.value ? 'true' : null">{{ state.label }}</a>
+      }
+    </nav>
+  </app-task-list>
+} @else {
+  <div class="skeleton" role="status" aria-label="Loading tasks"></div>
+}

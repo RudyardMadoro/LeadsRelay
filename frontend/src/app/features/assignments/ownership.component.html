@@ -1,0 +1,107 @@
+<section class="card" aria-labelledby="ownership-title">
+  <div class="card-header d-flex gap-2 justify-content-between align-items-center flex-wrap">
+    <h2 class="h6 m-0" id="ownership-title">Ownership</h2>
+    @if (manager) {
+      @if (lead().primaryOwner) {
+        <button class="btn btn-sm btn-outline-primary" [disabled]="tasks() === null" (click)="open('transfer')">
+          <i class="ti ti-arrows-right-left" aria-hidden="true"></i> Transfer ownership
+        </button>
+      } @else {
+        <button class="btn btn-sm btn-primary" (click)="open('owner')">Assign owner</button>
+      }
+    }
+  </div>
+  <div class="card-body">
+    @if (conflict()) { <p role="alert" class="alert alert-warning">{{ conflict() }}</p> }
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      @if (lead().primaryOwner; as owner) {
+        <app-avatar [name]="owner.displayName" />
+        <strong>{{ owner.displayName }}</strong>
+        <small class="text-body-secondary">Primary owner</small>
+      } @else { <span class="text-body-secondary">No primary owner assigned</span> }
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2 justify-content-between">
+      <strong>Collaborators</strong>
+      @if (manager) {
+        <button class="btn btn-sm btn-outline-secondary" (click)="open('collaborators')">
+          <i class="ti ti-plus" aria-hidden="true"></i> Add collaborator
+        </button>
+      }
+    </div>
+    @for (person of lead().collaborators; track person.membershipId) {
+      <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+        <app-avatar [name]="person.displayName" /> <span>{{ person.displayName }}</span>
+        @if (manager) {
+          <button class="btn btn-sm btn-link text-danger ms-auto" (click)="open('remove', person)"
+            [attr.aria-label]="'Remove ' + person.displayName">Remove</button>
+        }
+      </div>
+    } @empty { <small class="text-body-secondary">No collaborators yet.</small> }
+  </div>
+</section>
+@if (mode(); as mode) {
+  <app-work-dialog [heading]="headings[mode]" [busy]="saving()" (dismissed)="close()">
+    <form [formGroup]="form" (ngSubmit)="submit(mode)">
+      <fieldset class="d-grid gap-3" [disabled]="saving()">
+        @if (removing; as person) {
+          <p>Remove {{ person.displayName }} from {{ snapshot.title }}? They may lose access to this lead and its tasks.</p>
+        } @else {
+          <label>Search representatives
+            <input class="form-control" type="search" [formControl]="search" placeholder="Name or email">
+          </label>
+          <label>{{ mode === 'collaborators' ? 'Collaborator' : 'New owner' }}
+            <select class="form-select" formControlName="target" (change)="changes.clear()">
+              <option value="">{{ loading() ? 'Searching…' : reps().length ? 'Choose a representative' : 'No eligible matches' }}</option>
+              @for (person of reps(); track person.membershipId) {
+                <option [value]="person.membershipId">{{ person.displayName }} · {{ person.email }}</option>
+              }
+            </select>
+          </label>
+          @if (mode === 'transfer') {
+            <label>Reason for transfer
+              <textarea class="form-control" rows="2" formControlName="reason" required maxlength="1000"></textarea>
+            </label>
+            <label class="d-flex gap-2 align-items-start">
+              <input type="checkbox" class="form-check-input flex-shrink-0" formControlName="retain" (change)="changes.clear()">
+              Keep {{ snapshot.primaryOwner?.displayName }} as a collaborator
+            </label>
+            <div>
+              <strong>Open tasks ({{ openTasks.length }})</strong>
+              @if (openTasks.length) {
+                <p class="small text-body-secondary">Tasks keep their assignee unless you select a replacement. Anyone losing access stops receiving reminders.</p>
+              }
+              @for (task of openTasks; track task.id) {
+                <div class="py-2 border-top">
+                  <label class="d-block">{{ task.title }}
+                    <small class="d-block text-body-secondary">{{ task.assigneeLabel }} · {{ dueLabel(task) }} {{ task.workspaceTimezone }}</small>
+                    @if (task.overdue) { <small class="text-danger">Overdue</small> }
+                    <select #assignee class="form-select mt-1" [disabled]="!form.controls.target.value"
+                      [value]="changes.get(task.id) || ''" (change)="changes.set(task.id, assignee.value)">
+                      <option value="">Keep current assignee</option>
+                      @for (person of assignees; track person.membershipId) {
+                        @if (person.membershipId !== task.assigneeMembershipId) {
+                          <option [value]="person.membershipId">{{ person.displayName }}</option>
+                        }
+                      }
+                    </select>
+                  </label>
+                  @if (!changes.get(task.id) && (task.needsReassignment || (!form.controls.retain.value && task.assigneeMembershipId === snapshot.primaryOwner?.membershipId))) {
+                    <small class="text-danger">This task will need reassignment.</small>
+                  }
+                </div>
+              }
+            </div>
+          }
+        }
+        @if (error()) { <p class="alert alert-danger" role="alert">{{ error() }}</p> }
+        <div class="d-flex flex-wrap justify-content-end gap-2">
+          <button type="button" class="btn btn-outline-secondary" (click)="close()">Cancel</button>
+          <button type="submit" class="btn" [class.btn-danger]="!!removing" [class.btn-primary]="!removing"
+            [disabled]="!removing && (form.invalid || (mode === 'transfer' && !form.controls.reason.value.trim()))">
+            {{ headings[mode] }}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  </app-work-dialog>
+}

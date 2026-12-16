@@ -1,0 +1,16 @@
+// Mantis Free Angular 5.3.0, adapted for LeadsRelay. See public/licenses.
+@use 'scss/fonts/tabler';
+@use 'scss/settings/colors' as palette;
+@use 'scss/bootstrap';
+@use 'scss/theme';
+@use 'scss/components';
+
+@each $weight, $face in (400: Regular, 500: Medium, 600: SemiBold, 700: Bold) {
+  @font-face {
+    font-family: Inter;
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url('./scss/fonts/Inter-#{$face}.woff2') format('woff2');
+  }
+}

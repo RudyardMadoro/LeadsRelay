@@ -1,0 +1,140 @@
+<div class="page-heading">
+  <div><h1>Leads</h1>
+    @if (result(); as list) { <p aria-live="polite">{{list.total | number}} {{list.total === 1 ? 'result' : 'results'}}</p> }
+  </div>
+  <a class="btn btn-primary" routerLink="/leads/new"><i class="ti ti-plus" aria-hidden="true"></i> Add lead</a>
+</div>
+<section class="card">
+  <form [formGroup]="criteria" (ngSubmit)="apply()" class="card-body">
+    <div class="toolbar mb-0">
+      <label class="search">Search
+        <input class="form-control" type="search" placeholder="Lead, contact, email or phone" formControlName="search">
+      </label>
+      <label>Stage
+        <select class="form-select" formControlName="status">
+          <option value="">All stages</option>
+          @for (stage of stages; track stage) { <option [value]="stage">{{title(stage)}}</option> }
+        </select>
+      </label>
+      <label>Source
+        <select class="form-select" formControlName="intakeSource">
+          <option value="">All sources</option>
+          @for (source of channels; track source.id) { <option [value]="source.id">{{source.name}}</option> }
+        </select>
+      </label>
+      <label>Service
+        <select class="form-select" formControlName="serviceId">
+          <option value="">All services</option>
+          @for (service of services(); track service.id) {
+            <option [value]="service.id">{{service.name}}{{service.active ? '' : ' (inactive)'}}</option>
+          }
+        </select>
+      </label>
+      <label>Sort by
+        <select class="form-select" formControlName="sort">
+          <option value="">Newest first</option><option value="oldest">Oldest first</option>
+          <option value="title">Lead name</option><option value="updated">Recently updated</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-outline-secondary" [attr.aria-expanded]="advanced()" (click)="advanced.set(!advanced())">
+        <i class="ti ti-adjustments" aria-hidden="true"></i> Filters
+      </button>
+      <button type="button" class="btn btn-link" (click)="clear()">Clear</button>
+    </div>
+    @if (advanced()) {
+      <div class="toolbar mt-3 mb-0">
+        <label>Campaign<input class="form-control" formControlName="campaign" placeholder="Campaign name"></label>
+        <label>Assigned representative<input class="form-control" formControlName="representative" placeholder="Search by name"></label>
+        <label>Assignment
+          <select class="form-select" formControlName="assignedToMe">
+            <option value="">All accessible leads</option><option value="true">Assigned to me</option>
+          </select>
+        </label>
+        <label>Created from<input class="form-control" formControlName="createdFrom" type="date"></label>
+        <label>Created through<input class="form-control" formControlName="createdTo" type="date"></label>
+      </div>
+    }
+    @if (criteria.controls.intakeSource.value === 'FACEBOOK_LEAD_ADS') {
+      <div class="toolbar mt-3 mb-0">
+        <label>Facebook Page
+          <select class="form-select" formControlName="pageId">
+            <option value="">All Pages</option>
+            @for (page of facebook()?.pages; track page.id) { <option [value]="page.id">{{page.name}}</option> }
+          </select>
+        </label>
+        <label>Instant Form
+          <select class="form-select" formControlName="formId">
+            <option value="">All forms</option>
+            @for (form of facebook()?.forms; track form.id) {
+              @if (!criteria.controls.pageId.value || form.pageId === criteria.controls.pageId.value) {
+                <option [value]="form.id">{{form.name}}</option>
+              }
+            }
+          </select>
+        </label>
+        <label>Submitted from (UTC)<input class="form-control" type="date" formControlName="submittedFrom"></label>
+        <label>Submitted through (UTC)<input class="form-control" type="date" formControlName="submittedTo"></label>
+      </div>
+    }
+    @if (filterError()) { <p role="alert" class="text-danger mt-2">Some filters are unavailable. {{filterError()}}</p> }
+  </form>
+  @if (error()) {
+    <div role="alert" class="alert alert-danger m-3">{{error()}} <button class="btn btn-sm btn-outline-danger" type="button" (click)="retry()">Retry</button></div>
+  } @else if (result(); as list) {
+    @if (list.items.length) {
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Lead / Contact</th><th scope="col">Service</th><th scope="col">Source</th>
+              <th scope="col">Stage</th><th scope="col">Owner</th><th scope="col">Created</th><th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (lead of list.items; track lead.id) {
+              <tr>
+                <td>
+                  <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve">{{lead.title}}</a>
+                  <small>{{lead.contact.displayName}}</small><small>{{lead.contact.email || lead.contact.phone}}</small>
+                </td>
+                <td>{{lead.service.name}} @if (!lead.service.active) { <small>Inactive</small> }</td>
+                <td>
+                  @let source = channel(lead);
+                  <span [class.facebook-badge]="source.id === 'FACEBOOK_LEAD_ADS'">
+                    <i aria-hidden="true" [class]="'ti ti-' + source.icon"></i> {{source.name}}
+                  </span>
+                  <small>{{lead.marketingChannel}} {{lead.campaign ? '· ' + lead.campaign : ''}}</small>
+                </td>
+                <td><app-status-badge [status]="lead.status" /></td>
+                <td>
+                  @if (lead.primaryOwner; as owner) {
+                    <div class="d-flex gap-2 align-items-center"><app-avatar [name]="owner.displayName" /> {{owner.displayName}}</div>
+                  } @else { <span class="text-muted">Unassigned</span> }
+                </td>
+                <td>{{lead.createdAt | date:'mediumDate'}}<small>Updated {{lead.updatedAt | date:'mediumDate'}}</small></td>
+                <td>
+                  <div class="d-flex">
+                    <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" fragment="notes" class="icon-button" title="Internal notes" [attr.aria-label]="'Notes for ' + lead.title"><i class="ti ti-notes" aria-hidden="true"></i></a>
+                    <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" fragment="tasks" class="icon-button" title="Tasks" [attr.aria-label]="'Tasks for ' + lead.title"><i class="ti ti-list-check" aria-hidden="true"></i></a>
+                    <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" class="icon-button" title="View lead" [attr.aria-label]="'View ' + lead.title"><i class="ti ti-chevron-right" aria-hidden="true"></i></a>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty">No leads match these filters. <button type="button" class="btn btn-link" (click)="clear()">Clear filters</button></div>
+    }
+    @if (list.total > pageSize || list.page > 0) {
+      <div class="pager">
+        <button type="button" class="btn btn-outline-secondary" (click)="apply(list.page-1)" [disabled]="!list.page">Previous</button>
+        <span>Page {{list.page + 1}} · {{list.total | number}} results</span>
+        <button type="button" class="btn btn-outline-secondary" (click)="apply(list.page+1)" [disabled]="(list.page+1)*list.size >= list.total">Next</button>
+      </div>
+    }
+  } @else {
+    <div class="skeleton m-3" role="status" aria-label="Loading leads"></div>
+  }
+</section>

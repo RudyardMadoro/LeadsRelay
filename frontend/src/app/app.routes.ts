@@ -1,0 +1,60 @@
+import { Route, Routes } from '@angular/router';
+import { authenticated, guestGuard, homeGuard, permissionGuard, workspaceGuard } from './core/guards/access';
+import { pages } from './core/permissions/navigation';
+import { AuthLayoutComponent } from './layout/auth-layout/auth-layout.component';
+import type { FacebookPageComponent } from './features/facebook/facebook-page.component';
+
+const auth = () => import('./features/authentication/auth.component').then(m => m.AuthComponent);
+const assignments = () => import('./features/assignments/assignments.component').then(m => m.AssignmentsComponent);
+const tasks = () => import('./features/tasks/tasks.component').then(m => m.TasksComponent);
+
+function feature(path: string, loadComponent: Route['loadComponent'], name?: string): Route {
+  const item = pages.find(page => page.path === path || (path.startsWith('leads/') && page.path === 'leads'));
+  if (!item && path !== 'profile') throw new Error('Missing permissions for ' + path);
+  const data = item ?? {name:'My profile', group:'Account', access:'profile'};
+  const title = name ?? data.name;
+  return {path, loadComponent, title: title + ' · LeadsRelay', data:{...data, name:title}, canActivate:[permissionGuard]};
+}
+
+export const routes: Routes = [
+  {path:'', pathMatch:'full', canActivate:[homeGuard], children:[]},
+  {
+    path:'', component: AuthLayoutComponent, children: [
+      {path:'login', title:'Sign in · LeadsRelay', loadComponent:auth, canActivate:[guestGuard]},
+      {path:'workspaces', title:'Choose workspace · LeadsRelay', loadComponent:auth, canActivate:[authenticated]},
+      {path:'denied', title:'Access denied · LeadsRelay', loadComponent:auth, canActivate:[authenticated]}
+    ]
+  },
+  {
+    path:'', canActivate:[workspaceGuard],
+    loadComponent: () => import('./layout/admin-layout/admin-layout.component').then(m => m.AdminLayoutComponent),
+    children:[
+      feature('profile', () => import('./features/authentication/profile.component').then(m => m.ProfileComponent)),
+      feature('dashboard', () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent)),
+      feature('leads', () => import('./features/leads/leads.component').then(m => m.LeadsComponent)),
+      feature('leads/new', () => import('./features/leads/create-lead.component').then(m => m.CreateLeadComponent), 'Add lead'),
+      feature('leads/:id', () => import('./features/leads/lead-detail.component').then(m => m.LeadDetailComponent), 'Lead details'),
+      feature('contacts', () => import('./features/contacts/contacts.component').then(m => m.ContactsComponent)),
+      feature('pipeline', () => import('./features/pipeline/pipeline.component').then(m => m.PipelineComponent)),
+      feature('unassigned', assignments),
+      feature('assignments', assignments),
+      feature('tasks', tasks),
+      feature('follow-ups', tasks),
+      feature('reminders', () => import('./features/reminders/reminders.component').then(m => m.RemindersComponent)),
+      feature('users', () => import('./features/administration/users.component').then(m => m.UsersComponent)),
+      feature('teams', () => import('./features/administration/teams.component').then(m => m.TeamsComponent)),
+      feature('invitations', () => import('./features/administration/invitations.component').then(m => m.InvitationsComponent)),
+      feature('services', () => import('./features/administration/services.component').then(m => m.ServicesComponent)),
+      feature('audit', () => import('./features/administration/audit.component').then(m => m.AuditComponent)),
+      {...feature('inbox', undefined), loadChildren: () => import('./features/inbox/inbox.routes').then(m => m.inboxRoutes)},
+      feature('integrations/whatsapp', () => import('./features/whatsapp/whatsapp.component').then(m => m.WhatsAppComponent)),
+      feature('integrations/webhooks', () => import('./features/whatsapp/webhooks.component').then(m => m.WebhooksComponent)),
+      feature('integrations/reviews', () => import('./features/whatsapp/reviews.component').then(m => m.ReviewsComponent)),
+      {
+        ...feature('integrations/facebook', () => import('./features/facebook/facebook-page.component').then(m => m.FacebookPageComponent)),
+        canDeactivate: [(component: FacebookPageComponent) => component.canLeave()]
+      }
+    ]
+  },
+  {path:'**', redirectTo:''}
+];

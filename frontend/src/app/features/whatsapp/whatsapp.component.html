@@ -1,0 +1,102 @@
+<div class="page-heading">
+  <div>
+    <h1>WhatsApp Business</h1>
+    <p>Receiving numbers, subscription health and sending readiness</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    @if (canMonitor) {
+      <button class="btn btn-outline-secondary" type="button" [disabled]="connections.isLoading()" (click)="connections.reload()">
+        <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+      </button>
+    }
+    @if (session.admin()) {
+      <button class="btn btn-primary" type="button" (click)="open('new')" [disabled]="connections.isLoading()">
+        <i class="ti ti-plus" aria-hidden="true"></i> Connect number
+      </button>
+    }
+  </div>
+</div>
+@if (result(); as r) {
+  @if (r.verificationState === 'VERIFIED') {
+    <p class="alert alert-success" role="status">{{ r.name }} verified. {{ r.webhookSubscribed ? 'Webhook subscribed.' : 'Check the webhook subscription.' }}</p>
+  } @else {
+    <p class="alert alert-danger" role="alert">Verification failed. {{ r.latestError || 'Check the Meta account, receiving number and permissions.' }}</p>
+  }
+}
+@if (!canMonitor) {
+  <section class="card card-body">
+    <h2>Connect an existing WhatsApp number</h2>
+    <p class="mb-0">Use the WhatsApp Business account and phone number IDs supplied by Meta. Connection health requires sales management access.</p>
+  </section>
+} @else if (connections.isLoading()) {
+  <div class="skeleton" role="status" aria-label="Loading connections"></div>
+} @else if (connections.error(); as e) {
+  <p class="alert alert-danger" role="alert">{{ errorMessage(e) }}</p>
+} @else {
+  <div class="connection-grid">
+    @for (c of connections.value(); track c.id) {
+      <section class="card">
+        <header class="card-header">
+          <h2><i class="ti ti-brand-whatsapp text-success" aria-hidden="true"></i> {{ c.name }}</h2>
+          <app-status-badge [status]="c.verificationState" />
+        </header>
+        <div class="card-body">
+          <strong>{{ c.businessDisplayNumber || c.assetId }}</strong>
+          <small class="d-block mb-3">{{ label(c.environment) }} · {{ c.apiVersion }} · {{ c.enabled ? 'Enabled' : 'Disabled' }}</small>
+          <dl>
+            <dt>Subscription</dt><dd>{{ c.webhookSubscribed ? 'Verified' : 'Missing' }}</dd>
+            <dt>Test</dt><dd>{{ c.testReady ? 'Ready' : 'Not ready' }}</dd>
+            <dt>Production</dt><dd>{{ c.productionReady ? 'Ready' : 'Not ready' }}</dd>
+            <dt>Last inbound</dt><dd>{{ (c.lastInboundAt | date:'medium') || 'None recorded' }}</dd>
+            <dt>Last receipt</dt><dd>{{ (c.lastReceiptAt | date:'medium') || 'None recorded' }}</dd>
+            <dt>Last processed</dt><dd>{{ (c.lastSuccessAt | date:'medium') || 'None recorded' }}</dd>
+          </dl>
+          @if (c.latestError) { <p class="text-danger">{{ c.latestError }}</p> }
+          <a routerLink="/integrations/webhooks">{{ c.retryCount }} retrying · {{ c.quarantineCount }} quarantined</a>
+        </div>
+        <footer class="card-footer">
+          <small>WhatsApp account {{ c.wabaId }} · Phone ID {{ c.assetId }}</small>
+          @if (session.admin()) {
+            <button class="btn btn-sm btn-outline-primary" type="button" (click)="open(c)">Reconnect</button>
+          }
+        </footer>
+      </section>
+    } @empty {
+      <p class="empty card">No WhatsApp numbers connected.</p>
+    }
+  </div>
+}
+@if (editing(); as selected) {
+  <app-work-dialog [heading]="selected === 'new' ? 'Connect a WhatsApp number' : 'Reconnect ' + selected.name"
+                   [busy]="busy()" (dismissed)="editing.set(null)">
+    <p>Verification checks the account permissions and subscribes this number to WhatsApp events.</p>
+    <form [formGroup]="asset" (ngSubmit)="save(token)" autocomplete="off">
+      <fieldset [disabled]="busy()">
+        @if (selected === 'new') {
+          <label>WhatsApp Business account ID
+            <input formControlName="wabaId" class="form-control" placeholder="WABA ID from Meta" required>
+          </label>
+          <label>Phone number ID
+            <input formControlName="phoneNumberId" class="form-control" placeholder="Phone number ID from Meta" required>
+          </label>
+          <label>Environment
+            <select class="form-select" formControlName="environment">
+              <option value="SANDBOX">Sandbox</option>
+              <option value="PRODUCTION">Production</option>
+            </select>
+          </label>
+        } @else {
+          <p>{{ selected.businessDisplayNumber || selected.assetId }} · {{ label(selected.environment) }}</p>
+        }
+        <label>{{ selected === 'new' ? 'Access token' : 'Replacement access token' }}
+          <input #token class="form-control" type="password" autocomplete="off" required>
+        </label>
+        @if (asset.controls.environment.value === 'PRODUCTION') {
+          <label><input type="checkbox" formControlName="productionApproved"> Production approval evidence is recorded</label>
+        }
+        @if (error()) { <p role="alert" class="text-danger">{{ error() }}</p> }
+        <button class="btn btn-primary">{{ busy() ? 'Verifying…' : 'Verify and connect' }}</button>
+      </fieldset>
+    </form>
+  </app-work-dialog>
+}

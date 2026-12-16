@@ -1,0 +1,68 @@
+<section class="card" aria-labelledby="note-heading">
+  <div class="card-header d-flex align-items-center flex-wrap gap-2">
+    <h2 id="note-heading">Internal notes</h2>
+    <small class="text-body-secondary"><i class="ti ti-lock" aria-hidden="true"></i> Never sent to the customer</small>
+  </div>
+  @if (error()) {
+    <div role="alert" class="alert alert-danger m-3">{{ error() }}
+      <button class="btn btn-sm btn-outline-secondary" (click)="reload.next()">Refresh notes</button>
+    </div>
+  }
+  @if (items(); as notes) {
+    <form class="card-body" (ngSubmit)="post()">
+      <label class="d-block">Add an internal note
+        <textarea [formControl]="draft" [readOnly]="saving()" class="form-control mt-1" rows="3" required maxlength="10000"></textarea>
+      </label>
+      <div class="d-flex justify-content-end mt-2">
+        <button class="btn btn-primary btn-sm" [disabled]="draft.invalid || saving()">Post internal note</button>
+      </div>
+    </form>
+    @for (note of notes; track note.id) {
+      <article>
+        <app-avatar [name]="note.authorLabel" />
+        <div>
+          <strong>{{ note.authorLabel }}</strong>
+          <small class="text-body-secondary ms-2">{{ note.createdAt | date:'medium' }}</small>
+          @if (note.redactedAt) {
+            <p class="text-body-secondary">Redacted {{ note.redactedAt | date:'medium' }}</p>
+          } @else {
+            <p>{{ note.body }}</p>
+            @if (note.editedAt) { <small class="text-body-secondary">Edited {{ note.editedAt | date:'medium' }}</small> }
+          }
+          @if (canChange(note)) {
+            <div class="d-flex gap-3">
+              <button class="btn btn-link btn-sm px-0" [disabled]="saving()" (click)="edit(note)">Edit</button>
+              <button class="btn btn-link btn-sm px-0 text-danger" [disabled]="saving()" (click)="redacting.set(note)">Redact</button>
+            </div>
+          }
+        </div>
+      </article>
+    } @empty {
+      <p class="text-center text-body-secondary">No notes yet.</p>
+    }
+  } @else if (!error()) {
+    <div class="skeleton m-3" aria-label="Loading internal notes" role="status"></div>
+  }
+</section>
+@if (editing(); as note) {
+  <app-work-dialog heading="Edit internal note" [busy]="saving()" (dismissed)="editing.set(null)">
+    <form (ngSubmit)="update(note)">
+      <label class="d-block">Note
+        <textarea class="form-control" rows="5" [formControl]="editedBody" [readOnly]="saving()" maxlength="10000" required></textarea>
+      </label>
+      <div class="d-flex gap-2 flex-wrap mt-3 justify-content-end">
+        <button type="button" class="btn btn-outline-secondary" [disabled]="saving()" (click)="editing.set(null)">Cancel</button>
+        <button class="btn btn-primary" [disabled]="saving() || editedBody.invalid">Save note</button>
+      </div>
+    </form>
+  </app-work-dialog>
+}
+@if (redacting(); as note) {
+  <app-work-dialog heading="Redact internal note" [busy]="saving()" (dismissed)="redacting.set(null)">
+    <p>This permanently removes the note text. Its author and dates will remain in the history.</p>
+    <div class="d-flex gap-2 flex-wrap justify-content-end">
+      <button class="btn btn-outline-secondary" [disabled]="saving()" (click)="redacting.set(null)">Keep note</button>
+      <button class="btn btn-danger" [disabled]="saving()" (click)="redact(note)">Redact note</button>
+    </div>
+  </app-work-dialog>
+}

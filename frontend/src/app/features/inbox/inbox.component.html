@@ -1,0 +1,68 @@
+<section class="card inbox" [class.has-selection]="selected()" aria-label="Shared inbox">
+  <aside class="conversations">
+    <header>
+      <div class="d-flex align-items-center justify-content-between">
+        <h1 class="fs-5 mb-0">Shared inbox</h1>
+        <button class="btn btn-sm btn-light" type="button" aria-label="Refresh conversations" title="Refresh conversations"
+                [disabled]="loading()" (click)="load()"><i class="ti ti-refresh" aria-hidden="true"></i></button>
+      </div>
+      <div class="input-group input-group-sm">
+        <span class="input-group-text"><i class="ti ti-search" aria-hidden="true"></i></span>
+        <input class="form-control" type="search" aria-label="Search loaded conversations" placeholder="Search loaded conversations"
+               [value]="search()" (input)="search.set($any($event.target).value)">
+      </div>
+      <nav class="d-flex" aria-label="Assignment">
+        @for (item of views; track item.id) {
+          <a routerLink="/inbox" [queryParams]="{view:item.id, channel:channel() || null}"
+             [attr.aria-current]="view() === item.id ? 'page' : null">{{ item.name }}</a>
+        }
+      </nav>
+      <div class="d-flex align-items-center justify-content-between gap-1">
+        <div class="btn-group btn-group-sm" aria-label="Channel" role="group">
+          <a routerLink="/inbox" [queryParams]="{view:view()}" class="btn btn-outline-secondary" [class.active]="!channel()">All</a>
+          <a routerLink="/inbox" [queryParams]="{view:view(),channel:'WHATSAPP'}" class="btn btn-outline-secondary"
+             [class.active]="channel() === 'WHATSAPP'">WhatsApp</a>
+        </div>
+        <small aria-live="polite">{{ filtered().length }} shown · {{ total() }} total</small>
+      </div>
+    </header>
+    <div class="rows">
+      @for (item of filtered(); track item.id) {
+        <a [routerLink]="['/inbox',item.id]" queryParamsHandling="preserve" class="conversation"
+           [attr.aria-current]="selected() === item.id ? 'page' : null">
+          <app-avatar [name]="item.customer" />
+          <div class="summary">
+            <div class="d-flex align-items-center gap-1">
+              <strong>{{ item.customer }}</strong>
+              @if (item.unread) { <span class="unread">New</span> }
+            </div>
+            <small>{{ item.channel === 'WHATSAPP' ? 'WhatsApp' : (item.channel | titlecase) }} · {{ item.owner || 'Unassigned' }}</small>
+            <small>{{ item.leadTitle || item.linkReason || item.receivingNumber }}</small>
+            @if (item.latestCustomerAt) { <time>{{ item.latestCustomerAt | date:'d MMM, HH:mm' }}</time> }
+          </div>
+        </a>
+      } @empty {
+        @if (!loading() && !error()) {
+          <div class="empty">{{ search() || channel() ? 'No matches in the loaded conversations.' : 'No conversations in this view.' }}</div>
+        }
+      }
+      @if (loading()) {
+        @for (n of [1,2,3]; track n) { <div class="skeleton m-3" style="height: 3rem"></div> }
+      } @else if (error()) {
+        <p class="alert alert-danger m-2" role="alert">{{ error() }}
+          <button type="button" class="btn btn-sm btn-light" (click)="load(!!conversations().length)">Retry</button>
+        </p>
+      } @else if (more()) {
+        <div class="text-center p-2"><button type="button" class="btn btn-sm btn-outline-primary" (click)="load(true)">Load more conversations</button></div>
+      }
+    </div>
+  </aside>
+  <router-outlet />
+  @if (!selected()) {
+    <div class="welcome text-center">
+      <i class="ti ti-messages" aria-hidden="true"></i>
+      <h2 class="fs-5 mt-3">Select a conversation</h2>
+      <p class="mb-0">Read messages, check follow-ups and review the linked lead.</p>
+    </div>
+  }
+</section>

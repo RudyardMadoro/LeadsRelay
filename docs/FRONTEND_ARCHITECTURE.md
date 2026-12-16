@@ -1,0 +1,39 @@
+# LeadsRelay frontend architecture
+
+## Startup and routing
+
+The existing Angular CLI application starts once in `frontend/src/main.ts`. The standalone root renders one router outlet. `app.config.ts` registers HTTP with Angular's default XSRF support, a session interceptor, display preferences, initial session restoration and router scroll restoration. Keep the existing development proxy and same-origin /api URLs. Production hosts must serve index.html for client routes and pass /api through to Spring without an SPA fallback.
+
+`app.routes.ts` lazy loads business screens. `core/permissions/navigation.ts` supplies menu names, icons and privilege checks to both routing and navigation. A missing policy fails route construction. The root resolves to login, workspace choice, dashboard, users or profile according to session and effective access. A reporting-only member can see their profile and workspace selector. There is no report endpoint to populate a reporting dashboard.
+
+| Route | Scope and purpose |
+| --- | --- |
+| /login, /workspaces, /denied | Sign in, accept invitations or change workspace, recover from denied navigation |
+| /profile | Read-only identity, active role, workspace and effective permissions |
+| /dashboard, /contacts | Sales visibility, contact search and related leads |
+| /leads, /leads/new, /leads/:id, /pipeline | Sales visibility, paged list, duplicate-aware intake, continuity and workflow actions |
+| /unassigned, /assignments | Sales visibility, queue and assigned work. Eligibility and management require server checks |
+| /tasks, /follow-ups, /reminders | Sales visibility, personal work, due filters and durable reminders |
+| /inbox, /inbox/:id | Sales visibility. A child thread leaves the parent list mounted |
+| /integrations/whatsapp | Administrators can connect. MANAGE_SALES permits monitoring |
+| /integrations/webhooks, /integrations/reviews | MANAGE_SALES, failed events, replay and matching |
+| /integrations/facebook | Administrator configuration. Administrators and sales managers with both MANAGE_SALES and VIEW_SALES_DATA can review submissions |
+| /users, /teams, /invitations, /audit | MANAGE_USERS, MANAGE_TEAMS, MANAGE_INVITATIONS and VIEW_AUDIT respectively. Team user selection also requires member access |
+| /services | VIEW_SALES_DATA to list. MANAGE_SALES to create. Deactivation uses the selected list entry and requires both grants |
+
+## Data and session lifecycle
+
+- Spring issues an opaque HttpOnly cookie. The client loads /api/auth/me on startup, after login, invitation acceptance and successful workspace changes. An unauthenticated session probe can return 401. A 401 during scoped work clears identity, cancels pending workspace calls and redirects to sign-in. Role and assignment checks remain authoritative in Spring.
+- Switching first navigates out of the scoped layout, respecting the Facebook mapping editor's leave guard. Components and the layout-scoped reminders service are destroyed. The interceptor cancels in-flight workspace calls and rejects old URLs on delayed subscriptions. Only after the server selects a workspace and confirms the membership does routing enter a fresh layout. No customer records, tokens or permissions are kept in browser storage. Search terms and filter values in URLs can appear in browser history.
+- Feature services call `WorkspaceApi` with typed results and versioned requests. Facebook views retain keyed subscriptions, their existing cancellation rules and confirmation prompts. Reactive forms, signals, RxJS cancellation and per-component resources keep state local. The sidebar and header share a single reminders request with the list. Opening the list after two seconds rechecks reminders unless a request is already in progress.
+- Manual intake retains the idempotency key on an unchanged retry. Workflow actions wait for a successful versioned response. The handover form submits each selected task version alongside the lead version. Failed or uncertain sends are never automatically repeated. The WhatsApp connection form accepts the existing manual credential in a password control, clears it on submission and never displays a saved credential. The development invitation token is available only for the current invitation.
+- For regression coverage and known constraints see [the verification checklist](UI_REGRESSION_CHECKLIST.md) and [progress](MANTIS_IMPLEMENTATION_PROGRESS.md).
+
+## API boundaries
+
+- /pipeline provides all visible stages and records. KPI totals are derived only from that projection. Unassigned uses its separate scoped queue total. Acquisition and source filters use the browser calendar and are independent of all-time KPIs. Current-owner counts are descriptive, with no historical conversion attribution.
+- /leads handles ordinary paging, filters and search. Arbitrary sorting, name-based representative matching and created-date ranges require a complete visible projection. The client uses the pipeline, or walks filtered pages when necessary. Large workspaces would benefit from server sorting, date/owner filters and aggregate reports. List projections do not supply next task times. There is no general lead edit endpoint or stage configuration editor.
+- Contacts require a search and return up to 20 matches. There is no team-wide task endpoint, lead-name field on personal work items or author ID on retained notes. Managers can maintain notes. Other users can edit notes they just posted in this view. The first task uses workspace-local input because /auth/me omits the workspace timezone.
+- The inbox has no server text search, channel filter, total unread count or latest message preview. Search narrows loaded conversations. A lead inspects one visible inbox page with an explicit option to check older pages. Historical ownership names may be unavailable after assignment ends. Timeline evidence remains on the server.
+- The API has no public registration, profile update, editable workspace settings, invitation listing, calendar, standalone template library, Messenger or Instagram onboarding. The menu omits unavailable destinations. Role updates submit the chosen role and additional grants. The member list gives effective grants only, so redundant explicit grants that duplicate role defaults cannot be distinguished.
+- Spring SecurityConfig disables server-side CSRF validation in this checkout. The migration preserves existing cookie, HTTP and proxy behavior. Review that backend configuration separately before production. No backend source or migrations are changed here.

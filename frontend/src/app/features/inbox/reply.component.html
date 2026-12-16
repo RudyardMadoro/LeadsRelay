@@ -1,0 +1,104 @@
+@if (notice()) { <p class="alert alert-info" role="status">{{ notice() }}</p> }
+@if (error()) { <p class="alert alert-danger" role="alert">{{ error() }}</p> }
+@if (ambiguous()) {
+  <div role="alert" class="alert alert-warning">
+    Delivery is uncertain. Check history with an operator before sending another reply.
+    <button type="button" class="btn btn-sm btn-light" (click)="discard()">Clear draft and refresh history</button>
+  </div>
+}
+@if (eligibility(); as e) {
+  <div class="window">
+    <small>
+      @if (e.dispatchPaused) { Outbound dispatch is paused by the operator }
+      @else if (e.optedOut) { This contact has opted out of WhatsApp messages }
+      @else if (e.windowOpen) { Free-form window closes {{ e.windowExpiresAt | date:'short' }} }
+      @else { Service window closed · Approved template required }
+    </small>
+    <button type="button" class="btn btn-sm btn-light" (click)="check(true)" [disabled]="busy()" title="Refresh eligibility and templates" aria-label="Refresh eligibility and templates">
+      <i class="ti ti-refresh" aria-hidden="true"></i>
+    </button>
+  </div>
+  <details>
+    <summary>Sending from {{ e.sendingNumber }} · Reply rules &amp; consent</summary>
+    @if (e.windowOpen) { <small>Service window open until {{ e.windowExpiresAt | date:'medium' }}</small> }
+    @else { <small>Outside the customer-service window. Only eligible approved templates can be sent.</small> }
+    <ul class="ps-3">
+      @for (reason of e.reasons; track reason) { <li>{{ reason }}</li> }
+    </ul>
+    @if (e.templates.length) {
+      <strong>Template availability</strong>
+      <ul class="ps-3">
+        @for (t of e.templates; track key(t)) {
+          <li>{{ t.name }} · {{ t.language }} · {{ t.eligible ? 'Eligible' : t.reason }}</li>
+        }
+      </ul>
+    }
+    <form [formGroup]="evidence" (ngSubmit)="record()">
+      <fieldset [disabled]="busy()">
+        <legend class="fs-6">Record consent or opt-out</legend>
+        <label>Decision
+          <select formControlName="preference" class="form-select form-select-sm">
+            <option value="OPT_IN">Consent recorded</option><option value="OPT_OUT">Opt-out recorded</option>
+          </select>
+        </label>
+        <label>Scope
+          <select formControlName="scope" class="form-select form-select-sm">
+            <option value="WHATSAPP_ALL">All WhatsApp messages</option>
+            <option value="WHATSAPP_MARKETING">Marketing only</option>
+          </select>
+        </label>
+        <label>Evidence
+          <textarea formControlName="reason" class="form-control form-control-sm" rows="2" maxlength="1000"
+                    placeholder="Where and when the customer gave this instruction" required></textarea>
+        </label>
+        <button class="btn btn-sm btn-outline-primary" [disabled]="!evidence.controls.reason.value.trim()">Record evidence</button>
+      </fieldset>
+    </form>
+  </details>
+  @if (e.templateAllowed || e.freeFormAllowed) {
+    <form [formGroup]="draft" (ngSubmit)="send()">
+      <fieldset [disabled]="busy() || ambiguous()">
+        <div class="d-flex flex-wrap gap-3">
+          <label><input type="radio" formControlName="kind" value="FREE_FORM" [attr.disabled]="e.freeFormAllowed ? null : true"> Free-form</label>
+          <label><input type="radio" formControlName="kind" value="TEMPLATE" [attr.disabled]="e.templateAllowed ? null : true"> Approved template</label>
+        </div>
+        @if (fields.kind.value === 'TEMPLATE') {
+          <label>Template and language
+            <select formControlName="choice" class="form-select form-select-sm">
+              <option value="">Choose a template</option>
+              @for (t of e.templates; track key(t)) {
+                <option [value]="key(t)" [disabled]="!t.eligible">{{ t.name }} · {{ t.language }} · {{ t.status | titlecase }}</option>
+              }
+            </select>
+          </label>
+          @if (selectedTemplate(); as t) {
+            <div formArrayName="parameters">
+              @for (param of parameterLabels(); track param.key; let i = $index) {
+                <label class="d-block mb-1">{{ param.component | titlecase }} · {{ param.label }}
+                  <input class="form-control form-control-sm" [formControlName]="i">
+                </label>
+              }
+            </div>
+            @if (t.reason) { <small>{{ t.reason }}</small> }
+            <div class="preview"><strong>Preview</strong><br>{{ preview(t) }}</div>
+          }
+        }
+        <div class="d-flex flex-wrap gap-2 align-items-end">
+          @if (fields.kind.value === 'FREE_FORM') {
+            <textarea class="form-control" formControlName="text" maxlength="4096" rows="2"
+                      placeholder="Write a WhatsApp reply" aria-label="WhatsApp reply"></textarea>
+          }
+          <button class="btn btn-primary ms-auto" [disabled]="!canSend()">
+            <i class="ti ti-send" aria-hidden="true"></i> Queue reply
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  } @else if (e.reasons.length && !e.dispatchPaused && !e.optedOut) {
+    <small>{{ e.reasons[0] }}</small>
+  }
+} @else if (busy()) {
+  <small role="status">Checking WhatsApp eligibility…</small>
+} @else {
+  <button type="button" class="btn btn-light btn-sm" (click)="check()">Retry eligibility check</button>
+}

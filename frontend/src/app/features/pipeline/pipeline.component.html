@@ -1,0 +1,58 @@
+<div class="page-heading">
+  <h1>Sales pipeline</h1>
+  <a class="btn btn-primary" routerLink="/leads/new"><i aria-hidden="true" class="ti ti-plus"></i> Add lead</a>
+</div>
+<section class="card card-body mb-3">
+  <form [formGroup]="form" class="toolbar mb-0" (ngSubmit)="apply()">
+    <label class="search">Search<input class="form-control" formControlName="search" type="search" placeholder="Lead, contact, email or phone"></label>
+    <label>Service
+      <select class="form-select" formControlName="serviceId">
+        <option value="">All services</option>
+        @for (service of services(); track service.id) {
+          <option [value]="service.id">{{service.name}}{{service.active ? '' : ' (inactive)'}}</option>
+        }
+      </select>
+    </label>
+    <label>Source
+      <select class="form-select" formControlName="intakeSource">
+        <option value="">All sources</option>
+        @for (source of channels; track source.id) { <option [value]="source.id">{{source.name}}</option> }
+      </select>
+    </label>
+    <label>Campaign<input class="form-control" formControlName="campaign" placeholder="Campaign name"></label>
+    <button class="btn btn-link" type="button" (click)="reset()">Clear filters</button>
+  </form>
+  @if (serviceError()) { <span class="text-danger mt-2" role="alert">Services unavailable. {{serviceError()}}</span> }
+</section>
+@if (notice()) { <div role="status" class="alert alert-success">{{notice()}}</div> }
+@if (error()) {
+  <div role="alert" class="alert alert-danger">{{error()}} <button class="btn btn-link" type="button" (click)="refresh()">Retry</button></div>
+} @else if (stages(); as columns) {
+  <div class="board" role="region" aria-label="Lead stages" tabindex="0">
+    @for (stage of columns; track stage.id) {
+      <section [class]="stage.id" [class.accept]="canDrop(stage.id)"
+        (dragover)="canDrop(stage.id) && $event.preventDefault()" (drop)="drop($event, stage.id)">
+        <h2>{{title(stage.id)}} <span>{{stage.count}}</span></h2>
+        @for (lead of stage.items; track lead.id) {
+          <article class="card" [draggable]="!terminal(lead.status)" (dragstart)="dragging.set(lead)" (dragend)="dragging.set(null)">
+            <a class="title" [routerLink]="['/leads',lead.id]" draggable="false">{{lead.title}}</a>
+            <span>{{lead.contact.displayName}}</span>
+            <small>{{lead.service.name}}</small>
+            <small><i [class]="'ti ti-' + channel(lead).icon" aria-hidden="true"></i> {{channel(lead).name}}</small>
+            <div class="owner">
+              <app-avatar [name]="lead.primaryOwner?.displayName" /> {{lead.primaryOwner?.displayName || 'Unassigned'}}
+            </div>
+            <small>Updated {{lead.updatedAt | date:'mediumDate'}}</small>
+            <button class="btn btn-sm btn-outline-secondary mt-2" type="button" (click)="editing.set({lead, target:''})"
+              [attr.aria-label]="(terminal(lead.status) ? 'Reopen ' : 'Change stage for ') + lead.title">
+              {{terminal(lead.status) ? 'Reopen' : 'Change stage'}}
+            </button>
+          </article>
+        } @empty { <p class="empty">No leads in this stage</p> }
+      </section>
+    }
+  </div>
+} @else { <div class="skeleton" role="status" aria-label="Loading pipeline"></div> }
+@if (editing(); as edit) {
+  <app-transition [lead]="edit.lead" [target]="edit.target" (saved)="refresh($event)" (refresh)="refresh()" (dismissed)="editing.set(null)" />
+}

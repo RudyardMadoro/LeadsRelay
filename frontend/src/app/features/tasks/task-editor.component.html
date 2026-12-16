@@ -1,0 +1,65 @@
+<app-work-dialog [heading]="task() ? 'Edit task' : 'Create task'" [busy]="saving()" (dismissed)="closed.emit()">
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <fieldset class="d-grid gap-3" [disabled]="saving()">
+      @if (lead(); as lead) {
+        <p class="mb-0 text-body-secondary">{{ lead.title }}</p>
+      } @else if (!task()) {
+        <label>Search leads
+          <input class="form-control" type="search" [formControl]="search" placeholder="Lead or contact name">
+        </label>
+        <label>Lead
+          <select class="form-select" [formControl]="leadId" required>
+            <option value="">{{ searching() ? 'Searching…' : matches().length ? 'Choose a lead' : 'No matching leads' }}</option>
+            @for (item of matches(); track item.id) {
+              <option [value]="item.id">{{ item.title }} · {{ item.contact.displayName }}</option>
+            }
+          </select>
+          @if (matches().length === 20) { <small class="text-body-secondary">Showing the first 20 matches. Refine your search to find more.</small> }
+        </label>
+      }
+      <label>Task title
+        <input class="form-control" formControlName="title" required maxlength="300">
+      </label>
+      <div class="row g-2">
+        <label class="col-12 col-sm-6">Type
+          <input class="form-control" formControlName="taskType" list="work-types" required maxlength="100">
+          <datalist id="work-types">
+            <option value="FOLLOW_UP">Follow-up</option>
+            <option value="CALL">Call</option>
+            <option value="EMAIL">Email</option>
+            <option value="MEETING">Meeting</option>
+          </datalist>
+        </label>
+        <label class="col-12 col-sm-6">Priority
+          <select class="form-select" formControlName="priority">
+            <option value="LOW">Low</option>
+            <option value="NORMAL">Normal</option>
+            <option value="HIGH">High</option>
+            <option value="URGENT">Urgent</option>
+          </select>
+        </label>
+      </div>
+      <label>Due in workspace time {{ zone() ? '(' + zone() + ')' : '' }}
+        <input type="datetime-local" step="1" class="form-control" formControlName="dueLocal" required>
+      </label>
+      <label>Assignee
+        <select class="form-select" formControlName="assigneeMembershipId" required>
+          <option value="">{{ loading() ? 'Loading…' : 'Choose a representative' }}</option>
+          @for (person of people(); track person.membershipId) {
+            <option [value]="person.membershipId">{{ person.displayName }}</option>
+          }
+        </select>
+      </label>
+      @if (leadId.value && !loading() && !people().length && !error()) {
+        <p role="status" class="alert alert-warning mb-0">Assign a representative to this lead before scheduling work.</p>
+      }
+      @if (error()) { <p class="alert alert-danger mb-0" role="alert">{{ error() }}</p> }
+      <div class="d-flex flex-wrap gap-2 justify-content-end">
+        <button type="button" class="btn btn-outline-secondary" (click)="closed.emit()">Cancel</button>
+        <button class="btn btn-primary" [disabled]="form.invalid || !leadId.value">
+          {{ task() ? 'Save changes' : 'Create task' }}
+        </button>
+      </div>
+    </fieldset>
+  </form>
+</app-work-dialog>

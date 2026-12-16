@@ -1,0 +1,39 @@
+:host { display: block; container-type: inline-size; }
+.inbox {
+  display: grid;
+  grid-template-columns: clamp(17rem, 26%, 23rem) minmax(0, 1fr);
+  height: var(--inbox-height, calc(100dvh - 9rem));
+  min-height: 23rem;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+}
+router-outlet { display: none; }
+.conversations { display: flex; flex-direction: column; min-height: 0; border-inline-end: 1px solid var(--border); }
+header { display: grid; gap: .7rem; padding: .9rem; border-bottom: 1px solid var(--border); }
+nav { gap: .3rem; }
+nav a { flex: auto; padding: .4rem .2rem; text-align: center; border-radius: .35rem; font-weight: 500; color: var(--muted); }
+a { text-decoration: none; }
+a[aria-current], a:hover { background: var(--soft); color: var(--primary); }
+.rows { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.conversation {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  padding: .8rem .9rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.conversation[aria-current] { box-shadow: inset 3px 0 var(--primary); }
+.summary { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.unread { background: var(--primary); padding: .07rem .4rem; font-size: .72rem; color: #fff; border-radius: .7rem; }
+small, time, .welcome p { color: var(--muted); }
+time { font-size: .74rem; }
+.welcome { align-self: center; padding: 2rem; }
+.welcome i { display: inline-grid; place-items: center; color: var(--primary); background: var(--soft); width: 4rem; height: 4rem; font-size: 2rem; border-radius: 50%; }
+@container (max-width: 685px) {
+  .inbox { grid-template-columns: minmax(0, 1fr); }
+  .has-selection .conversations, .welcome { display: none; }
+  .conversation, header { padding: .75rem; }
+  nav a { padding-block: .6rem; }
+}

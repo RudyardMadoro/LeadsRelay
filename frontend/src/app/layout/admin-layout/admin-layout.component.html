@@ -1,0 +1,18 @@
+<div class="pc-wrapper" [class.navbar-collapsed]="compact()">
+  <a class="skip" href="#main" (click)="$event.preventDefault(); main.focus()">Skip to content</a>
+  @if (!mobile()) { <app-sidebar class="pc-sidebar" [compact]="compact()" /> }
+  <dialog #drawer aria-label="Navigation" (click)="$event.target === drawer && drawer.close()">
+    @if (mobile()) { <app-sidebar [mobile]="true" (closeMenu)="drawer.close()" /> }
+  </dialog>
+  <app-header (menuToggle)="toggleMenu()" />
+  <div class="pc-container">
+    <nav aria-label="Breadcrumb" class="breadcrumb">
+      <a routerLink="/" aria-label="Home"><i class="ti ti-home" aria-hidden="true"></i></a>
+      <span>{{crumb().group}}</span>
+      @if (crumb().name === 'Lead details' || crumb().name === 'Add lead') { <a routerLink="/leads">Leads</a> }
+      <span aria-current="page">{{crumb().name}}</span>
+    </nav>
+    <main #main tabindex="-1" id="main"><router-outlet /></main>
+  </div>
+</div>
+
