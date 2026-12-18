@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -110,6 +111,112 @@ class WhatsAppOutboundIntegrationTests {
         Member unassigned=createRep("unassigned");assertThatThrownBy(()->integrations.queueReply(unassigned.token,workspace,conversation,new WhatsAppOutboundService.Reply("forbidden","FREE_FORM","No access",null,null,Map.of()))).isInstanceOf(ApiException.class).extracting("status").isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
         assertThatThrownBy(()->integrations.queueReply(repA.token,repA.homeWorkspace,conversation,new WhatsAppOutboundService.Reply("wrong-workspace","FREE_FORM","No access",null,null,Map.of()))).isInstanceOf(ApiException.class).extracting("status").isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
         assertThat(db.queryForObject("select count(*) from outbound_send where client_request_id='wrong-workspace'",Integer.class)).isZero();
+    }
+
+    @Test void textHeaderRepeatedBodyVariablesAndUrlButtonsUseTheirOwnParameters() {
+        var interactive=new MetaGraphClient.Template("interactive","service_reminder","en","UTILITY","APPROVED","POSITIONAL",List.of(
+            Map.of("type","HEADER","format","TEXT","text","Hello {{1}}"),
+            Map.of("type","BODY","text","Your {{1}} appointment. Confirm {{1}}."),
+            Map.of("type","FOOTER","text","Thank you"),
+            Map.of("type","BUTTONS","buttons",List.of(
+                Map.of("type","PHONE_NUMBER","text","Call us","phone_number","+27820000999"),
+                Map.of("type","URL","text","Details","url","https://example.org/book/{{1}}")))));
+        when(meta.templates(eq(wabaAsset),anyString())).thenReturn(List.of(interactive));
+        integrations.recordMessagingPreference(repA.token,workspace,conversation,"OPT_IN","WHATSAPP_UTILITY","Customer requested appointment notices");
+        var result=integrations.replyEligibility(repA.token,workspace,conversation,true);
+        @SuppressWarnings("unchecked") var templates=(List<Map<String,Object>>)result.get("templates");
+        assertThat(templates.getFirst()).containsEntry("parameterOrder",List.of("header.1","body.1","body.1","button.1.1"));
+        var params=Map.of("header.1","Alex","body.1","consultation","button.1.1","slot-31");
+        assertThat(templates.getFirst().get("templateVersion").toString()).hasSize(64);
+        assertThatThrownBy(()->integrations.queueReply(repA.token,workspace,conversation,
+            new WhatsAppOutboundService.Reply("stale","TEMPLATE",null,"service_reminder","en",params,"old-version")))
+            .isInstanceOf(ApiException.class).hasMessageContaining("template changed");
+        var queued=queue("buttons","TEMPLATE",null,"service_reminder","en",params);
+        assertThat(queued.get("preview").toString()).contains("Hello Alex","Your consultation appointment. Confirm consultation.",
+            "Thank you","Call us","https://example.org/book/slot-31");
+        assertThat(integrations.processOneOutbound((UUID)queued.get("id"))).isTrue();
+        ArgumentCaptor<Map<String,Object>> payload=ArgumentCaptor.forClass(Map.class);
+        verify(meta).sendMessage(eq(phoneAsset),anyString(),payload.capture());
+        var sent=(Map<?,?>)payload.getValue().get("template");
+        assertThat(sent.get("components")).isEqualTo(List.of(
+            Map.of("type","header","parameters",List.of(Map.of("type","text","text","Alex"))),
+            Map.of("type","body","parameters",List.of(Map.of("type","text","text","consultation"))),
+            Map.of("type","button","sub_type","url","index","1","parameters",List.of(Map.of("type","text","text","slot-31")))));
+    }
+
+    @Test void refreshRevalidatesExactTemplateAndRejectsChangedContentOrPurpose() {
+        var utility=new MetaGraphClient.Template("utility","utility","en","UTILITY","APPROVED","NAMED",
+            List.of(Map.of("type","BODY","text","Hello {{first_name}}")));
+        var changed=new MetaGraphClient.Template("utility","utility","en","UTILITY","APPROVED","NAMED",
+            List.of(Map.of("type","BODY","text","Changed message for {{first_name}}")));
+        var marketing=new MetaGraphClient.Template("promotion","promo","en","MARKETING","APPROVED","POSITIONAL",
+            List.of(Map.of("type","BODY","text","Special offer")));
+        when(meta.templates(eq(wabaAsset),anyString())).thenReturn(List.of(utility,marketing),List.of(changed,marketing));
+        integrations.recordMessagingPreference(repA.token,workspace,conversation,"OPT_IN","WHATSAPP_UTILITY","Written service consent");
+        integrations.replyEligibility(repA.token,workspace,conversation,true);
+        assertThatThrownBy(()->queue("promo","TEMPLATE",null,"promo","en",Map.of())).isInstanceOf(ApiException.class)
+            .hasMessageContaining("marketing");
+        var queued=queue("utility","TEMPLATE",null,"utility","en",Map.of("first_name","Alex"));
+        assertThat(integrations.processOneOutbound((UUID)queued.get("id"))).isFalse();
+        assertThat(db.queryForObject("select state::text from outbound_send where id=?",String.class,queued.get("id"))).isEqualTo("BLOCKED");
+        verify(meta,never()).sendMessage(anyString(),anyString(),anyMap());
+    }
+
+    @Test void withdrawnPhoneAndFutureInboundCannotBeUsedForDispatch() {
+        var send=queue("recipient-changed","FREE_FORM","Thanks",null,null,Map.of());
+        db.update("update contact_channel_identity set confirmation_source='REPLACED_NUMBER' where connection_id=?",connection);
+        assertThat(integrations.processOneOutbound((UUID)send.get("id"))).isFalse();
+        assertThat(db.queryForObject("select state::text from outbound_send where id=?",String.class,send.get("id"))).isEqualTo("BLOCKED");
+        verify(meta,never()).sendMessage(anyString(),anyString(),anyMap());
+        setInbound(NOW.plus(Duration.ofDays(1)));
+        assertThat(integrations.replyEligibility(repA.token,workspace,conversation,false)).containsEntry("windowOpen",false);
+    }
+
+    @Test void concurrentFailedTemplateRefreshCannotRequeueAnAcceptedSend() throws Exception {
+        integrations.recordMessagingPreference(repA.token,workspace,conversation,"OPT_IN","WHATSAPP_ALL","Recorded consent");
+        integrations.replyEligibility(repA.token,workspace,conversation,true);
+        var send=queue("parallel","TEMPLATE",null,"pilot_follow_up","en_US",Map.of("body.1","Alex"));
+        var id=(UUID)send.get("id");
+        var started=new CountDownLatch(1);
+        var finish=new CountDownLatch(1);
+        var available=meta.templates(wabaAsset,"test-access-token");
+        var calls=new AtomicInteger();
+        when(meta.templates(eq(wabaAsset),anyString())).thenAnswer(invocation->{
+            if(calls.getAndIncrement()>0) return available;
+            started.countDown();
+            if(!finish.await(10,TimeUnit.SECONDS)) throw new AssertionError("Worker did not finish");
+            throw new MetaGraphClient.GraphFailure("Temporarily unavailable",true);
+        });
+        try(var pool=Executors.newSingleThreadExecutor()) {
+            Future<Boolean> slow=pool.submit(()->integrations.processOneOutbound(id));
+            assertThat(started.await(10,TimeUnit.SECONDS)).isTrue();
+            try { assertThat(integrations.processOneOutbound(id)).isTrue(); }
+            finally { finish.countDown(); }
+            assertThat(slow.get(10,TimeUnit.SECONDS)).isFalse();
+        }
+        assertThat(db.queryForObject("select state::text from outbound_send where id=?",String.class,id)).isEqualTo("ACCEPTED");
+        assertThat(integrations.processOneOutbound(id)).isFalse();
+        verify(meta,times(1)).sendMessage(anyString(),anyString(),anyMap());
+    }
+
+    @Test void failedMarketingWebhookRecordsWithdrawalAndDoesNotPublishRawProviderText() throws Exception {
+        var marketing=new MetaGraphClient.Template("marketing","promo","en","MARKETING","APPROVED","POSITIONAL",
+            List.of(Map.of("type","BODY","text","Special offer")));
+        when(meta.templates(eq(wabaAsset),anyString())).thenReturn(List.of(marketing));
+        integrations.recordMessagingPreference(repA.token,workspace,conversation,"OPT_IN","WHATSAPP_ALL","Opt-in on file");
+        integrations.replyEligibility(repA.token,workspace,conversation,true);
+        var send=queue("promo","TEMPLATE",null,"promo","en",Map.of());
+        assertThat(integrations.processOneOutbound((UUID)send.get("id"))).isTrue();
+        String provider=db.queryForObject("select provider_message_id from outbound_send where id=?",String.class,send.get("id"));
+        String raw=status(provider,"failed",NOW.plusSeconds(10),(UUID)send.get("correlationId"))
+            .replace("\"recipient_id\"","\"errors\":[{\"code\":131050,\"message\":\"sensitive provider payload\"}],\"recipient_id\"");
+        integrations.receiveWhatsApp(sign(raw),bytes(raw));
+        assertThat(integrations.processDue()).isOne();
+        var result=db.queryForMap("select state::text,failure_reason from outbound_send where id=?",send.get("id"));
+        assertThat(result).containsEntry("state","FAILED");
+        assertThat(result.get("failure_reason").toString()).contains("opted out").doesNotContain("sensitive");
+        assertThat(integrations.replyEligibility(repA.token,workspace,conversation,false)).containsEntry("templateAllowed",false)
+            .containsEntry("freeFormAllowed",true);
     }
 
     private Map<String,Object> queue(String request,String kind,String text,String template,String language,Map<String,String> parameters){return integrations.queueReply(repA.token,workspace,conversation,new WhatsAppOutboundService.Reply(request,kind,text,template,language,parameters));}

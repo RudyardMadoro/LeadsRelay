@@ -1,9 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionService } from '../../core/authentication/session.service';
+import { ConsentFormComponent } from '../inbox/start/consent-form.component';
 import { RemindersService } from '../reminders/reminders.service';
 import { CreateLeadComponent } from './create-lead.component';
 import { LeadDetailComponent } from './lead-detail.component';
@@ -98,7 +100,7 @@ describe('Sales leads', () => {
     harness.detectChanges();
     http.expectOne(url + '/tasks').flush([]);
     http.expectOne(url + '/notes').flush([]);
-    http.expectOne(base + 'inbox?view=TEAM&page=0&size=25').flush({items: [], total: 0, size: 25});
+    http.expectOne(base + 'inbox?view=TEAM&page=0&size=25&leadId=assigned').flush({items: [], total: 0, size: 25});
     http.expectOne(url + '/facebook-submissions').flush([{
       formName: 'Contact request', externalLeadId: '90071992547409931234', receivedAt: lead.createdAt,
       questionLabels: {topics: 'Topics of interest'}, answers: {topics: ['Repairs', 'Consultation']}
@@ -173,6 +175,30 @@ describe('Sales leads', () => {
     const edited = http.expectOne(base + 'leads');
     expect(edited.request.headers.get('Idempotency-Key')).not.toBe(key);
     edited.error(new ProgressEvent('error'));
+  }));
+
+  it('binds explicit permission to the reviewed number and clears it if the recipient changes', fakeAsync(() => {
+    const fixture = intake();
+    const component = fixture.componentInstance;
+    const phone = '+27641727623';
+    component.select(true, {...contact, phone});
+    http.expectOne(base + 'contacts/pat/leads?serviceId=support').flush([]);
+    fixture.detectChanges();
+    const consent = fixture.debugElement.query(By.directive(ConsentFormComponent)).componentInstance as ConsentFormComponent;
+    expect(consent.value()).toBeNull();
+    consent.form.patchValue({preference: 'OPT_IN', scope: 'WHATSAPP_UTILITY', source: 'TELEPHONE',
+      evidenceAt: '2020-05-01T12:34', reason: 'Call record 47'});
+    http.expectOne(base + 'inbox/countries').flush(['ZA']);
+    component.save();
+    const post = http.expectOne(base + 'leads');
+    expect(post.request.body.consent).toEqual(jasmine.objectContaining({
+      phone, preference: 'OPT_IN', scope: 'WHATSAPP_UTILITY', source: 'TELEPHONE', reason: 'Call record 47'
+    }));
+    post.error(new ProgressEvent('error'));
+    component.select(false);
+    expect(consent.value()).toBeNull();
+    tick(300);
+    http.expectOne(base + 'contacts/duplicates?email=pat%40example.test').flush([]);
   }));
 
   it('defines all stages and offers only reopening for terminal outcomes', () => {

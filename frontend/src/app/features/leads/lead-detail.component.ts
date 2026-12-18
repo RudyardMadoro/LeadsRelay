@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { afterNextRender, Component, computed, inject, Injector, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, startWith, Subject, switchMap } from 'rxjs';
@@ -8,6 +8,7 @@ import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent, StatusBadgeComponent } from '../../shared/components/ui';
 import { displayValue } from '../facebook/facebook-api';
 import { FacebookSourceComponent } from '../facebook/facebook-source.component';
+import { ConversationLauncherComponent } from '../inbox/conversation-launcher.component';
 import { LeadWorkComponent } from '../tasks/lead-work.component';
 import { eventText } from './activity';
 import { ConversationsComponent } from './conversations.component';
@@ -18,7 +19,7 @@ import { TransitionComponent } from './transition.component';
 @Component({
   selector: 'app-lead-detail',
   imports: [DatePipe, RouterLink, AvatarComponent, StatusBadgeComponent, FacebookSourceComponent, LeadWorkComponent,
-    ConversationsComponent, TransitionComponent],
+    ConversationsComponent, TransitionComponent, ConversationLauncherComponent],
   templateUrl: './lead-detail.component.html',
   styleUrl: './lead-detail.component.scss'
 })
@@ -28,6 +29,9 @@ export class LeadDetailComponent {
   private readonly injector = inject(Injector);
   private readonly page = new Subject<number>();
   private readonly retry = new Subject<void>();
+  private readonly launcher = viewChild.required(ConversationLauncherComponent);
+  private readonly conversations = viewChild(ConversationsComponent);
+  private readonly origin = inject(Router).currentNavigation()?.extras.info;
   readonly workspaceId = inject(SessionService).workspaceId;
   readonly lead = signal<Lead | null>(null);
   readonly activity = signal<LeadPage<LeadEvent> | null>(null);
@@ -35,7 +39,7 @@ export class LeadDetailComponent {
   readonly loading = signal(true);
   readonly error = signal('');
   readonly activityError = signal('');
-  readonly notice = signal(inject(Router).currentNavigation()?.extras.info === 'created' ? 'Lead created.' : '');
+  readonly notice = signal(this.origin === 'created' || this.origin === 'createdAndStart' ? 'Lead created.' : '');
   readonly channel = channel;
   readonly terminal = terminal;
   readonly displayValue = displayValue;
@@ -46,6 +50,8 @@ export class LeadDetailComponent {
   });
 
   constructor() {
+    // Only the navigation following a successful save carries this transient instruction.
+    let startAfterSave = this.origin === 'createdAndStart';
     this.route.paramMap.pipe(
       switchMap(params => this.retry.pipe(startWith(null), switchMap(() => {
         this.loading.set(true);
@@ -62,6 +68,12 @@ export class LeadDetailComponent {
       switchMap(lead => {
         this.lead.set(lead);
         this.loading.set(false);
+        if (startAfterSave) {
+          startAfterSave = false;
+          afterNextRender(() => {
+            if (this.lead()?.id === lead.id) this.startConversation(lead);
+          }, {injector: this.injector});
+        }
         const fragment = this.route.snapshot.fragment;
         if (fragment) afterNextRender(() => this.focus(fragment), {injector: this.injector});
         return this.page.pipe(startWith(0), switchMap(page => {
@@ -78,6 +90,20 @@ export class LeadDetailComponent {
   }
 
   showPage(page = 0) { this.page.next(page); }
+
+  startConversation(lead: Lead) {
+    this.launcher().start({leadId: lead.id, contactId: lead.contact.id});
+  }
+
+  refreshConversations() {
+    this.showPage();
+    this.conversations()?.revision.update(value => value + 1);
+  }
+
+  updatePhone(change: {contactId: string; phone: string}) {
+    this.lead.update(lead => lead?.contact.id === change.contactId
+      ? {...lead, contact: {...lead.contact, phone: change.phone}} : lead);
+  }
 
   reload() {
     this.notice.set('');

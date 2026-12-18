@@ -1,0 +1,53 @@
+<label class="d-block">
+  <span class="d-block mb-1">{{ contactId() ? 'Choose the opportunity this message is about' : 'Find a lead or contact' }}</span>
+  <input #search type="search" class="form-control" maxlength="200" (input)="load(0, search.value)"
+         placeholder="Name, lead, phone, email, company or service">
+</label>
+@if (loading()) {
+  <p role="status" class="empty mb-0">Searching…</p>
+} @else if (error()) {
+  <div class="alert alert-danger mt-2" role="alert">{{ error() }}
+    <button type="button" class="btn btn-sm btn-light" (click)="load(page)">Retry search</button>
+  </div>
+} @else if (result(); as data) {
+  @if (!data.items.length) {
+    <p class="empty mb-0" role="status">{{ term ? 'No matches. Try a different name or phone number.' : 'No available recipients.' }}</p>
+  } @else {
+    <table class="table table-hover table-sm mt-3 mb-0" aria-label="Available recipients">
+      <thead>
+        <tr>
+          <th scope="col">Contact &amp; phone</th>
+          <th scope="col">Opportunity &amp; service</th>
+          <th scope="col">Stage</th>
+          <th scope="col">Representative</th>
+          <th scope="col">Conversation</th>
+          <th scope="col"><span class="visually-hidden">Select</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (person of data.items; track person.leadId || person.contactId) {
+          <tr>
+            <td><strong>{{ person.name }}</strong><small>{{ person.phone || 'No phone' }}</small></td>
+            <td>{{ person.title || 'No opportunity' }}<small>{{ person.service }}</small></td>
+            <td>@if (person.stage) { <app-status-badge [status]="person.stage" /> }</td>
+            <td>{{ person.owner || 'Unassigned' }}</td>
+            <td>
+              @if (person.hasConversation) { <span class="text-primary"><i class="ti ti-messages" aria-hidden="true"></i> Existing</span> }
+              @else { <span class="text-muted">None</span> }
+            </td>
+            <td><button type="button" class="btn btn-sm btn-outline-primary"
+                        [attr.aria-label]="'Select ' + person.name + ' ' + (person.title || '')"
+                        (click)="selected.emit(person)">Select</button></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <div class="pager px-0">
+      <span role="status">{{ data.page * data.size + 1 }}–{{ data.page * data.size + data.items.length }} of {{ data.total }}</span>
+      @if (data.total > data.size) {
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="!data.page" (click)="load(data.page-1)">Previous</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="(data.page+1)*data.size >= data.total" (click)="load(data.page+1)">Next</button>
+      }
+    </div>
+  }
+}

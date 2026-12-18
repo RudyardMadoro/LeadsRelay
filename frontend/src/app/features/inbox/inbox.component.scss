@@ -25,12 +25,13 @@ a[aria-current], a:hover { background: var(--soft); color: var(--primary); }
   color: var(--text);
 }
 .conversation[aria-current] { box-shadow: inset 3px 0 var(--primary); }
-.summary { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.preview { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .unread { background: var(--primary); padding: .07rem .4rem; font-size: .72rem; color: #fff; border-radius: .7rem; }
 small, time, .welcome p { color: var(--muted); }
 time { font-size: .74rem; }
 .welcome { align-self: center; padding: 2rem; }
-.welcome i { display: inline-grid; place-items: center; color: var(--primary); background: var(--soft); width: 4rem; height: 4rem; font-size: 2rem; border-radius: 50%; }
+.welcome > i { display: inline-grid; place-items: center; color: var(--primary); background: var(--soft); width: 4rem; height: 4rem; font-size: 2rem; border-radius: 50%; }
 @container (max-width: 685px) {
   .inbox { grid-template-columns: minmax(0, 1fr); }
   .has-selection .conversations, .welcome { display: none; }

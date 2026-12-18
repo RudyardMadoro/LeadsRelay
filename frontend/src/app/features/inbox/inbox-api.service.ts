@@ -6,8 +6,9 @@ import { InboxPage, InboxView, Preference, ReplyEligibility, ReplyRequest, Reply
 export class InboxApi {
   private readonly api = inject(WorkspaceApi);
 
-  list(view: InboxView, page = 0, size = 25) {
-    return this.api.get<InboxPage>(`inbox?view=${view}&page=${page}&size=${size}`);
+  list(view: InboxView, page = 0, size = 25, leadId?: string) {
+    const filter = leadId ? '&leadId=' + encodeURIComponent(leadId) : '';
+    return this.api.get<InboxPage>(`inbox?view=${view}&page=${page}&size=${size}${filter}`);
   }
 
   thread(id: string, page = 0, size = 50) {

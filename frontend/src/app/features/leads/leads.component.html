@@ -114,6 +114,8 @@
                 <td>{{lead.createdAt | date:'mediumDate'}}<small>Updated {{lead.updatedAt | date:'mediumDate'}}</small></td>
                 <td>
                   <div class="d-flex">
+                    <button type="button" class="icon-button" title="Start conversation" [attr.aria-label]="'Start conversation for ' + lead.title"
+                      (click)="launcher.start({leadId: lead.id, contactId: lead.contact.id})"><i class="ti ti-messages" aria-hidden="true"></i></button>
                     <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" fragment="notes" class="icon-button" title="Internal notes" [attr.aria-label]="'Notes for ' + lead.title"><i class="ti ti-notes" aria-hidden="true"></i></a>
                     <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" fragment="tasks" class="icon-button" title="Tasks" [attr.aria-label]="'Tasks for ' + lead.title"><i class="ti ti-list-check" aria-hidden="true"></i></a>
                     <a [routerLink]="['/leads',lead.id]" queryParamsHandling="preserve" class="icon-button" title="View lead" [attr.aria-label]="'View ' + lead.title"><i class="ti ti-chevron-right" aria-hidden="true"></i></a>
@@ -138,3 +140,4 @@
     <div class="skeleton m-3" role="status" aria-label="Loading leads"></div>
   }
 </section>
+<app-conversation-launcher #launcher (phoneChanged)="retry()" />

@@ -1,0 +1,9 @@
+small { display: block; color: var(--muted); }
+.table :is(td, th) { padding: .6rem .4rem; font-size: .8rem; }
+td:last-child { text-align: right; }
+@media (max-width: 780px) {
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody { display: block; }
+  tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: .45rem 0; border-bottom: 1px solid var(--border); align-items: center; }
+  .table td { padding: .2rem .4rem; border: 0; }
+}

@@ -12,6 +12,16 @@ export function eventText(event: Pick<LeadEvent, 'eventType' | 'details'>, peopl
       return (d.summary || ('Facebook Instant Form submission' + (d.formName ? ' · ' + d.formName : ''))) +
         (d.campaign && d.campaign !== 'Unknown' ? ' · ' + d.campaign : '');
     case 'LEAD_CREATED': return d.stage ? 'Created lead in ' + stageTitle(d.stage) : 'Lead created';
+    case 'CONVERSATION_INITIATED': return 'Started a WhatsApp conversation';
+    case 'CONVERSATION_LINKED': return 'Linked conversation to this lead' + reason;
+    case 'OUTBOUND_MESSAGE_QUEUED':
+      return d.kind === 'TEMPLATE' ? 'Queued WhatsApp template' + (d.templateName ? ' · ' + d.templateName : '') : 'Queued WhatsApp message';
+    case 'OUTBOUND_MESSAGE_STATUS': return 'WhatsApp message · ' + stageTitle(d.state || d.status);
+    case 'CUSTOMER_MESSAGE_RECEIVED': return 'Received a message from the customer';
+    case 'MESSAGING_PREFERENCE_CHANGED':
+      return (d.preference === 'OPT_OUT' ? 'Recorded opt-out' : 'Recorded consent') +
+        (d.scope === 'WHATSAPP_MARKETING' ? ' for WhatsApp marketing' :
+          d.scope === 'WHATSAPP_UTILITY' ? ' for WhatsApp utility messages' : ' for WhatsApp messages');
     case 'STAGE_CHANGED':
       return 'Moved' + (d.previousStage ? ' from ' + stageTitle(d.previousStage) : '') +
         ' to ' + stageTitle(d.newStage || d.status);

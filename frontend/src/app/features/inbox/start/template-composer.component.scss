@@ -1,0 +1,11 @@
+:host { display: grid; gap: .6rem; min-width: 0; container-type: inline-size; }
+label { display: block; min-width: 0; }
+.filters, .composition, .parameters { display: grid; gap: .6rem; align-items: start; }
+.filters { grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr); }
+.parameters { max-height: 14rem; overflow: auto; padding: .2rem; }
+.parameters select { margin-top: .25rem; }
+.preview { background: var(--subtle); padding: .8rem; border: 1px solid var(--border); border-radius: .4rem; }
+.preview div { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .4rem; max-height: 12rem; overflow: auto; }
+@container (min-width: 32rem) {
+  .composition:has(.parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+}

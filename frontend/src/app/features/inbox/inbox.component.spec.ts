@@ -219,7 +219,7 @@ describe('Shared inbox', () => {
       route.detectChanges();
       http.expectOne(detail + '/tasks').flush([]);
       http.expectOne(detail + '/facebook-submissions').flush([]);
-      http.expectOne(base + '?view=TEAM&page=0&size=25').flush(list);
+      http.expectOne(base + '?view=TEAM&page=0&size=25&leadId=solar').flush(list);
       http.expectOne({method: 'GET', url: noteUrl}).flush([inboxNote]);
       route.detectChanges();
       expect(route.routeNativeElement!.querySelector('#notes')!.textContent).toContain(inboxNote.body);
@@ -375,16 +375,23 @@ describe('Shared inbox', () => {
   });
 
   it('blocks opted-out sends and rechecks eligibility after recording explicit consent', () => {
-    const fixture = composer({...allowed, optedOut: true, freeFormAllowed: false, templateAllowed: false});
+    const fixture = composer({...allowed, optedOut: true, freeFormAllowed: false, templateAllowed: false,
+      canRecordConsent: true, canReconsent: true});
     const c = fixture.componentInstance;
     expect(fixture.nativeElement.textContent).toContain('opted out');
     c.fields.text.setValue('Hello');
     c.send();
     http.expectNone(endpoint + '/replies');
-    c.evidence.controls.reason.setValue('Signed request');
+    const form = c.evidence()!.form;
+    expect(form.controls.preference.value).toBe('');
+    c.record();
+    http.expectNone(endpoint + '/messaging-preferences');
+    form.patchValue({preference: 'OPT_IN', scope: 'WHATSAPP_ALL', source: 'WRITTEN',
+      evidenceAt: '2020-05-01T12:34', reason: 'Signed request'});
     c.record();
     const consent = http.expectOne(endpoint + '/messaging-preferences');
-    expect(consent.request.body).toEqual({preference: 'OPT_IN', scope: 'WHATSAPP_ALL', reason: 'Signed request'});
+    expect(consent.request.body).toEqual(jasmine.objectContaining({preference: 'OPT_IN', scope: 'WHATSAPP_ALL',
+      source: 'WRITTEN', evidenceAt: new Date('2020-05-01T12:34').toISOString(), reason: 'Signed request'}));
     consent.flush({});
     http.expectOne(endpoint + '/reply-eligibility?refreshTemplates=false').flush(allowed);
     expect(c.canSend()).toBeTrue();

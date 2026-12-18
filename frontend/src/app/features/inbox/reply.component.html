@@ -7,6 +7,9 @@
   </div>
 }
 @if (eligibility(); as e) {
+  @if (e.waitingForResponse && e.templateAllowed && !e.windowOpen) {
+    <p class="alert alert-info" role="status">Waiting for customer response. You can send approved templates until the customer replies.</p>
+  }
   <div class="window">
     <small>
       @if (e.dispatchPaused) { Outbound dispatch is paused by the operator }
@@ -33,27 +36,13 @@
         }
       </ul>
     }
-    <form [formGroup]="evidence" (ngSubmit)="record()">
+    @if (e.canRecordConsent) {
       <fieldset [disabled]="busy()">
-        <legend class="fs-6">Record consent or opt-out</legend>
-        <label>Decision
-          <select formControlName="preference" class="form-select form-select-sm">
-            <option value="OPT_IN">Consent recorded</option><option value="OPT_OUT">Opt-out recorded</option>
-          </select>
-        </label>
-        <label>Scope
-          <select formControlName="scope" class="form-select form-select-sm">
-            <option value="WHATSAPP_ALL">All WhatsApp messages</option>
-            <option value="WHATSAPP_MARKETING">Marketing only</option>
-          </select>
-        </label>
-        <label>Evidence
-          <textarea formControlName="reason" class="form-control form-control-sm" rows="2" maxlength="1000"
-                    placeholder="Where and when the customer gave this instruction" required></textarea>
-        </label>
-        <button class="btn btn-sm btn-outline-primary" [disabled]="!evidence.controls.reason.value.trim()">Record evidence</button>
+        <app-consent-form #consent [allowOptIn]="!e.optedOut || !!e.canReconsent" />
+        <button class="btn btn-sm btn-outline-primary" type="button" (click)="record()"
+                [disabled]="!consent.form.controls.preference.value">Record evidence</button>
       </fieldset>
-    </form>
+    }
   </details>
   @if (e.templateAllowed || e.freeFormAllowed) {
     <form [formGroup]="draft" (ngSubmit)="send()">
@@ -63,25 +52,7 @@
           <label><input type="radio" formControlName="kind" value="TEMPLATE" [attr.disabled]="e.templateAllowed ? null : true"> Approved template</label>
         </div>
         @if (fields.kind.value === 'TEMPLATE') {
-          <label>Template and language
-            <select formControlName="choice" class="form-select form-select-sm">
-              <option value="">Choose a template</option>
-              @for (t of e.templates; track key(t)) {
-                <option [value]="key(t)" [disabled]="!t.eligible">{{ t.name }} · {{ t.language }} · {{ t.status | titlecase }}</option>
-              }
-            </select>
-          </label>
-          @if (selectedTemplate(); as t) {
-            <div formArrayName="parameters">
-              @for (param of parameterLabels(); track param.key; let i = $index) {
-                <label class="d-block mb-1">{{ param.component | titlecase }} · {{ param.label }}
-                  <input class="form-control form-control-sm" [formControlName]="i">
-                </label>
-              }
-            </div>
-            @if (t.reason) { <small>{{ t.reason }}</small> }
-            <div class="preview"><strong>Preview</strong><br>{{ preview(t) }}</div>
-          }
+          <app-template-composer [templates]="e.templates" [choice]="fields.choice" [parameters]="fields.parameters" />
         }
         <div class="d-flex flex-wrap gap-2 align-items-end">
           @if (fields.kind.value === 'FREE_FORM') {

@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -8,12 +8,13 @@ import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { requestId } from '../../shared/utilities/request-id';
 import { ContactSearchComponent } from '../contacts/contact-search.component';
+import { ConsentFormComponent } from '../inbox/start/consent-form.component';
 import { LeadApi } from './lead-api.service';
 import { CreateLead, DuplicateContact, LeadContact, LeadServiceItem, RelatedLead } from './lead.models';
 
 @Component({
   selector: 'app-create-lead',
-  imports: [RouterLink, DatePipe, ReactiveFormsModule, ContactSearchComponent],
+  imports: [RouterLink, DatePipe, ReactiveFormsModule, ContactSearchComponent, ConsentFormComponent],
   templateUrl: './create-lead.component.html',
   styleUrl: './create-lead.component.scss'
 })
@@ -24,6 +25,7 @@ export class CreateLeadComponent {
   private readonly builder = inject(FormBuilder).nonNullable;
   private readonly checkDuplicates = new Subject<void>();
   private readonly checkOpportunities = new Subject<void>();
+  private readonly consent = viewChild(ConsentFormComponent);
   private lastAttempt?: {payload: string; key: string};
   readonly canManage = inject(SessionService).can('MANAGE_SALES');
   readonly form = this.builder.group({
@@ -48,6 +50,8 @@ export class CreateLeadComponent {
   readonly lookupError = signal('');
 
   constructor() {
+    // Supporting evidence entered for one number must not follow a change of recipient.
+    this.contact.controls.phone.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.consent()?.form.reset());
     this.api.services(false).pipe(takeUntilDestroyed()).subscribe({
       next: items => this.services.set(items.filter(service => service.active)),
       error: err => this.error.set(errorMessage(err))
@@ -101,6 +105,7 @@ export class CreateLeadComponent {
   }
 
   select(existing: boolean, person: LeadContact | null = null) {
+    this.consent()?.form.reset();
     this.existing.set(existing);
     this.chosen.set(person);
     this.error.set('');
@@ -112,7 +117,7 @@ export class CreateLeadComponent {
     this.checkOpportunities.next();
   }
 
-  save() {
+  save(startConversation = false) {
     if (this.saving() || this.checking() || this.loadingRelated() || this.lookupError()) return;
     this.form.markAllAsTouched();
     this.contact.markAllAsTouched();
@@ -131,8 +136,19 @@ export class CreateLeadComponent {
       this.error.set('Choose a service and enter a lead title.');
       return;
     }
+    const consent = this.consent()?.value();
+    if (consent === false) {
+      this.error.set('Please complete the WhatsApp permission details or leave the decision blank.');
+      return;
+    }
+    const phone = (chosen ? chosen.phone : contact.phone)?.trim();
+    if (consent && !phone) {
+      this.error.set('A phone number is required to record WhatsApp permission. Save without permission to add a number later.');
+      return;
+    }
     const request: CreateLead = {
       ...values,
+      ...(consent && {consent: {...consent, phone}}),
       title: values.title.trim(),
       contactId: chosen?.id ?? null,
       contact: chosen ? null : {
@@ -148,7 +164,10 @@ export class CreateLeadComponent {
     this.saving.set(true);
     this.error.set('');
     this.api.create(request, this.lastAttempt.key).pipe(takeUntilDestroyed(this.destroy)).subscribe({
-      next: result => void this.router.navigate(['/leads', result.id], {replaceUrl: true, info: 'created'}),
+      next: result => void this.router.navigate(['/leads', result.id], {
+        replaceUrl: true,
+        info: startConversation ? 'createdAndStart' : 'created'
+      }),
       error: err => {
         this.saving.set(false);
         this.error.set(errorMessage(err));

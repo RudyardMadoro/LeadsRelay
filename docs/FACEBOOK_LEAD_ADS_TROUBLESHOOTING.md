@@ -2,6 +2,12 @@
 
 Use the Page connection, submission history and review queue under Integrations → Facebook Lead Ads. Record the workspace, Page ID, submission correlation ID, provider submission ID, timestamps, status and redacted category for a support investigation. Keep customer answers and credentials in their access-controlled views.
 
+## Overview unavailable on localhost
+
+If `GET /api/workspaces/{wid}/facebook/summary` returns HTTP 404 with `"error": "Not Found"`, check the running API at [Flyway status](http://localhost:8080/actuator/flyway). A server that lists only V1–V10 predates the Facebook endpoints, even if its health check is green.
+
+Restart the backend from the current checkout using the [local setup instructions](../README.md#windows-powershell-setup). For an existing demo workspace, set `$env:DEMO_SEED_ENABLED = 'false'` after loading `.env` to preserve demo edits. Confirm that V11–V13 show `SUCCESS`, then select **Refresh** on the overview. A workspace without a connected Page returns HTTP 200 with zero counts and displays **No connected Pages**.
+
 ## Webhook verification and missing submissions
 
 | Symptom | Check | Recovery |

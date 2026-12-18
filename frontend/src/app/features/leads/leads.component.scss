@@ -4,7 +4,7 @@
 table {min-width: 66rem;}
 td {min-width: 7rem; max-width: 13rem;}
 td:first-child {width: 23%; min-width: 11rem;}
-td:last-child {width: 8rem;}
+td:last-child {width: 11.5rem;}
 td small {display: block; color: var(--muted); margin-top: .18rem;}
 td a {text-decoration: none; font-weight: 500;}
 .facebook-badge {color: var(--primary);}
@@ -19,7 +19,7 @@ td a {text-decoration: none; font-weight: 500;}
     display: block; padding: 0; width: auto; min-width: 0; max-width: none;
     border: none; align-self: center; font-size: .8rem;
     &:first-child { grid-column: 1 / -1; font-size: .94rem; }
-    &:last-child { justify-self: end; }
+    &:last-child { grid-column: 1 / -1; justify-self: end; }
     &:nth-child(6)::before { content: 'Created '; color: var(--muted); }
   }
 }

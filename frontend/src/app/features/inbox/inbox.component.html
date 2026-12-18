@@ -1,8 +1,11 @@
 <section class="card inbox" [class.has-selection]="selected()" aria-label="Shared inbox">
   <aside class="conversations">
     <header>
-      <div class="d-flex align-items-center justify-content-between">
-        <h1 class="fs-5 mb-0">Shared inbox</h1>
+      <h1 class="fs-5 mb-0">Shared inbox</h1>
+      <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-primary flex-grow-1" type="button" (click)="launcher.start()">
+          <i class="ti ti-plus" aria-hidden="true"></i> New conversation
+        </button>
         <button class="btn btn-sm btn-light" type="button" aria-label="Refresh conversations" title="Refresh conversations"
                 [disabled]="loading()" (click)="load()"><i class="ti ti-refresh" aria-hidden="true"></i></button>
       </div>
@@ -23,7 +26,7 @@
           <a routerLink="/inbox" [queryParams]="{view:view(),channel:'WHATSAPP'}" class="btn btn-outline-secondary"
              [class.active]="channel() === 'WHATSAPP'">WhatsApp</a>
         </div>
-        <small aria-live="polite">{{ filtered().length }} shown · {{ total() }} total</small>
+        <small aria-live="polite">{{ filtered().length }} shown</small>
       </div>
     </header>
     <div class="rows">
@@ -34,11 +37,12 @@
           <div class="summary">
             <div class="d-flex align-items-center gap-1">
               <strong>{{ item.customer }}</strong>
-              @if (item.unread) { <span class="unread">New</span> }
+              @if (item.unread) { <span class="unread">{{ item.unreadCount ? item.unreadCount + ' new' : 'New' }}</span> }
             </div>
             <small>{{ item.channel === 'WHATSAPP' ? 'WhatsApp' : (item.channel | titlecase) }} · {{ item.owner || 'Unassigned' }}</small>
             <small>{{ item.leadTitle || item.linkReason || item.receivingNumber }}</small>
-            @if (item.latestCustomerAt) { <time>{{ item.latestCustomerAt | date:'d MMM, HH:mm' }}</time> }
+            @if (item.preview) { <small class="preview">{{ item.preview }}</small> }
+            @if (item.latestActivityAt || item.latestCustomerAt; as activity) { <time>{{ activity | date:'d MMM, HH:mm' }}</time> }
           </div>
         </a>
       } @empty {
@@ -62,7 +66,12 @@
     <div class="welcome text-center">
       <i class="ti ti-messages" aria-hidden="true"></i>
       <h2 class="fs-5 mt-3">Select a conversation</h2>
-      <p class="mb-0">Read messages, check follow-ups and review the linked lead.</p>
+      <p>Open an existing conversation or start a new conversation with a lead or contact.</p>
+      <button class="btn btn-primary" type="button" (click)="launcher.start()">
+        <i class="ti ti-plus" aria-hidden="true"></i> Start a conversation
+      </button>
     </div>
   }
 </section>
+<app-conversation-launcher #launcher (opening)="openConversation($event)" (preferenceChanged)="refreshThread.next()"
+                           (linked)="load(); refreshThread.next()" />

@@ -15,6 +15,9 @@
       <p>{{current.contact.displayName}} · {{current.primaryOwner?.displayName || 'Unassigned'}}</p>
     </div>
     <div class="actions">
+      <button type="button" class="btn btn-outline-primary" (click)="startConversation(current)">
+        <i class="ti ti-messages" aria-hidden="true"></i> Start conversation
+      </button>
       <button type="button" class="btn btn-outline-secondary" (click)="focus('notes')">Notes</button>
       <button type="button" class="btn btn-outline-secondary" (click)="focus('tasks')">Tasks</button>
       <button type="button" class="btn btn-outline-secondary" (click)="focus('ownership')">Ownership</button>
@@ -49,10 +52,11 @@
             @if (current.lossReason) { <dt>Loss reason</dt><dd>{{current.lossReason}}</dd> }
           }
         </dl>
-        @if (current.estimatedBudget != null || current.customFields?.length) {
+        @let hasBudget = current.estimatedBudget !== null && current.estimatedBudget !== undefined;
+        @if (hasBudget || current.customFields?.length) {
           <hr><h2>Current lead fields</h2>
           <dl class="mb-0">
-            @if (current.estimatedBudget != null) { <dt>Estimated budget</dt><dd>{{current.estimatedBudget}}</dd> }
+            @if (hasBudget) { <dt>Estimated budget</dt><dd>{{current.estimatedBudget}}</dd> }
             @for (field of current.customFields; track field.id) { <dt>{{field.label}}</dt><dd>{{displayValue(field.value)}}</dd> }
           </dl>
         }
@@ -61,7 +65,7 @@
     </div>
     <div class="history">
       @for (item of [current]; track item.id) {
-        <app-lead-conversations id="conversations" [leadId]="item.id" />
+        <app-lead-conversations id="conversations" [leadId]="item.id" (startConversation)="startConversation(item)" />
       }
       <section class="card" id="activity">
         <div class="card-header"><h2>Activity timeline</h2></div>
@@ -98,3 +102,4 @@
     <app-transition [lead]="current" (saved)="update($event)" (refresh)="reload()" (dismissed)="editing.set(false)" />
   }
 }
+<app-conversation-launcher (phoneChanged)="updatePhone($event)" (preferenceChanged)="showPage()" (linked)="refreshConversations()" />

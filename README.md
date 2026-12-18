@@ -2,6 +2,8 @@
 
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
+For starting WhatsApp conversations from a lead, contact or the Shared Inbox, see [Outbound conversations](docs/OUTBOUND_CONVERSATIONS.md) for setup, permissions, consent, API endpoints and verification steps.
+
 The Angular 21 UI uses the free Mantis v5.3.0 layout and guarded, lazy-loaded routes. See the [migration plan](docs/MANTIS_IMPLEMENTATION_PLAN.md), [progress and verification](docs/MANTIS_IMPLEMENTATION_PROGRESS.md), [frontend architecture](docs/FRONTEND_ARCHITECTURE.md), [design system](docs/UI_DESIGN_SYSTEM.md) and [regression checklist](docs/UI_REGRESSION_CHECKLIST.md). For production hosting, forward `/api` to Spring and serve `index.html` for client routes such as `/leads` and `/inbox`. Keep static files and API errors out of the route fallback.
 
 ## Implementation defaults
@@ -116,7 +118,7 @@ No Meta credential is needed for fixture-backed local tests or CI. A live inboun
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V13` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, Facebook forms, mapping revisions and submission schema.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V14` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, messaging consent, Facebook forms, mapping revisions and submission schema.
 
 To prove repeatability against a fresh local database, remove only the named development volume and restart:
 

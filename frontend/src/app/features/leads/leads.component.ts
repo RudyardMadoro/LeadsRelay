@@ -7,13 +7,14 @@ import { EMPTY, Subject, catchError, debounceTime, map, of, startWith, switchMap
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent, StatusBadgeComponent } from '../../shared/components/ui';
 import { FacebookFilters } from '../facebook/facebook-api';
+import { ConversationLauncherComponent } from '../inbox/conversation-launcher.component';
 import { LeadApi } from './lead-api.service';
 import { Lead, LeadPage, LeadServiceItem, channel, channels, stageIds, stageTitle } from './lead.models';
 import { blankFilters, fullProjection, needsLocalProjection, pageSize, project, requestFilters } from './lead-list-query';
 
 @Component({
   selector: 'app-leads',
-  imports: [RouterLink, DatePipe, DecimalPipe, ReactiveFormsModule, AvatarComponent, StatusBadgeComponent],
+  imports: [RouterLink, DatePipe, DecimalPipe, ReactiveFormsModule, AvatarComponent, StatusBadgeComponent, ConversationLauncherComponent],
   templateUrl: './leads.component.html',
   styleUrl: './leads.component.scss'
 })

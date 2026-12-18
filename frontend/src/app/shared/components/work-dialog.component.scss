@@ -1,5 +1,5 @@
 dialog {
-  width: min(34rem, 95vw);
+  width: min(var(--dialog-width, 34rem), 95vw);
   max-width: 95vw;
   max-height: 90dvh;
   padding: clamp(1rem, 4vw, 1.5rem);

@@ -18,7 +18,12 @@
               @if (person.phone) { <p>{{person.phone}}</p> }
             </div>
           </div>
-          <a class="btn btn-outline-primary" routerLink="/leads/new" [info]="{contact:person, workspace:workspaceId()}">New opportunity</a>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary" (click)="launcher.start({contactId: person.id})">
+              <i class="ti ti-messages" aria-hidden="true"></i> Message contact
+            </button>
+            <a class="btn btn-outline-primary" routerLink="/leads/new" [info]="{contact:person, workspace:workspaceId()}">New opportunity</a>
+          </div>
         </div>
         <h3>Recent opportunities</h3>
         @if (related(); as items) {
@@ -36,3 +41,4 @@
     </div>
   </section>
 </div>
+<app-conversation-launcher #launcher (phoneChanged)="updatePhone($event)" />

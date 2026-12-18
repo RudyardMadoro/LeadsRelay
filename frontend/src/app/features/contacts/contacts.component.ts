@@ -6,13 +6,14 @@ import { catchError, EMPTY, Subject, switchMap } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
+import { ConversationLauncherComponent } from '../inbox/conversation-launcher.component';
 import { LeadApi } from '../leads/lead-api.service';
 import { LeadContact, RelatedLead } from '../leads/lead.models';
 import { ContactSearchComponent } from './contact-search.component';
 
 @Component({
   selector: 'app-contacts',
-  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent],
+  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent, ConversationLauncherComponent],
   templateUrl: './contacts.component.html'
 })
 export class ContactsComponent {
@@ -22,6 +23,10 @@ export class ContactsComponent {
   readonly contact = signal<LeadContact | null>(null);
   readonly error = signal('');
   readonly related = signal<RelatedLead[] | null>(null);
+
+  updatePhone(change: {contactId: string; phone: string}) {
+    this.contact.update(person => person?.id === change.contactId ? {...person, phone: change.phone} : person);
+  }
 
   constructor() {
     this.selection.pipe(

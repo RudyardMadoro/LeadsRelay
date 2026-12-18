@@ -43,6 +43,16 @@ export function displayValue(value: unknown): string {
   return value == null || value === '' ? 'Unknown' : String(value);
 }
 
+function facebookErrorMessage(err: HttpErrorResponse, path: string): string {
+  if (err.status === 409) return 'This record changed. Refresh and check its current state before trying again.';
+  if (err.status === 403) return 'Your workspace permissions do not allow this action.';
+  if (err.error?.error?.message) return err.error.error.message;
+  if (err.status === 404 && path === 'facebook/summary') {
+    return 'The Facebook Lead Ads overview is unavailable. Ask your administrator to check the server version.';
+  }
+  return 'The request failed. Refresh the view and try again.';
+}
+
 /** Each view owns its requests. Changing workspace or selection invalidates outstanding reads. */
 @Directive()
 export abstract class FacebookView implements OnDestroy {
@@ -78,9 +88,7 @@ export abstract class FacebookView implements OnDestroy {
       },
       error: (err: HttpErrorResponse) => {
         this.requests.delete(key);
-        this.error = err.status === 409 ? 'This record changed. Refresh and check its current state before trying again.'
-          : err.status === 403 ? 'Your workspace permissions do not allow this action.'
-          : err.error?.error?.message || 'The request failed. Refresh the view and try again.';
+        this.error = facebookErrorMessage(err, path);
         this.change.markForCheck();
       }
     }));

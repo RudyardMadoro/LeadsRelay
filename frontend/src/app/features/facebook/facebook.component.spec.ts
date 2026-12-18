@@ -35,10 +35,14 @@ describe('Facebook Lead Ads workspace screens', () => {
   function button(f:ComponentFixture<unknown>,text:string):HTMLButtonElement {
     return Array.from(f.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>).find(b=>b.textContent?.trim()===text)!;
   }
-  function dashboard(admin=true,review=true) {
+  function openDashboard(admin=true,review=true) {
     const f=TestBed.createComponent(FacebookIntegrationsComponent);
     f.componentRef.setInput('workspace','west');f.componentRef.setInput('canConfigure',admin);f.componentRef.setInput('canReview',review);
     f.detectChanges();
+    return f;
+  }
+  function dashboard(admin=true,review=true) {
+    const f=openDashboard(admin,review);
     if(admin||review)http.expectOne(workspace+'facebook/summary').flush({connectedPageCount:1,activeFormCount:2,pendingReviewCount:3,unhealthyPageCount:0});
     f.detectChanges();return f;
   }
@@ -55,6 +59,27 @@ describe('Facebook Lead Ads workspace screens', () => {
     http.expectOne(r=>r.url.startsWith(workspace+'facebook/submissions?')).flush(list([submission]));f.detectChanges();
     return f;
   }
+  it('distinguishes a missing overview endpoint from a workspace with no connected Pages after refresh',()=>{
+    const f=openDashboard();
+    const summary=workspace+'facebook/summary';
+    http.expectOne(summary).flush({status:404,error:'Not Found',path:summary},{status:404,statusText:'Not Found'});
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[role="alert"]').textContent).toContain('check the server version');
+    expect(f.nativeElement.textContent).not.toContain('No connected Pages');
+
+    button(f,'Refresh').click();
+    http.expectOne(summary).flush({connectedPageCount:0,activeFormCount:0,pendingReviewCount:0,unhealthyPageCount:0,lastRetrievedAt:null});
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    expect(f.nativeElement.textContent).toContain('No connected Pages');
+    expect(f.nativeElement.textContent).toContain('None yet');
+  });
+  it('preserves a workspace error returned by the overview endpoint',()=>{
+    const f=openDashboard();
+    http.expectOne(workspace+'facebook/summary').flush({error:{code:'NOT_FOUND',message:'Resource not found'}},{status:404,statusText:'Not Found'});
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[role="alert"]').textContent).toContain('Resource not found');
+  });
   it('shows administrators verified Page assets and discovers forms with a server-managed credential',()=>{
     const f=dashboard(true,false);
     expect(button(f,'Review submissions')).toBeUndefined();

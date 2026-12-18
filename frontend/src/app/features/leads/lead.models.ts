@@ -1,3 +1,5 @@
+import type { ConsentRecord } from '../inbox/start/start-conversation-api.service';
+
 export interface LeadPage<T> {
   items: T[];
   page: number;
@@ -40,6 +42,7 @@ export interface RelatedLead {
 }
 
 export interface CreateLead {
+  consent?: ConsentRecord;
   contactId: string | null;
   contact: ContactInput | null;
   serviceId: string;
@@ -88,6 +91,7 @@ export interface LeadEvent {
     stage?: string; status?: string; previousStage?: string; newStage?: string;
     summary?: string; reason?: string; campaign?: string;
     formName?: string; conversationId?: string; title?: string;
+    channel?: string; kind?: string; state?: string; preference?: string; scope?: string; templateName?: string;
     previousOwnerMembershipId?: string; newOwnerMembershipId?: string;
     membershipId?: string; retainedPreviousOwner?: boolean;
   };

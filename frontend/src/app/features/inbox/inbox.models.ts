@@ -8,14 +8,18 @@ interface Conversation {
   leadId?: string;
   linkState: string;
   linkReason?: string;
+  leadTitle?: string;
+  owner?: string;
 }
 
 export interface ConversationSummary extends Conversation {
-  leadTitle?: string;
   latestCustomerAt?: string;
+  latestActivityAt?: string;
+  preview?: string;
+  status?: string;
   stage?: string;
-  owner?: string;
   unread: boolean;
+  unreadCount?: number;
 }
 
 export interface InboxPage {
@@ -71,6 +75,7 @@ export interface Referral {
 }
 
 export interface ReplyTemplate {
+  templateVersion?: string;
   name: string;
   language: string;
   category: string;
@@ -78,6 +83,7 @@ export interface ReplyTemplate {
   eligible: boolean;
   reason?: string;
   preview: string;
+  parameterOrder?: string[];
   parameters: {key: string; component: string; label: string}[];
 }
 
@@ -88,12 +94,18 @@ export interface ReplyEligibility {
   freeFormAllowed: boolean;
   templateAllowed: boolean;
   optedOut: boolean;
+  consentRecorded?: boolean;
+  canRecordConsent?: boolean;
+  canReconsent?: boolean;
+  waitingForResponse?: boolean;
+  templateRequired?: boolean;
   dispatchPaused: boolean;
   reasons: string[];
   templates: ReplyTemplate[];
 }
 
 export interface ReplyRequest {
+  templateVersion?: string;
   requestId: string;
   kind: 'FREE_FORM' | 'TEMPLATE';
   text: string | null;

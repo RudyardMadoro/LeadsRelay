@@ -4,11 +4,19 @@
   </div>
   <div class="card-body">
     @for (thread of items(); track thread.id) {
-      <a class="d-block mb-2" [routerLink]="['/inbox',thread.id]">
-        {{thread.channel === 'WHATSAPP' ? 'WhatsApp' : title(thread.channel)}} · {{thread.customer}}
-        @if (thread.unread) { <span class="status-badge">Unread</span> }
-        <small class="d-block text-muted">{{thread.latestCustomerAt | date:'medium'}}</small>
-      </a>
+      <article class="border-bottom mb-3 pb-3">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <strong>{{thread.channel === 'WHATSAPP' ? 'WhatsApp' : title(thread.channel)}}</strong>
+          <app-status-badge [status]="thread.status || thread.linkState" />
+          @if (thread.unread) { <span class="status-badge">Unread</span> }
+        </div>
+        <small class="text-muted">{{thread.receivingNumber}} · {{thread.owner || 'Unassigned'}}</small>
+        <p class="my-1">{{thread.preview || 'No message preview available'}}</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-1">
+          <time class="small text-muted">{{thread.latestActivityAt || thread.latestCustomerAt | date:'medium'}}</time>
+          <a [routerLink]="['/inbox',thread.id]">Open conversation</a>
+        </div>
+      </article>
     }
     @if (loading()) {
       <div role="status" class="skeleton" aria-label="Finding conversations"></div>
@@ -16,10 +24,19 @@
       <p role="alert" class="text-danger">{{error()}} <button type="button" class="btn btn-link" (click)="revision.set(revision()+1)">Retry</button></p>
     } @else {
       @if (!items().length) {
-        <p class="text-muted mb-0">{{more() ? 'No matches in the conversations checked so far.' : 'No linked conversations in your inbox.'}}</p>
+        <div class="text-center py-2">
+          <i class="ti ti-messages fs-3 text-primary" aria-hidden="true"></i>
+          <h3 class="my-2">No conversations yet</h3>
+          <p class="text-muted">Start a conversation with this lead.</p>
+          <button type="button" class="btn btn-primary btn-sm" (click)="startConversation.emit()">Start conversation</button>
+        </div>
+      } @else {
+        <button type="button" class="btn btn-sm btn-outline-primary me-2" (click)="startConversation.emit()">
+          <i class="ti ti-plus" aria-hidden="true"></i> Choose a sending number
+        </button>
       }
       @if (more()) {
-        <button class="btn btn-sm btn-outline-secondary mt-2" type="button" (click)="page.set(page()+1)">Check older conversations</button>
+        <button class="btn btn-sm btn-link" type="button" (click)="page.set(page()+1)">Load more</button>
       }
     }
   </div>

@@ -2,6 +2,7 @@ import { DatePipe, TitleCasePipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent, StatusBadgeComponent } from '../../shared/components/ui';
@@ -25,6 +26,7 @@ export class ThreadComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly history = viewChild<ElementRef<HTMLElement>>('history');
   private readonly reply = viewChild(ReplyComponent);
+  private request?: Subscription;
   readonly id = input.required<string>();
   readonly thread = signal<Thread | null>(null);
   readonly loading = signal(false);
@@ -44,34 +46,55 @@ export class ThreadComponent implements OnInit {
 
   ngOnInit() {
     this.load();
+    this.inbox.refreshThread.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
+    this.inbox.pollThread.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.thread() && this.request?.closed && !this.reply()?.busy()) this.load(false, true);
+    });
   }
 
-  load(older = false) {
-    if (this.loading()) return;
+  load(older = false, background = false) {
+    this.request?.unsubscribe();
     const current = this.thread();
     const page = older && current ? current.page + 1 : 0;
-    this.loading.set(true);
-    this.error.set('');
-    this.api.thread(this.id(), page, current?.size).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    if (!background) {
+      this.loading.set(true);
+      this.error.set('');
+    }
+    this.request = this.api.thread(this.id(), page, current?.size).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: thread => {
+        this.error.set('');
         const history = this.history()?.nativeElement;
         const offset = history ? history.scrollHeight - history.scrollTop : 0;
+        const changed = !current || current.total !== thread.total || current.messages[0]?.id !== thread.messages[0]?.id;
         if (older && current) {
           const merged = new Map([...current.messages, ...thread.messages].map(m => [m.id, m]));
           thread = {...thread, messages: [...merged.values()]};
-        } else if (!current || current.messages[0]?.id !== thread.messages[0]?.id) {
-          this.markRead();
+        } else {
+          if (background && current?.page && current.leadId === thread.leadId) {
+            const fresh = new Set(thread.messages.map(message => message.id));
+            const olderMessages = current.messages.filter(message => !fresh.has(message.id));
+            thread = {...thread, page: current.page, messages: [...thread.messages, ...olderMessages]};
+          }
+          if (changed) this.markRead();
+          this.inbox.showThread(thread);
         }
         this.thread.set(thread);
         this.loading.set(false);
-        if (current && !older) this.reply()?.check();
+        const rules = this.reply()?.eligibility();
+        const expired = rules?.windowOpen && rules.windowExpiresAt && Date.parse(rules.windowExpiresAt) <= Date.now();
+        const deliveryChanged = thread.messages[0]?.deliveryState !== current?.messages[0]?.deliveryState;
+        if (current && !older && (!background || changed || deliveryChanged || expired || !rules)) this.reply()?.check();
+        if (background && (!changed || (history && offset > history.clientHeight + 60))) return;
         afterNextRender(() => {
           const el = this.history()?.nativeElement;
           if (el) el.scrollTop = el.scrollHeight - (older ? offset : 0);
         }, {injector: this.injector});
       },
       error: e => {
-        if (e.status === 403 || e.status === 404) this.thread.set(null);
+        if (e.status === 403 || e.status === 404) {
+          this.thread.set(null);
+          this.inbox.hideThread(this.id());
+        }
         this.error.set(errorMessage(e));
         this.loading.set(false);
       }

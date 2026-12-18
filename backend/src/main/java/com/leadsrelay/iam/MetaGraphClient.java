@@ -82,6 +82,8 @@ class MetaGraphClient {
         String next=path(wabaId)+"/message_templates?limit=250&fields=id,name,language,category,status,parameter_format,components";
         for(int page=0;next!=null&&page<20;page++) {
             Map<String,Object> response=getJson(next,accessToken);
+            if (!(response.get("data") instanceof List<?>))
+                throw new GraphFailure("WhatsApp templates could not be verified. Refresh and try again.",true);
             for(Map<String,Object> value:list(response.get("data"))) {
                 String id=text(value.get("id")),name=text(value.get("name")),language=text(value.get("language"));
                 if(id==null||name==null||language==null)continue;
@@ -117,11 +119,38 @@ class MetaGraphClient {
             if(providerId==null)throw new SendFailure("Provider accepted the request without a message identifier",SendOutcome.UNCERTAIN,"MISSING_MESSAGE_ID");
             return new SendResult(providerId);
         }
-        Map<String,Object> error=map(value.get("error"));String code=Objects.requireNonNullElse(text(error.get("code")),Integer.toString(response.statusCode()));
-        String message=Objects.requireNonNullElse(text(error.get("message")),"Provider rejected the outbound message");
-        SendOutcome outcome=response.statusCode()==429?SendOutcome.CONFIRMED_RETRYABLE:
-            response.statusCode()>=500?SendOutcome.UNCERTAIN:SendOutcome.CONFIRMED_FAILURE;
-        throw new SendFailure("Meta send failed: "+safe(message),outcome,code);
+        String code=errorCode(value,response.statusCode());
+        SendOutcome outcome=response.statusCode()>=500||response.statusCode()==408?SendOutcome.UNCERTAIN:
+            response.statusCode()==429||"130429".equals(code)?SendOutcome.CONFIRMED_RETRYABLE:SendOutcome.CONFIRMED_FAILURE;
+        throw new SendFailure(outcome==SendOutcome.UNCERTAIN
+            ?"WhatsApp did not confirm the outcome. Check for a status update before sending again."
+            :failureMessage(code),outcome,code);
+    }
+
+    // Provider text can include request data. Use the same public messages for synchronous
+    // rejections and later failure webhooks, retaining only the numeric code for diagnostics.
+    static String failureMessage(String code) {
+        return switch(Objects.toString(code,"")) {
+            case "190","401","403","10","200","131005" -> "WhatsApp credentials or permissions are invalid. Ask an administrator to reconnect the account.";
+            case "131031","130497","131048" -> "This WhatsApp Business account or sending number is restricted. Review account status in WhatsApp Manager.";
+            case "133010","133006" -> "This sending number must be registered or verified in WhatsApp Manager.";
+            case "131026" -> "WhatsApp could not deliver this message. Check the recipient number and confirm they use WhatsApp.";
+            case "131030" -> "This recipient is not on the approved test number list.";
+            case "131042" -> "Ask an administrator to check the WhatsApp Business payment method.";
+            case "131047" -> "The WhatsApp service window has closed. Use an approved template.";
+            case "131050" -> "The recipient opted out of WhatsApp marketing messages.";
+            case "131049","130472" -> "WhatsApp declined this marketing message. Avoid immediate retries.";
+            case "4","429","80008","130429","131056" -> "WhatsApp rate limit reached. Wait before sending again.";
+            case "132000","132005","132012","131009" -> "Check template parameters, formatting and length.";
+            case "132001","132007","132015","132016" -> "Refresh WhatsApp templates and select an approved template and language.";
+            case "500","502","503","504","131000","131016" -> "WhatsApp is temporarily unavailable. Check the connection later.";
+            default -> "WhatsApp rejected the request. Check the integration and message details.";
+        };
+    }
+
+    private String errorCode(Map<String,Object> value,int status) {
+        String code=text(map(value.get("error")).get("code"));
+        return code!=null&&code.matches("[0-9]{1,10}")?code:Integer.toString(status);
     }
 
     Media retrieveMedia(String mediaId, String accessToken, String expectedType) {
@@ -160,8 +189,8 @@ class MetaGraphClient {
         Map<String,Object> body;
         try { body=json.readValue(response.body(),new TypeReference<>(){}); }
         catch(Exception e){body=new LinkedHashMap<>();}
-        if(response.statusCode()/100!=2){Map<String,Object> error=map(body.get("error"));String message=text(error.get("message"));
-            throw new GraphFailure(message==null?"Meta Graph API verification failed":"Meta verification failed: "+safe(message),response.statusCode()>=500||response.statusCode()==429);}
+        if(response.statusCode()/100!=2)
+            throw new GraphFailure(failureMessage(errorCode(body,response.statusCode())),response.statusCode()>=500||response.statusCode()==429);
         return body;
     }
     private void requireServerAppConfiguration(){if(appId.isBlank()||appSecret.isBlank())throw new GraphFailure("Server META_APP_ID and META_APP_SECRET must be configured",false);}
@@ -169,7 +198,6 @@ class MetaGraphClient {
     private boolean allowedMediaHost(URI uri){if(!"https".equalsIgnoreCase(uri.getScheme())||uri.getHost()==null)return false;String h=uri.getHost().toLowerCase(Locale.ROOT);return h.equals("graph.facebook.com")||h.endsWith(".facebook.com")||h.endsWith(".fbcdn.net")||h.endsWith(".fbsbx.com")||h.endsWith(".whatsapp.net")||h.endsWith(".meta.com");}
     private boolean allowedMime(String type,String mime){if(mime==null)return false;String m=mime.toLowerCase(Locale.ROOT);return switch(type.toUpperCase(Locale.ROOT)){case"IMAGE"->Set.of("image/jpeg","image/png","image/webp").contains(m);case"AUDIO"->m.startsWith("audio/")||m.equals("application/ogg");case"VIDEO"->Set.of("video/mp4","video/3gpp").contains(m);case"DOCUMENT"->m.equals("application/pdf")||m.equals("text/plain")||m.equals("application/msword")||m.contains("officedocument")||m.equals("application/vnd.ms-excel")||m.equals("application/vnd.ms-powerpoint");case"STICKER"->m.equals("image/webp");default->false;};}
     private long number(Object v){try{return v==null?0:Long.parseLong(v.toString());}catch(Exception e){return 0;}}
-    private String safe(String v){String s=v.replaceAll("(?i)(access[_ -]?token|app[_ -]?secret)[^,; ]*","[redacted]");return s.length()>500?s.substring(0,500):s;}
     private String encode(String v){return URLEncoder.encode(v,StandardCharsets.UTF_8);}
     private String text(Object v){return v==null||v.toString().isBlank()?null:v.toString().trim();}
     @SuppressWarnings("unchecked") private Map<String,Object> map(Object v){return v instanceof Map<?,?> m?(Map<String,Object>)m:new LinkedHashMap<>();}

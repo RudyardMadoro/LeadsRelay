@@ -68,6 +68,12 @@
         @if (lookupError()) {
           <div role="alert" class="alert alert-danger mt-3">{{lookupError()}} <button type="button" class="btn btn-link" (click)="retryLookup()">Retry</button></div>
         }
+        @if (!existing() || chosen()) {
+          <div class="mt-3 pt-3 border-top">
+            <h3>WhatsApp permission <span class="text-muted">(optional)</span></h3>
+            <app-consent-form [allowCountry]="true" />
+          </div>
+        }
       </div>
     </section>
     <section class="card">
@@ -97,9 +103,12 @@
   @if (error()) { <div role="alert" class="alert alert-danger mt-3">{{error()}}</div> }
   <div class="mt-3 d-flex flex-wrap align-items-center justify-content-end gap-3">
     <span class="text-muted">Source · Manual</span>
-    <button class="btn btn-primary" type="submit"
-      [disabled]="saving() || !services()?.length || checking() || loadingRelated() || !!lookupError() || (matches().length > 0 && !reviewed.value)">
-      {{saving() ? 'Saving…' : 'Create lead'}}
+    @let busy = saving() || !services()?.length || checking() || loadingRelated() || !!lookupError() || (matches().length > 0 && !reviewed.value);
+    <button class="btn btn-primary" type="submit" [disabled]="busy">
+      {{saving() ? 'Saving…' : 'Save lead'}}
+    </button>
+    <button class="btn btn-outline-primary" type="button" [disabled]="busy" (click)="save(true)">
+      <i class="ti ti-messages" aria-hidden="true"></i> Save and start conversation
     </button>
   </div>
 </form>

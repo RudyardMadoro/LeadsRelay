@@ -1,0 +1,56 @@
+<div [formGroup]="form">
+  <label>WhatsApp consent
+    <select class="form-select form-select-sm" formControlName="preference">
+      <option value="">Leave unchanged</option>
+      @if (allowOptIn()) { <option value="OPT_IN">Record permission</option> }
+      <option value="OPT_OUT">Record opt-out</option>
+    </select>
+  </label>
+  @if (form.controls.preference.value; as preference) {
+    <p class="small text-muted mt-2 mb-2">Only record the customer's documented choice. A phone number or enquiry alone does not give permission.</p>
+    <div class="fields">
+      <label>Purpose
+        <select class="form-select form-select-sm" formControlName="scope" required>
+          <option value="">Choose purpose</option>
+          @if (preference === 'OPT_IN') { <option value="WHATSAPP_UTILITY">Utility messages only</option> }
+          @else { <option value="WHATSAPP_MARKETING">Marketing only</option> }
+          <option value="WHATSAPP_ALL">All WhatsApp messages including marketing</option>
+        </select>
+      </label>
+      <label>Source
+        <select class="form-select form-select-sm" formControlName="source" required>
+          <option value="">Choose source</option>
+          <option value="WEBSITE">Website form</option>
+          <option value="FACEBOOK">Facebook lead form with explicit permission</option>
+          <option value="TELEPHONE">Telephone conversation</option>
+          <option value="IN_PERSON">In-person enquiry</option>
+          <option value="WRITTEN">Written consent or withdrawal</option>
+          <option value="EXISTING_CUSTOMER">Existing customer permission</option>
+          <option value="OTHER">Other documented source</option>
+        </select>
+      </label>
+      <div>
+        <label>Date and time (local)
+          <input class="form-control form-control-sm" formControlName="evidenceAt" type="datetime-local" required>
+        </label>
+        <button type="button" class="btn btn-sm btn-link p-0" (click)="now()">Use current time</button>
+      </div>
+      @if (allowCountry()) {
+        <label>Country for local numbers
+          <select class="form-select form-select-sm" formControlName="countryCode">
+            <option value="">Use contact or workspace country</option>
+            @for (country of countries(); track country.code) { <option [value]="country.code">{{country.name}}</option> }
+          </select>
+        </label>
+        @if (countryError()) {
+          <p role="alert">Countries unavailable. <button type="button" class="btn btn-sm btn-link" (click)="loadCountries()">Retry</button></p>
+        }
+      }
+    </div>
+    <label class="mt-2">Supporting reference or notes
+      <textarea class="form-control form-control-sm" formControlName="reason" required maxlength="1000" rows="2"
+                placeholder="Where the customer's choice is documented"></textarea>
+    </label>
+    @if (error()) { <p role="alert" class="text-danger small mb-0">{{error()}}</p> }
+  }
+</div>

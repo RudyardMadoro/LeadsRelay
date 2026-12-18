@@ -1,0 +1,216 @@
+<app-work-dialog #dialog heading="Start conversation" [busy]="!!saving()" (dismissed)="closed.emit()">
+  @if (!leadId()) {
+    <app-recipient-search [hidden]="!choosing()" [contactId]="contactId()" (selected)="select($event)" />
+  }
+  @if (loading()) {
+    <div class="empty" role="status">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Checking the recipient and WhatsApp availability…
+    </div>
+  } @else if (state(); as r) {
+    @let person = r.recipient;
+    <fieldset [disabled]="!!saving()">
+      <div class="summary">
+        <app-avatar [name]="person.name" />
+        <div>
+          <strong>{{ person.name }}</strong>
+          @if (person.companyName) { <span class="text-muted"> · {{ person.companyName }}</span> }
+          <div>{{ r.normalizedPhone || person.phone || 'No phone number' }}</div>
+          @if (r.canEdit && !uncertain()) {
+            <button class="btn btn-link btn-sm p-0" type="button" (click)="edit('phone')">Edit phone number</button>
+          }
+        </div>
+        <div>
+          <strong>{{ person.title || 'No opportunity' }}</strong>
+          <div>{{ person.service || 'No service' }}</div>
+          <small class="text-muted">Owner · {{ person.owner || 'Unassigned' }}</small>
+        </div>
+        <div>
+          @if (r.consent === 'OPT_OUT') {
+            <strong class="text-danger">Opted out</strong>
+          } @else if (r.consent === 'OPT_IN') {
+            <strong class="text-success">Consent recorded</strong>
+            <div class="small">{{ r.purpose === 'WHATSAPP_UTILITY' || r.marketingOptOut ? 'Utility only' : 'All WhatsApp messages' }}</div>
+          } @else {
+            <strong class="text-warning">No consent recorded</strong>
+          }
+          @if (r.canEdit && r.normalizedPhone && !r.conflict && !uncertain() && (r.consent !== 'OPT_OUT' || r.canReconsent)) {
+            <button type="button" class="btn btn-link btn-sm d-block p-0" (click)="edit('consent')">
+              {{ r.consent === 'OPT_IN' ? 'Record opt-out' : 'Record consent' }}
+            </button>
+          }
+        </div>
+        @if (!leadId() && !uncertain()) {
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="changeRecipient()">
+            {{ contactId() ? 'Change opportunity' : 'Change recipient' }}
+          </button>
+        }
+      </div>
+      @if (editor() === 'phone') {
+        <section class="edit-panel">
+          <h3>Edit primary phone number</h3>
+          <div class="pair">
+            <label>Phone number
+              <input type="tel" maxlength="100" class="form-control" [formControl]="phone" required>
+            </label>
+            <label>Country for local numbers
+              <select #region class="form-select">
+                <option value="">Choose country</option>
+                @for (country of countries(); track country.code) {
+                  <option [value]="country.code" [selected]="country.code === r.countryCode">{{ country.name }}</option>
+                }
+              </select>
+            </label>
+          </div>
+          <p class="small text-muted mt-1">This changes the contact’s primary phone number across their opportunities.</p>
+          <div class="actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="edit(null)">Discard changes</button>
+            <button type="button" class="btn btn-sm btn-primary" (click)="savePhone(phone.value, region.value)"
+                    [disabled]="!phone.value.trim()">Save number</button>
+          </div>
+        </section>
+      } @else if (editor() === 'consent') {
+        <section class="edit-panel">
+          <app-consent-form #consent [allowOptIn]="r.consent === 'UNKNOWN' || (r.consent === 'OPT_OUT' && !!r.canReconsent)" />
+          <p class="small text-muted mt-1">Applies to {{ r.normalizedPhone }} across this business.</p>
+          <div class="actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="edit(null)">Discard changes</button>
+            <button type="button" class="btn btn-sm btn-primary" (click)="saveConsent(consent)">Save preference</button>
+          </div>
+        </section>
+      } @else {
+        @if (r.phones.length > 1) {
+          <label class="d-block mt-2">Recipient phone number
+            <select #recipientNumber class="form-select form-select-sm" [disabled]="uncertain()"
+                    (change)="change({phone: recipientNumber.value, countryCode: undefined})">
+              @for (phone of r.phones; track phone) { <option [value]="phone" [selected]="person.phone === phone">{{ phone }}</option> }
+            </select>
+          </label>
+        }
+        @if (r.phoneError) {
+          <div role="alert" class="alert alert-warning">
+            {{ r.phoneError }}
+            @if (person.phone && !person.phone.startsWith('+')) {
+              <label class="d-block mt-2">Country for this number
+                <select #country class="form-select form-select-sm" (change)="change({countryCode: country.value})">
+                  <option value="">Choose country</option>
+                  @for (region of countries(); track region.code) {
+                    <option [value]="region.code" [selected]="region.code === r.countryCode">{{region.name}}</option>
+                  }
+                </select>
+              </label>
+            }
+          </div>
+        }
+        <div class="sender">
+          <strong><i class="ti ti-brand-whatsapp text-success" aria-hidden="true"></i> WhatsApp Business</strong>
+          @if (r.connections.length) {
+            <label>Business sending number
+              <select #sender class="form-select form-select-sm" [disabled]="uncertain()"
+                      (change)="change({connectionId: sender.value})">
+                @for (c of r.connections; track c.id) {
+                  <option [value]="c.id" [selected]="r.connectionId === c.id" [disabled]="!c.eligible">
+                    {{ c.displayName }} · {{ c.number }} · {{ c.status }}
+                  </option>
+                }
+              </select>
+            </label>
+          } @else {
+            <span class="text-muted">Ask a workspace administrator to connect a WhatsApp Business number.</span>
+          }
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="refresh()" aria-label="Refresh eligibility and templates"
+                  title="Refresh eligibility and templates"><i class="ti ti-refresh" aria-hidden="true"></i></button>
+        </div>
+        @if (r.conversationId; as existing) {
+          <div class="existing alert alert-info">
+            <span>{{ r.conflict ? 'This recipient has an existing conversation.' : 'Messages will continue in the existing conversation.' }}</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" (click)="openConversation.emit(existing)">Open existing conversation</button>
+          </div>
+        }
+        @if (r.conflict) {
+          <div class="alert alert-warning" role="alert">{{ r.conflict }}</div>
+          @if (r.reviewPending) {
+            <a routerLink="/integrations/reviews">Review the inbound messages</a>
+          } @else if (r.canLink && !uncertain()) {
+            <details>
+              <summary>Review opportunity link</summary>
+              <p class="small mt-2">The current opportunity is <strong>{{ r.currentTitle || 'Unlinked' }}</strong>.
+                Linking the entire thread to <strong>{{ person.title }}</strong> gives its authorised team access
+                to previous messages. This change is saved even if you cancel the message.</p>
+              <label class="d-block">Reason for linking
+                <input [formControl]="linkReason" class="form-control form-control-sm" maxlength="1000" required>
+              </label>
+              <button type="button" class="btn btn-sm btn-outline-primary mt-2"
+                      [disabled]="!linkReason.value.trim()" (click)="link(linkReason.value)">Link conversation to this opportunity</button>
+            </details>
+          }
+        } @else if (r.consent === 'OPT_OUT') {
+          <p class="alert alert-danger" role="alert">This customer opted out. You cannot send WhatsApp messages to this number.</p>
+        } @else if (r.eligibility; as rules) {
+          @if (rules.dispatchPaused || !connection()?.eligible || rules.optedOut) {
+            <div class="alert alert-warning" role="alert">{{ rules.reasons.join(' ') }}</div>
+          } @else {
+            @if (rules.windowOpen) {
+              <p class="small text-muted mb-2">Customer service window open until {{ rules.windowExpiresAt | date:'short' }} · {{ remaining() }}</p>
+            } @else {
+              <p class="small text-muted mb-2">Outside the 24-hour customer service window. Use an approved template until the customer replies.</p>
+            }
+            @if (!rules.consentRecorded) {
+              <p class="alert alert-warning" role="status">Customer permission is required for business-initiated messages. Record documented WhatsApp consent to send a template.</p>
+            } @else if (!rules.templateAllowed) {
+              <p class="alert alert-warning" role="status">{{ rules.reasons[0] || 'No approved templates are available. Check template approval and refresh.' }}</p>
+            }
+            @if (!rules.templateAllowed && rules.reasons.length) {
+              <details class="mb-2 small">
+                <summary>Why templates are unavailable</summary>
+                <ul class="mb-0">@for (reason of rules.reasons; track reason) { <li>{{ reason }}</li> }</ul>
+              </details>
+            }
+            @if (rules.freeFormAllowed || rules.templateAllowed) {
+              <fieldset [disabled]="uncertain()">
+                <div class="d-flex flex-wrap gap-3 mb-2">
+                  <label><input type="radio" name="messageType" [checked]="kind() === 'TEMPLATE'" [disabled]="!rules.templateAllowed"
+                                (change)="kind.set('TEMPLATE')"> Approved template</label>
+                  <label><input type="radio" name="messageType" [checked]="kind() === 'FREE_FORM'" [disabled]="!rules.freeFormAllowed"
+                                (change)="kind.set('FREE_FORM')"> Free-form</label>
+                </div>
+                @if (kind() === 'TEMPLATE') {
+                  <app-template-composer [templates]="rules.templates" [fields]="r.fields"
+                                         [choice]="template.choice" [parameters]="template.parameters" />
+                } @else {
+                  <label class="d-block">WhatsApp message
+                    <textarea class="form-control" rows="3" [formControl]="text" maxlength="4096" required></textarea>
+                  </label>
+                }
+              </fieldset>
+            }
+          }
+        } @else if (r.connections.length && !connection()?.eligible) {
+          <p class="alert alert-warning">The sending number is unavailable. Ask an administrator to verify the connection.</p>
+        }
+      }
+    </fieldset>
+  }
+  @if (retryVerified()) {
+    <p class="alert alert-warning" role="alert">No existing thread was found. You can retry the same message with its original request ID.</p>
+  } @else if (uncertain()) {
+    <p role="alert" class="alert alert-warning">The send outcome is uncertain. Refresh and check conversation history before sending again.</p>
+  }
+  @if (error()) {
+    <div role="alert" class="alert alert-danger">{{ error() }}
+      @if (!state() && !choosing()) {
+        <button type="button" class="btn btn-light btn-sm" (click)="refresh()">Retry</button>
+        @if (!uncertain()) { <button type="button" class="btn btn-light btn-sm" (click)="reloadRecipient()">Reload recipient</button> }
+        @if (!leadId() && !uncertain()) { <button type="button" class="btn btn-light btn-sm" (click)="changeRecipient()">Change recipient</button> }
+      }
+    </div>
+  }
+  @if (notice()) { <p role="status" class="text-success mb-0">{{ notice() }}</p> }
+  <div class="actions footer">
+    <button type="button" class="btn btn-outline-secondary" [disabled]="!!saving()" (click)="dialog.close($event)">Cancel</button>
+    @if (state() && !editor() && (!uncertain() || retryVerified())) {
+      <button type="button" class="btn btn-primary" [disabled]="!canSend()" (click)="send()">
+        <i class="ti ti-send" aria-hidden="true"></i> {{ saving() === 'send' ? 'Submitting…' : retryVerified() ? 'Retry same message' : 'Send message' }}
+      </button>
+    }
+  </div>
+</app-work-dialog>

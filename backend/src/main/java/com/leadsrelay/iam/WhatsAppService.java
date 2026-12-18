@@ -67,16 +67,33 @@ class WhatsAppService {
 
     private void ingest(UUID wid,UUID connection,Map<String,Object> item){
         Map<String,Object> source=map(item.get("message"));String type=Objects.requireNonNullElse(text(source.get("type")),"unsupported").toLowerCase(Locale.ROOT);String contentType=type.toUpperCase(Locale.ROOT),body=null,mediaId=null,mime=null,caption=null,filename=null,checksum=null;
-        if("text".equals(type))body=text(map(source.get("text")).get("body"));else if(Set.of("image","audio","video","document","sticker").contains(type)){Map<String,Object> media=map(source.get(type));mediaId=text(media.get("id"));mime=text(media.get("mime_type"));caption=text(media.get("caption"));filename=text(media.get("filename"));checksum=text(media.get("sha256"));body=caption;if("audio".equals(type)&&Boolean.TRUE.equals(media.get("voice")))contentType="VOICE";}
+        if("text".equals(type))body=text(map(source.get("text")).get("body"));
+        else if ("button".equals(type) || "interactive".equals(type)) {
+            body="button".equals(type) ? text(map(source.get("button")).get("text"))
+                : text(map(map(source.get("interactive")).get("button_reply")).get("title"));
+            if (body!=null) contentType="TEXT";
+        } else if(Set.of("image","audio","video","document","sticker").contains(type)){Map<String,Object> media=map(source.get(type));mediaId=text(media.get("id"));mime=text(media.get("mime_type"));caption=text(media.get("caption"));filename=text(media.get("filename"));checksum=text(media.get("sha256"));body=caption;if("audio".equals(type)&&Boolean.TRUE.equals(media.get("voice")))contentType="VOICE";}
         String participant=text(source.get("from")),providerMessage=text(source.get("id"));if(participant==null||providerMessage==null)throw new IllegalArgumentException("WhatsApp message is missing sender or provider message ID");
-        Map<String,Object> referral=referral(source.get("referral")),context=map(source.get("context"));Message message=new Message(providerMessage,participant,text(item.get("customerName")),contentType,body,Objects.requireNonNullElse(instant(source.get("timestamp")),Instant.now()),receiptInstant(item.get("receivedAt")),text(context.get("id")),mediaId,mime,caption,filename,checksum,text(item.get("phoneNumberId")),referral,SUPPORTED.contains(contentType)?Map.of():mapOf("unsupportedType",type));
+        Map<String,Object> referral=referral(source.get("referral")),context=map(source.get("context"));
+        Instant occurred=instant(source.get("timestamp"));
+        var metadata=new LinkedHashMap<String,Object>();
+        if (!SUPPORTED.contains(contentType)) metadata.put("unsupportedType",type);
+        if (occurred==null) metadata.put("missingTimestamp",true);
+        Message message=new Message(providerMessage,participant,text(item.get("customerName")),contentType,body,
+            Objects.requireNonNullElse(occurred,Instant.now()),receiptInstant(item.get("receivedAt")),text(context.get("id")),
+            mediaId,mime,caption,filename,checksum,text(item.get("phoneNumberId")),referral,metadata);
         ingestMessage(wid,connection,message);
     }
 
     private void ingestMessage(UUID wid,UUID connection,Message m){
-        db.query("select pg_advisory_xact_lock(hashtextextended(?::text || ':' || ?,0))",(org.springframework.jdbc.core.ResultSetExtractor<Void>)rs->null,connection,m.participant);
+        ConversationInitiationService.lockIdentity(db,connection,m.participant);
         UUID contact=db.query("select contact_id from contact_channel_identity where workspace_id=? and connection_id=? and external_participant_id=?",(r,n)->r.getObject(1,UUID.class),wid,connection,m.participant).stream().findFirst().orElse(null);List<UUID> weak=List.of();boolean created=false;
         if(contact==null){weak=weakCandidates(wid,m.participant,m.customerName);contact=createContact(wid,m.participant,m.customerName);created=true;db.update("insert into contact_channel_identity(workspace_id,connection_id,contact_id,external_participant_id,verified,confirmation_source) values(?,?,?,?,true,'PROVIDER_VERIFIED')",wid,connection,contact,m.participant);}
+        if (!created) db.update("""
+            update contact_channel_identity set verified=true,confirmation_source='PROVIDER_VERIFIED',confirmed_at=current_timestamp
+            where workspace_id=? and connection_id=? and external_participant_id=? and contact_id=?
+              and not verified and confirmation_source='OUTBOUND_RECIPIENT'
+            """,wid,connection,m.participant,contact);
         Choice choice=chooseConversation(wid,connection,contact,m,created,!weak.isEmpty());
         int inserted=db.update("insert into conversation_message(workspace_id,conversation_id,connection_id,provider,provider_message_id,direction,content_type,body,unavailable_attachment,provider_occurred_at,received_at,lead_id,sender_external_id,reply_to_provider_message_id,referral,provider_content,media_id,media_mime_type,media_caption,media_filename,provider_checksum,media_state) values(?,?,?,'WHATSAPP_CLOUD',?,'INBOUND',?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?,?,?,?) on conflict(connection_id,provider_message_id) do nothing",wid,choice.conversation,connection,m.providerMessage,m.contentType,m.body,!SUPPORTED.contains(m.contentType),offset(m.occurred),offset(m.received),choice.lead,m.participant,m.replyTo,m.referral==null?null:string(m.referral),string(m.providerContent),m.mediaId,m.mime,m.caption,m.filename,m.checksum,m.mediaId==null?"NONE":"PENDING");if(inserted==0)return;
         UUID messageId=db.queryForObject("select id from conversation_message where connection_id=? and provider_message_id=?",UUID.class,connection,m.providerMessage);
@@ -89,7 +106,7 @@ class WhatsAppService {
 
     private Choice chooseConversation(UUID wid,UUID connection,UUID contact,Message m,boolean newContact,boolean weak){
         var existing=db.query("select id,lead_id,link_state from conversation where workspace_id=? and connection_id=? and external_thread_id=? for update",(r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3)},wid,connection,m.participant);
-        if(!existing.isEmpty()){Object[] row=existing.getFirst();UUID lead=(UUID)row[1];String state=(String)row[2];if(weak)return new Choice((UUID)row[0],null,"POSSIBLE_CONTACT_MATCH","Possible contact identity needs confirmation");if(lead!=null&&closed(wid,lead))return new Choice((UUID)row[0],null,"CLOSED_OPPORTUNITY","The established opportunity is closed; choose or create the distinct opportunity for this message");if(!"LINKED".equals(state))return new Choice((UUID)row[0],null,"OPPORTUNITY_AMBIGUITY","The conversation still has several plausible opportunities");return new Choice((UUID)row[0],lead,null,null);}
+        if(!existing.isEmpty()){Object[] row=existing.getFirst();UUID lead=(UUID)row[1];String state=(String)row[2];if(weak)return new Choice((UUID)row[0],null,"POSSIBLE_CONTACT_MATCH","Possible contact identity needs confirmation");if(lead==null&&"CONTACT_ONLY".equals(state))return new Choice((UUID)row[0],null,null,null);if(lead!=null&&closed(wid,lead))return new Choice((UUID)row[0],null,"CLOSED_OPPORTUNITY","The established opportunity is closed; choose or create the distinct opportunity for this message");if(!"LINKED".equals(state))return new Choice((UUID)row[0],null,"OPPORTUNITY_AMBIGUITY","The conversation still has several plausible opportunities");return new Choice((UUID)row[0],lead,null,null);}
         UUID lead=null;String state="UNLINKED",reason="No matching opportunity",reviewType=null,reviewReason=null;
         if(weak){state="AMBIGUOUS";reason="Possible contact match needs review";reviewType="POSSIBLE_CONTACT_MATCH";reviewReason=reason;}else{var open=db.query("select id from lead where workspace_id=? and contact_id=? and status not in('WON','LOST') order by updated_at desc,id",(r,n)->r.getObject(1,UUID.class),wid,contact);if(open.size()==1){lead=open.getFirst();state="LINKED";reason=null;}else if(open.size()>1){state="AMBIGUOUS";reason="Multiple open opportunities match this contact";reviewType="OPPORTUNITY_AMBIGUITY";reviewReason=reason;}else{Integer old=db.queryForObject("select count(*) from lead where workspace_id=? and contact_id=? and status in('WON','LOST')",Integer.class,wid,contact);if(!newContact&&old!=null&&old>0){state="AMBIGUOUS";reason="Only closed opportunities exist for this returning customer";reviewType="CLOSED_OPPORTUNITY";reviewReason=reason;}else{lead=createLead(wid,contact,m);state="LINKED";reason=null;}}}
         UUID conversation=UUID.randomUUID();db.update("insert into conversation(id,workspace_id,connection_id,channel,external_thread_id,external_participant_id,contact_id,lead_id,link_state,link_reason,marketing_channel,first_touch,first_touch_at) values(?,?,?,'WHATSAPP',?,?,?,?,?,?, 'WHATSAPP',?::jsonb,?)",conversation,wid,connection,m.participant,m.participant,contact,lead,state,reason,string(touch(m)),offset(m.occurred));return new Choice(conversation,lead,reviewType,reviewReason);

@@ -1,0 +1,53 @@
+<div class="filters">
+  <label>Search templates
+    <input #term type="search" class="form-control form-control-sm" placeholder="Name, category or text"
+           [value]="search()" (input)="filter(term.value, language())">
+  </label>
+  <label>Language
+    <select #lang class="form-select form-select-sm" [value]="language()" (change)="filter(search(), lang.value)">
+      <option value="">All languages</option>
+      @for (code of languages(); track code) { <option [value]="code">{{ code }}</option> }
+    </select>
+  </label>
+</div>
+<label>Approved template
+  <select class="form-select form-select-sm" [formControl]="choice()">
+    <option value="">{{ matches().length ? 'Choose a template' : 'No matching templates' }}</option>
+    @for (t of matches(); track key(t)) {
+      <option [value]="key(t)">{{ t.name }} · {{ t.language }} · {{ label(t.category) }} · {{ label(t.status) }}</option>
+    }
+  </select>
+</label>
+@if (selected(); as t) {
+  <div class="composition">
+    @if (t.parameters.length) {
+      <div class="parameters">
+        @for (param of uniqueParameters(t); track param.key; let i = $index) {
+          @let control = parameters().at(i);
+          <div>
+            <label>{{ label(param.component) }} · {{ param.label }}
+              <input class="form-control form-control-sm" [formControl]="control" maxlength="1024" required>
+            </label>
+            @if (fieldKeys().length) {
+              <select #fillFrom class="form-select form-select-sm" [attr.aria-label]="'Fill ' + param.component + ' ' + param.label + ' from field'"
+                      (change)="fill(i, fillFrom)">
+                <option value="">Fill from field</option>
+                @for (field of fieldKeys(); track field) {
+                  <option [value]="field">{{ label(field) }} · {{ fields()[field] }}</option>
+                }
+              </select>
+            }
+            @if (control.touched && !control.value.trim()) { <small class="text-danger">A value is required.</small> }
+            @if (control.hasError('maxlength')) { <small class="text-danger">Use 1,024 characters or fewer.</small> }
+            @if (control.hasError('singleLine')) { <small class="text-danger">Use one line without tabs.</small> }
+            @if (control.hasError('suffix')) { <small class="text-danger">Enter only the URL suffix without spaces.</small> }
+          </div>
+        }
+      </div>
+    }
+    <div class="preview">
+      <strong>Message preview</strong>
+      <div>{{ preview(t) }}</div>
+    </div>
+  </div>
+}

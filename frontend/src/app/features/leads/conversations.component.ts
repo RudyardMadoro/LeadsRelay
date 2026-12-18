@@ -1,19 +1,21 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/workspace/workspace-api';
+import { StatusBadgeComponent } from '../../shared/components/ui';
 import { InboxApi } from '../inbox/inbox-api.service';
 import { ConversationSummary } from '../inbox/inbox.models';
 import { stageTitle } from './lead.models';
 
 @Component({
   selector: 'app-lead-conversations',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, StatusBadgeComponent],
   templateUrl: './conversations.component.html'
 })
 export class ConversationsComponent {
   private readonly api = inject(InboxApi);
   readonly leadId = input.required<string>();
+  readonly startConversation = output<void>();
   readonly title = stageTitle;
   readonly page = signal(0);
   readonly more = signal(false);
@@ -23,19 +25,15 @@ export class ConversationsComponent {
   readonly revision = signal(0);
 
   constructor() {
-    // The inbox has no lead filter. Check one authorised page, then allow an explicit search further back.
     effect(cleanup => {
       const id = this.leadId();
       const page = this.page();
       this.revision();
       this.loading.set(true);
       this.error.set('');
-      const request = this.api.list('TEAM', page, 25).subscribe({
+      const request = this.api.list('TEAM', page, 25, id).subscribe({
         next: result => {
-          this.items.update(current => {
-            const matches = result.items.filter(item => item.leadId === id);
-            return [...new Map([...current, ...matches].map(item => [item.id, item])).values()];
-          });
+          this.items.update(current => [...new Map([...(page ? current : []), ...result.items].map(item => [item.id, item])).values()]);
           this.more.set((page + 1) * result.size < result.total);
           this.loading.set(false);
         },

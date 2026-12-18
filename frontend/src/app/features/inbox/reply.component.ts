@@ -1,25 +1,18 @@
-import { DatePipe, TitleCasePipe } from '@angular/common';
-import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { Component, DestroyRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { requestId } from '../../shared/utilities/request-id';
 import { InboxApi } from './inbox-api.service';
-import { ReplyEligibility, ReplyRequest, ReplyTemplate } from './inbox.models';
-
-export function templatePreview(template: ReplyTemplate, values: Record<string,string>) {
-  // Use a callback so customer-provided text is neither re-interpolated nor interpreted as replacement syntax.
-  const remaining = [...template.parameters];
-  return template.preview.replace(/\{\{([a-z0-9_]+)\}\}/gi, (match, label: string) => {
-    const index = remaining.findIndex(p => p.label === label);
-    const param = index < 0 ? template.parameters.find(p => p.label === label) : remaining.splice(index, 1)[0];
-    return param ? values[param.key]?.trim() || '[' + param.label + ']' : match;
-  });
-}
+import { ReplyEligibility, ReplyRequest } from './inbox.models';
+import { ConsentFormComponent } from './start/consent-form.component';
+import { TemplateComposerComponent, TemplateDraft } from './start/template-composer.component';
+export { templatePreview } from './start/template-composer.component';
 
 @Component({
   selector: 'app-reply',
-  imports: [DatePipe, TitleCasePipe, ReactiveFormsModule],
+  imports: [DatePipe, ReactiveFormsModule, ConsentFormComponent, TemplateComposerComponent],
   templateUrl: './reply.component.html',
   styleUrl: './reply.component.scss'
 })
@@ -36,23 +29,19 @@ export class ReplyComponent implements OnInit {
   readonly error = signal('');
   readonly notice = signal('');
   readonly ambiguous = signal(false);
+  readonly templateDraft = new TemplateDraft(() => this.eligibility()?.templates ?? []);
+  readonly key = this.templateDraft.key;
   readonly draft = this.builder.group({
     kind: this.builder.control<ReplyRequest['kind']>('FREE_FORM'),
     text: ['', Validators.maxLength(4096)],
-    choice: [''],
-    parameters: this.builder.array<string>([])
+    choice: this.templateDraft.choice,
+    parameters: this.templateDraft.parameters
   });
-  readonly evidence = this.builder.group({
-    preference: ['OPT_IN'],
-    scope: ['WHATSAPP_ALL'],
-    reason: ['', [Validators.required, Validators.maxLength(1000)]]
-  });
+  readonly evidence = viewChild(ConsentFormComponent);
   readonly fields = this.draft.controls;
-  readonly parameterLabels = signal<ReplyTemplate['parameters']>([]);
 
   ngOnInit() {
     this.draft.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.requestId = '');
-    this.fields.choice.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.syncParameters());
     this.check();
   }
 
@@ -62,11 +51,14 @@ export class ReplyComponent implements OnInit {
     this.error.set('');
     this.api.eligibility(this.id(), refresh).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: eligibility => {
+        const wasOpen = this.eligibility()?.freeFormAllowed;
         this.eligibility.set(eligibility);
         if (!eligibility.freeFormAllowed && eligibility.templateAllowed) this.fields.kind.setValue('TEMPLATE');
-        else if (!eligibility.templateAllowed && eligibility.freeFormAllowed) this.fields.kind.setValue('FREE_FORM');
-        if (!this.selectedTemplate()?.eligible) this.fields.choice.setValue('');
-        else this.syncParameters(true);
+        else if (eligibility.freeFormAllowed && (!eligibility.templateAllowed || (!wasOpen && !this.fields.choice.value))) {
+          this.fields.kind.setValue('FREE_FORM');
+        }
+        if (!this.templateDraft.selectedTemplate()?.eligible) this.fields.choice.setValue('');
+        else this.templateDraft.syncParameters(true);
         this.busy.set(false);
       },
       error: e => {
@@ -76,39 +68,13 @@ export class ReplyComponent implements OnInit {
     });
   }
 
-  key(template: ReplyTemplate) {
-    return template.name + '|' + template.language;
-  }
-
-  selectedTemplate() {
-    return this.eligibility()?.templates.find(t => this.key(t) === this.fields.choice.value);
-  }
-
-  private syncParameters(keepValues = false) {
-    const previous = keepValues ? this.parameterValues() : {};
-    const params = this.selectedTemplate()?.parameters || [];
-    const unique = [...new Map(params.map(p => [p.key, p])).values()];
-    this.parameterLabels.set(unique);
-    this.fields.parameters.clear();
-    for (const parameter of unique) this.fields.parameters.push(this.builder.control(previous[parameter.key] || ''));
-  }
-
-  private parameterValues() {
-    return Object.fromEntries(this.parameterLabels().map((p,i) => [p.key, this.fields.parameters.at(i).value.trim()]));
-  }
-
-  preview(template: ReplyTemplate) {
-    return templatePreview(template, this.parameterValues());
-  }
-
   canSend() {
     const eligibility = this.eligibility();
     if (!eligibility || this.busy() || this.refreshing() || this.ambiguous()) return false;
     if (this.fields.kind.value === 'FREE_FORM') {
       return eligibility.freeFormAllowed && this.fields.text.valid && !!this.fields.text.value.trim();
     }
-    return eligibility.templateAllowed && !!this.selectedTemplate()?.eligible &&
-      this.fields.parameters.controls.every(control => !!control.value.trim());
+    return eligibility.templateAllowed && this.templateDraft.canSend();
   }
 
   send() {
@@ -117,12 +83,13 @@ export class ReplyComponent implements OnInit {
     this.notice.set('');
     this.error.set('');
     const kind = this.fields.kind.value;
-    const template = kind === 'TEMPLATE' ? this.selectedTemplate() : null;
+    const template = kind === 'TEMPLATE' ? this.templateDraft.selectedTemplate() : null;
     this.requestId ||= requestId();
     this.api.queue(this.id(), {
       requestId: this.requestId, kind, text: template ? null : this.fields.text.value.trim(),
       templateName: template?.name ?? null, language: template?.language ?? null,
-      parameters: template ? this.parameterValues() : {}
+      ...(template?.templateVersion ? {templateVersion: template.templateVersion} : {}),
+      parameters: template ? this.templateDraft.parameterValues() : {}
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: result => {
         this.busy.set(false);
@@ -150,13 +117,16 @@ export class ReplyComponent implements OnInit {
   }
 
   record() {
-    if (this.busy() || this.evidence.invalid || !this.evidence.controls.reason.value.trim()) return;
+    const evidence = this.evidence()?.value();
+    const rules = this.eligibility();
+    if (this.busy() || !evidence || !rules?.canRecordConsent ||
+      (rules.optedOut && !rules.canReconsent && evidence.preference === 'OPT_IN')) return;
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
-    this.api.preference(this.id(), this.evidence.getRawValue()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.preference(this.id(), evidence).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
-        this.evidence.reset();
+        this.evidence()?.form.reset();
         this.notice.set('Messaging preference recorded.');
         this.busy.set(false);
         this.check();
