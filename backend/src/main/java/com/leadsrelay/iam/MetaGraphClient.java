@@ -71,10 +71,17 @@ class MetaGraphClient {
         }
         postForm(path(wabaId)+"/subscribed_apps",accessToken);
         Map<String,Object> subscriptions=getJson(path(wabaId)+"/subscribed_apps",accessToken);
-        boolean subscribed=list(subscriptions.get("data")).stream().anyMatch(x->appId.equals(text(x.get("id")))
-            && (listRaw(x.get("subscribed_fields")).isEmpty() || listRaw(x.get("subscribed_fields")).stream().map(this::text).anyMatch("messages"::equals)));
+        boolean subscribed=list(subscriptions.get("data")).stream().anyMatch(this::isSubscribedApp);
         if (!subscribed) throw new GraphFailure("The WABA webhook subscription for messages could not be verified",false);
         return new Verification(text(phone.get("display_phone_number")),text(phone.get("verified_name")),Set.copyOf(scopes),true);
+    }
+
+    private boolean isSubscribedApp(Map<String,Object> subscription) {
+        // WhatsApp nests the app identity. Older responses expose it directly.
+        Map<String,Object> app=map(subscription.getOrDefault("whatsapp_business_api_data",subscription));
+        if (!appId.equals(text(app.get("id")))) return false;
+        List<?> fields=listRaw(subscription.getOrDefault("subscribed_fields",app.get("subscribed_fields")));
+        return fields.isEmpty() || fields.contains("messages");
     }
 
     List<Template> templates(String wabaId, String accessToken) {
