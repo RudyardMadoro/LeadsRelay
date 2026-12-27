@@ -46,11 +46,16 @@ export class ReviewsComponent {
     return this.reviews.value()?.filter(item => item.state === this.state() &&
       [item.contact, item.message, item.reason].some(value => value.toLowerCase().includes(search)));
   });
-  readonly hasLeads = computed(() => this.selected()?.candidates.some(c => c.leadId));
+  readonly linkable = computed(() => {
+    const review = this.selected();
+    return review?.candidates.filter(c => c.leadId && (review.channel !== 'FACEBOOK_MESSENGER' ||
+      (c.stage !== 'WON' && c.stage !== 'LOST'))) ?? [];
+  });
+  readonly hasLeads = computed(() => this.linkable().length > 0);
   readonly options = computed(() => {
     const review = this.selected();
     if (!review) return [];
-    if (this.action() === 'LINK_EXISTING') return review.candidates.filter(c => c.leadId);
+    if (this.action() === 'LINK_EXISTING') return this.linkable();
     const contacts = new Map<string, Candidate>();
     for (const c of review.candidates) {
       if (!contacts.has(c.contactId)) contacts.set(c.contactId, c);

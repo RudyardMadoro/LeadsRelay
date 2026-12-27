@@ -1,7 +1,7 @@
 <div class="page-heading">
   <div>
     <h1>Integration review queue</h1>
-    <p>Match incoming WhatsApp messages to the right contact and opportunity.</p>
+    <p>Match WhatsApp and Messenger messages to the right contact and opportunity.</p>
   </div>
   <button type="button" class="btn btn-outline-secondary" [disabled]="reviews.isLoading()" (click)="reviews.reload()">
     <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
@@ -32,7 +32,7 @@
             <app-avatar [name]="item.contact" />
             <div>
               <h2>{{ item.contact }}</h2>
-              <small>{{ label(item.reviewType) }} · {{ item.occurredAt | date:'medium' }}</small>
+              <small>{{ item.channel === 'FACEBOOK_MESSENGER' ? 'Messenger' : 'WhatsApp' }} · {{ label(item.reviewType) }} · {{ item.occurredAt | date:'medium' }}</small>
             </div>
           </div>
           <app-status-badge [status]="item.state" />
@@ -83,7 +83,7 @@
         </div>
         @if (action() === 'CREATE_NEW') {
           <label>New lead title
-            <input formControlName="title" maxlength="300" class="form-control" placeholder="WhatsApp enquiry">
+            <input formControlName="title" maxlength="300" class="form-control" [placeholder]="review.channel === 'FACEBOOK_MESSENGER' ? 'Facebook Messenger enquiry' : 'WhatsApp enquiry'">
           </label>
           @if (services.isLoading()) {
             <small>Loading services…</small>

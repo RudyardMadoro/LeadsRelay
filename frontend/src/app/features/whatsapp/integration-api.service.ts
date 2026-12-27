@@ -37,6 +37,8 @@ export interface Health extends Connection {
 
 export interface Failure {
   id: string;
+  connectionId?: string;
+  provider?: string;
   assetId: string;
   state: 'QUARANTINED' | 'RETRY_SCHEDULED';
   failureReason?: string;
@@ -58,6 +60,7 @@ export interface Candidate {
 
 export interface Review {
   id: string;
+  channel?: string;
   reviewType: string;
   state: 'PENDING' | 'RESOLVED';
   reason: string;

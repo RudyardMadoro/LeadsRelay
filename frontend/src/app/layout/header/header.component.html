@@ -34,6 +34,15 @@
         <small>{{label(session.membership()?.role)}}</small>
       </div>
       <a routerLink="/profile" (click)="menu.hidePopover()"><i class="ti ti-user" aria-hidden="true"></i> My profile</a>
+      @if (integrations(); as group) {
+        <details>
+          <summary class="px-3 py-2">Settings</summary>
+          <small class="px-3">{{ group.name }}</small>
+          @for (page of group.items; track page.path) {
+            <a [routerLink]="'/' + page.path" (click)="menu.hidePopover()"><i [class]="'ti ti-' + page.icon" aria-hidden="true"></i> {{ page.name }}</a>
+          }
+        </details>
+      }
       <a routerLink="/workspaces" (click)="menu.hidePopover()"><i class="ti ti-switch-horizontal" aria-hidden="true"></i> Switch workspace</a>
       <button (click)="menu.hidePopover(); session.logout()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
     </div>

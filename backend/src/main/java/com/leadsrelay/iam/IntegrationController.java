@@ -11,7 +11,15 @@ import jakarta.servlet.http.*;import jakarta.validation.Valid;import jakarta.val
  @PostMapping(value="/api/webhooks/fixture/{environment}",consumes=MediaType.APPLICATION_JSON_VALUE) ResponseEntity<?> fixture(@PathVariable String environment,@RequestHeader(value="X-Fixture-Signature",required=false)String signature,@RequestBody byte[] body){return ResponseEntity.accepted().body(service.receiveFixture(environment,signature,body));}
  @GetMapping(value="/api/webhooks/meta/whatsapp",produces=MediaType.TEXT_PLAIN_VALUE)String verifyWhatsApp(@RequestParam(name="hub.mode",required=false)String mode,@RequestParam(name="hub.challenge",required=false)String challenge,@RequestParam(name="hub.verify_token",required=false)String verifyToken){return service.verifyWhatsAppCallback(mode,challenge,verifyToken);}
  @PostMapping(value="/api/webhooks/meta/whatsapp",consumes=MediaType.APPLICATION_JSON_VALUE)ResponseEntity<?> whatsApp(@RequestHeader(value="X-Hub-Signature-256",required=false)String signature,@RequestBody byte[] body){return ResponseEntity.ok(service.receiveWhatsApp(signature,body));}
- @GetMapping("/api/workspaces/{wid}/inbox")Object inbox(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="TEAM")String view,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size,@RequestParam(required=false) UUID leadId){return service.inbox(token(r),wid,view,page,size,leadId);}
+ @GetMapping("/api/workspaces/{wid}/inbox")Object inbox(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(defaultValue="TEAM")String view,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="25")int size,@RequestParam(required=false) UUID leadId,
+     @RequestParam(required=false) String channel,@RequestParam(required=false) UUID connectionId,
+     @RequestParam(required=false) String search){return service.inbox(token(r),wid,view,page,size,leadId,channel,connectionId,search);}
+ @GetMapping("/api/workspaces/{wid}/inbox/unread") Object unread(HttpServletRequest r,@PathVariable UUID wid){
+     return service.unread(token(r),wid);
+ }
+ @GetMapping("/api/workspaces/{wid}/inbox/{id}/avatar") ResponseEntity<byte[]> avatar(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id){
+     return service.avatar(token(r),wid,id);
+ }
  @GetMapping("/api/workspaces/{wid}/inbox/{id}")Object thread(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="50")int size){return service.thread(token(r),wid,id,page,size);}
  @PostMapping("/api/workspaces/{wid}/inbox/{id}/read")@ResponseStatus(HttpStatus.NO_CONTENT)void read(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id){service.read(token(r),wid,id);}
  @PostMapping("/api/workspaces/{wid}/inbox/{id}/link")@ResponseStatus(HttpStatus.NO_CONTENT)void link(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody Link b){service.link(token(r),wid,id,b.leadId,b.reason,b.expectedLeadId,b.expectUnlinked);}

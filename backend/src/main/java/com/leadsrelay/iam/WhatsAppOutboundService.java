@@ -8,8 +8,6 @@ import java.time.*;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 class WhatsAppOutboundService {
-    private static final Logger log=LoggerFactory.getLogger(WhatsAppOutboundService.class);
+    private final OutboundStore store;
     private static final Set<String> OPT_OUT_WORDS=Set.of("stop","unsubscribe","cancel","end","quit");
     private static final Pattern POSITIONAL=Pattern.compile("\\{\\{(\\d+)}}"),NAMED=Pattern.compile("\\{\\{([a-z][a-z0-9_]*)}}",Pattern.CASE_INSENSITIVE);
     private final JdbcTemplate db;private final IamService iam;private final LeadAccessPolicy accessPolicy;private final MetaGraphClient meta;
@@ -42,13 +40,14 @@ class WhatsAppOutboundService {
                                   List<Map<String,Object>> components,boolean supported,String unsupportedReason,OffsetDateTime syncedAt) {}
 
     WhatsAppOutboundService(JdbcTemplate db,IamService iam,LeadAccessPolicy accessPolicy,MetaGraphClient meta,CredentialCipher credentials,
-        ObjectMapper json,TransactionTemplate tx,Clock clock,MessagingConsentService consent,
+        ObjectMapper json,TransactionTemplate tx,Clock clock,MessagingConsentService consent,OutboundStore store,
         @Value("${app.outbound-dispatch-enabled:false}")boolean dispatchEnabled,
         @Value("${app.outbound-max-attempts:5}")int maxAttempts,
         @Value("${app.whatsapp-service-window-hours:24}")long windowHours,
         @Value("${app.meta-template-cache-minutes:15}")long templateCacheMinutes){
         this.db=db;this.iam=iam;this.accessPolicy=accessPolicy;this.meta=meta;this.credentials=credentials;this.json=json;this.tx=tx;this.clock=clock;
         this.consent=consent;
+        this.store=store;
         this.dispatchEnabled=dispatchEnabled;this.maxAttempts=maxAttempts;this.window=Duration.ofHours(Math.min(24,windowHours));this.templateCache=Duration.ofMinutes(templateCacheMinutes);
     }
 
@@ -134,7 +133,7 @@ class WhatsAppOutboundService {
         String body=text(input.text),templateName=text(input.templateName),language=text(input.language);
         String fingerprint=fingerprint(c.conversation,kind,body,templateName,language,parameters);
         if(input.templateVersion!=null) fingerprint=sha256(fingerprint+"|"+input.templateVersion);
-        var repeated=existingSend(wid,requestId,access.membershipId(),fingerprint);
+        var repeated=store.existingSend(wid,requestId,access.membershipId(),fingerprint);
         if(repeated.isPresent()) return repeated.get();
 
         Map<String,Object> current=eligibility(access,c,null);
@@ -157,51 +156,9 @@ class WhatsAppOutboundService {
             if(input.templateVersion!=null&&!input.templateVersion.equals(templateFingerprint))
                 throw blocked("This template changed. Refresh the templates and review the new preview before sending.");
         }
-        UUID id=UUID.randomUUID(),correlation=UUID.randomUUID();
-        int inserted=db.update("""
-            insert into outbound_send(id,workspace_id,conversation_id,connection_id,lead_id,contact_id,rep_membership_id,
-              client_request_id,request_fingerprint,correlation_id,kind,body,template_name,template_language,template_category,
-              template_parameters,rendered_preview,recipient_phone,template_fingerprint)
-            values(?,?,?,?,?,?,?,?,?,?,?::outbound_message_kind,?,?,?,?,?::jsonb,?,?,?)
-            on conflict(workspace_id,client_request_id) do nothing
-            """,id,wid,c.conversation,c.connection,c.lead,c.contact,access.membershipId(),requestId,fingerprint,correlation,
-                kind,body,templateName,language,category,string(parameters),preview,c.participant,templateFingerprint);
-        if(inserted==0) return existingSend(wid,requestId,access.membershipId(),fingerprint).orElseThrow(this::hidden);
-        Instant now=clock.instant();
-        db.update("""
-            insert into conversation_message(workspace_id,conversation_id,connection_id,provider,provider_message_id,direction,
-              content_type,body,provider_occurred_at,received_at,rep_membership_id,delivery_state,lead_id,provider_content,outbound_send_id)
-            values(?,?,?,'WHATSAPP_CLOUD',?,'OUTBOUND',?,?,?,?,?,'QUEUED',?,?::jsonb,?)
-            """,wid,c.conversation,c.connection,"pending:"+id,"TEMPLATE".equals(kind)?"TEMPLATE":"TEXT",preview,offset(now),offset(now),
-                access.membershipId(),c.lead,string(map("kind",kind,"templateName",templateName,"language",language)),id);
-        db.update("update conversation set updated_at=current_timestamp where workspace_id=? and id=?",wid,c.conversation);
-        var details=map("outboundSendId",id,"conversationId",c.conversation,"kind",kind,"correlationId",correlation,
-            "channel","WHATSAPP","templateName",templateName,"language",language);
-        activity(wid,c.lead,"OUTBOUND_MESSAGE_QUEUED",access.user().id(),access.user().name(),details,now);
-        iam.audit(wid,access.user().id(),"OUTBOUND_MESSAGE_QUEUED","outbound_send",id,details,null);
-        return send(id);
-    }
-
-    private Optional<Map<String,Object>> existingSend(UUID wid,String requestId,UUID actor,String fingerprint) {
-        return db.query("select id,rep_membership_id,request_fingerprint from outbound_send where workspace_id=? and client_request_id=?",
-            (r,n)->{
-                if(!actor.equals(r.getObject(2))||!fingerprint.equals(r.getString(3)))
-                    throw new ApiException(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT","That request ID was already used for a different message.");
-                return send(r.getObject(1,UUID.class));
-            },wid,requestId).stream().findFirst();
-    }
-
-    int processDue() {
-        if(!dispatchEnabled) return 0;
-        var abandoned=db.query("select id,attempt_count from outbound_send where state='DISPATCHING' and dispatch_started_at<current_timestamp-interval '5 minutes'",
-            (r,n)->Map.entry(r.getObject(1,UUID.class),r.getInt(2)));
-        for(var item:abandoned) failure(item.getKey(),item.getValue(),true,"UNCERTAIN","ABANDONED_DISPATCH",
-            "The send was interrupted. Check for a status update before sending again.");
-        var ids=db.query("select id from outbound_send where state in('QUEUED','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp order by created_at,id limit 20",
-            (r,n)->r.getObject(1,UUID.class));
-        int accepted=0;
-        for(UUID id:ids) if(processOne(id)) accepted++;
-        return accepted;
+        var route=new OutboundStore.Route(c.conversation,c.connection,c.lead,c.contact,"WHATSAPP",c.provider,c.asset,c.participant);
+        var content=new OutboundStore.Content(kind,body,preview,templateName,language,category,parameters,templateFingerprint);
+        return store.enqueue(access,route,requestId,fingerprint,content,null);
     }
 
     private record Dispatch(Work work,Map<String,Object> payload,String token) {}
@@ -219,14 +176,14 @@ class WhatsAppOutboundService {
             if(initial==null) return false;
             if("TEMPLATE".equals(initial.kind)) refreshTemplates(initial.context);
         } catch(ApiException e) {
-            failure(id,prior,false,"BLOCKED","ACCESS_REVOKED","The original sender or recipient is no longer eligible.");
+            store.failure(id,prior,false,"BLOCKED","ACCESS_REVOKED","The original sender or recipient is no longer eligible.");
             return false;
         } catch(MetaGraphClient.GraphFailure e) {
             String state=e.transientFailure&&prior+1<maxAttempts?"RETRY_SCHEDULED":"FAILED";
-            failure(id,prior,false,state,"TEMPLATE_REFRESH",e.getMessage());
+            store.failure(id,prior,false,state,"TEMPLATE_REFRESH",e.getMessage());
             return false;
         } catch(IllegalStateException e) {
-            failure(id,prior,false,"BLOCKED","CREDENTIALS","Ask an administrator to reconnect WhatsApp.");
+            store.failure(id,prior,false,"BLOCKED","CREDENTIALS","Ask an administrator to reconnect WhatsApp.");
             return false;
         }
 
@@ -234,7 +191,7 @@ class WhatsAppOutboundService {
         if(dispatch==null) return false;
         try {
             MetaGraphClient.SendResult result=meta.sendMessage(dispatch.work.context.asset,dispatch.token,dispatch.payload);
-            accepted(id,result.providerMessageId());
+            store.accepted(id,result.providerMessageId());
             return true;
         } catch(MetaGraphClient.SendFailure e) {
             String state=switch(e.outcome) {
@@ -242,9 +199,9 @@ class WhatsAppOutboundService {
                 case UNCERTAIN -> "UNCERTAIN";
                 case CONFIRMED_FAILURE -> "FAILED";
             };
-            failure(id,prior+1,true,state,e.providerCode,e.getMessage());
+            store.failure(id,prior+1,true,state,e.providerCode,e.getMessage());
         } catch(Exception e) {
-            failure(id,prior+1,true,"UNCERTAIN","DISPATCH_EXCEPTION","The outcome is uncertain. Check for a status update before sending again.");
+            store.failure(id,prior+1,true,"UNCERTAIN","DISPATCH_EXCEPTION","The outcome is uncertain. Check for a status update before sending again.");
         }
         return false;
     }
@@ -275,9 +232,9 @@ class WhatsAppOutboundService {
             db.update("update outbound_send set state='DISPATCHING',attempt_count=attempt_count+1,dispatch_started_at=current_timestamp,updated_at=current_timestamp,version=version+1 where id=?",id);
             return dispatch;
         } catch(ApiException e) {
-            failure(id,prior,false,"BLOCKED","ELIGIBILITY_CHANGED",e.getMessage());
+            store.failure(id,prior,false,"BLOCKED","ELIGIBILITY_CHANGED",e.getMessage());
         } catch(IllegalStateException e) {
-            failure(id,prior,false,"BLOCKED","CREDENTIALS","Ask an administrator to reconnect WhatsApp.");
+            store.failure(id,prior,false,"BLOCKED","CREDENTIALS","Ask an administrator to reconnect WhatsApp.");
         }
         return null;
     }
@@ -298,68 +255,6 @@ class WhatsAppOutboundService {
             },id).stream().findFirst().orElse(null);
     }
 
-    private void accepted(UUID id,String providerId) {
-        tx.executeWithoutResult(s->{
-            var rows=db.query("select connection_id,correlation_id from outbound_send where id=? for update",
-                (r,n)->new UUID[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class)},id);
-            if(rows.isEmpty()) return;
-            // A delivery or failure callback may precede the HTTP response. Retain that evidence.
-            db.update("""
-                update outbound_send set provider_message_id=coalesce(provider_message_id,?),
-                provider_accepted_at=coalesce(provider_accepted_at,current_timestamp),
-                state=case when state in('DISPATCHING','QUEUED','RETRY_SCHEDULED','UNCERTAIN') then 'ACCEPTED'::outbound_send_state else state end,
-                dispatch_started_at=null,failure_code=case when state='FAILED' then failure_code end,
-                failure_reason=case when state='FAILED' then failure_reason end,review_required=false,
-                updated_at=current_timestamp,version=version+1 where id=?
-                """,providerId,id);
-            db.update("update conversation_message set provider_message_id=?,delivery_state=case when delivery_state in('QUEUED','UNCERTAIN') then 'ACCEPTED' else delivery_state end where outbound_send_id=?",providerId,id);
-            reconcile(id,rows.getFirst()[0],providerId,rows.getFirst()[1]);
-        });
-        log.info("outbound.accepted send={} provider=WHATSAPP_CLOUD",id);
-    }
-
-    private void failure(UUID id,int expectedAttempt,boolean dispatched,String state,String code,String reason) {
-        tx.executeWithoutResult(s->{
-            String expected=dispatched?"state='DISPATCHING'":"state in ('QUEUED','RETRY_SCHEDULED')";
-            int attempt=dispatched?expectedAttempt:expectedAttempt+1;
-            boolean retry="RETRY_SCHEDULED".equals(state);
-            int changed=db.update("""
-                update outbound_send set state=?::outbound_send_state,attempt_count=?,
-                  next_attempt_at=current_timestamp+(? * interval '1 second'),dispatch_started_at=null,
-                  failure_code=?,failure_reason=?,review_required=?,updated_at=current_timestamp,version=version+1
-                where id=? and attempt_count=? and
-                """+expected,state,attempt,retry?1L<<Math.min(attempt,8):0,code,safe(reason),"UNCERTAIN".equals(state),id,expectedAttempt);
-            if(changed==0) return;
-            db.update("update conversation_message set delivery_state=? where outbound_send_id=?",retry?"QUEUED":state,id);
-            if(!retry) statusActivity(id,state,code,clock.instant());
-            log.warn("outbound.outcome send={} state={} code={}",id,state,code);
-        });
-    }
-
-    private void statusActivity(UUID send,String state,String code,Instant occurred) {
-        var row=db.queryForMap("""
-            select s.workspace_id,s.lead_id,s.conversation_id,s.contact_id,s.connection_id,s.template_name,
-              s.template_language,m.user_id,u.display_name,coalesce(s.recipient_phone,c.external_participant_id) as participant
-            from outbound_send s join workspace_membership m on m.workspace_id=s.workspace_id and m.id=s.rep_membership_id
-            join app_user u on u.id=m.user_id join conversation c on c.workspace_id=s.workspace_id and c.id=s.conversation_id
-            where s.id=?
-            """,send);
-        UUID wid=(UUID)row.get("workspace_id"),lead=(UUID)row.get("lead_id");
-        var details=map("outboundSendId",send,"state",state,"failureCode",code,"channel","WHATSAPP",
-            "conversationId",row.get("conversation_id"),"templateName",row.get("template_name"),"language",row.get("template_language"));
-        activity(wid,lead,"OUTBOUND_MESSAGE_STATUS",(UUID)row.get("user_id"),(String)row.get("display_name"),details,occurred);
-        if("FAILED".equals(state)&&"131050".equals(code)) {
-            db.update("""
-                insert into contact_messaging_preference_event(workspace_id,contact_id,connection_id,conversation_id,
-                recipient_phone,preference,scope,source,evidence_at,withdrawn_at,reason)
-                values(?,?,?,?,?,'OPT_OUT','WHATSAPP_MARKETING','WHATSAPP_PROVIDER',?,?,'WhatsApp reported a marketing opt-out')
-                """,wid,row.get("contact_id"),row.get("connection_id"),row.get("conversation_id"),row.get("participant"),
-                offset(occurred),offset(occurred));
-            activity(wid,lead,"MESSAGING_PREFERENCE_CHANGED",null,"WhatsApp",map("preference","OPT_OUT","scope","WHATSAPP_MARKETING",
-                "source","WHATSAPP_PROVIDER","conversationId",row.get("conversation_id")),occurred);
-        }
-    }
-
     void handleStatus(UUID wid,UUID connection,Map<String,Object> providerStatus){
         String providerId=text(providerStatus.get("id")),status=Objects.requireNonNullElse(text(providerStatus.get("status")),"unknown").toUpperCase(Locale.ROOT);
         if(providerId==null||!Set.of("SENT","DELIVERED","READ","FAILED").contains(status))return;
@@ -378,24 +273,9 @@ class WhatsAppOutboundService {
             UUID send=matches.stream().findFirst().orElse(null);
             if(send==null)return;
             db.update("update outbound_status_update set outbound_send_id=?,matched_at=current_timestamp where connection_id=? and provider_message_id=? and status=? and provider_occurred_at=?",send,connection,providerId,status,offset(occurred));
-            applyStatus(send,providerId,status,occurred,code,reason);
+            store.applyStatus(send,providerId,status,occurred,code,reason);
         });
     }
-
-    private void reconcile(UUID send,UUID connection,String providerId,UUID correlation){var updates=db.query("select id,status,provider_occurred_at,failure_code,failure_reason,provider_message_id from outbound_status_update where connection_id=? and outbound_send_id is null and (provider_message_id=? or (? is not null and correlation_id=?)) order by provider_occurred_at,id",(r,n)->new Object[]{r.getObject(1,UUID.class),r.getString(2),r.getObject(3,OffsetDateTime.class).toInstant(),r.getString(4),r.getString(5),r.getString(6)},connection,providerId,correlation,correlation);for(Object[] u:updates){db.update("update outbound_status_update set outbound_send_id=?,matched_at=current_timestamp where id=?",send,u[0]);applyStatus(send,(String)u[5],(String)u[1],(Instant)u[2],(String)u[3],(String)u[4]);}}
-    private void applyStatus(UUID send,String providerId,String incoming,Instant occurred,String code,String reason) {
-        var rows=db.query("select state::text from outbound_send where id=? for update",(r,n)->r.getString(1),send);
-        if(rows.isEmpty()||!advances(rows.getFirst(),incoming)) return;
-        db.update("""
-            update outbound_send set provider_message_id=coalesce(provider_message_id,?),state=?::outbound_send_state,
-              provider_status_at=?,failure_code=?,failure_reason=?,review_required=false,dispatch_started_at=null,
-              updated_at=current_timestamp,version=version+1 where id=?
-            """,providerId,incoming,offset(occurred),code,"FAILED".equals(incoming)?safe(reason):null,send);
-        db.update("update conversation_message set provider_message_id=?,delivery_state=? where outbound_send_id=?",providerId,incoming,send);
-        statusActivity(send,incoming,code,occurred);
-    }
-    private boolean advances(String current,String incoming){if("READ".equals(current)||"FAILED".equals(current))return false;if("DELIVERED".equals(current))return "READ".equals(incoming);if("FAILED".equals(incoming))return !Set.of("DELIVERED","READ").contains(current);return rank(incoming)>rank(current);}
-    private int rank(String state){return switch(state){case"ACCEPTED"->1;case"SENT"->2;case"DELIVERED"->3;case"READ"->4;default->0;};}
 
     void recordInboundPreference(UUID wid,UUID contact,UUID connection,UUID conversation,UUID message,String body,Instant occurred) {
         String participant=db.queryForObject("select external_participant_id from conversation where workspace_id=? and id=?",String.class,wid,conversation);
@@ -675,7 +555,6 @@ class WhatsAppOutboundService {
         return payload;
     }
 
-    private Map<String,Object> send(UUID id){return db.query("select s.id,s.client_request_id,s.request_fingerprint,s.correlation_id,s.kind::text,s.rendered_preview,s.state::text,s.provider_message_id,s.provider_accepted_at,s.provider_status_at,s.failure_code,s.failure_reason,s.review_required,s.created_at,u.display_name,s.template_name,s.template_language from outbound_send s join workspace_membership m on m.id=s.rep_membership_id and m.workspace_id=s.workspace_id join app_user u on u.id=m.user_id where s.id=?",(r,n)->map("id",r.getObject(1),"clientRequestId",r.getString(2),"requestFingerprint",r.getString(3),"correlationId",r.getObject(4),"kind",r.getString(5),"preview",r.getString(6),"state",r.getString(7),"providerMessageId",r.getString(8),"providerAcceptedAt",r.getObject(9),"providerStatusAt",r.getObject(10),"failureCode",r.getString(11),"failureReason",r.getString(12),"reviewRequired",r.getBoolean(13),"createdAt",r.getObject(14),"sentBy",r.getString(15),"templateName",r.getString(16),"templateLanguage",r.getString(17)),id).stream().findFirst().orElseThrow(this::hidden);}
     private String fingerprint(UUID conversation,String kind,String body,String template,String language,Map<String,String> parameters){return sha256(conversation+"|"+kind+"|"+Objects.toString(body,"")+"|"+Objects.toString(template,"")+"|"+Objects.toString(language,"")+"|"+string(new TreeMap<>(parameters)));}
     private void activity(UUID wid,UUID lead,String type,UUID actor,String label,Map<String,Object> details,Instant occurred){if(lead==null)return;db.update("insert into lead_activity(workspace_id,lead_id,event_type,actor_user_id,actor_label,details,occurred_at) values(?,?,?::lead_activity_type,?,?,?::jsonb,?)",wid,lead,type,actor,label,string(details),offset(occurred));}
     private String firstReason(Map<String,Object> eligibility){Object reasons=eligibility.get("reasons");return reasons instanceof List<?> l&&!l.isEmpty()?Objects.toString(l.getFirst()):"This reply is not eligible";}
@@ -687,7 +566,6 @@ class WhatsAppOutboundService {
     private UUID uuid(Object value){try{return value==null?null:UUID.fromString(value.toString());}catch(Exception e){return null;}}
     private OffsetDateTime offset(Instant value){return OffsetDateTime.ofInstant(value,ZoneOffset.UTC);}
     private String text(Object value){return value==null||value.toString().isBlank()?null:value.toString().trim();}
-    private String safe(String value){if(value==null)return null;String clean=value.replaceAll("(?i)(access[_ -]?token|app[_ -]?secret)[^,; ]*","[redacted]");return clean.length()>1000?clean.substring(0,1000):clean;}
     private String string(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}}
     private String sha256(String value){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
     private Map<String,Object> map(Object... values){var out=new LinkedHashMap<String,Object>();for(int i=0;i<values.length;i+=2)if(values[i+1]!=null)out.put((String)values[i],values[i+1]);return out;}

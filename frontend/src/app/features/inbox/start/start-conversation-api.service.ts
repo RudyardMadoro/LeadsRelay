@@ -54,7 +54,7 @@ export interface ConsentRecord {
   countryCode?: string;
   normalizedPhone?: string;
   preference: 'OPT_IN' | 'OPT_OUT';
-  scope: 'WHATSAPP_ALL' | 'WHATSAPP_MARKETING' | 'WHATSAPP_UTILITY';
+  scope: 'WHATSAPP_ALL' | 'WHATSAPP_MARKETING' | 'WHATSAPP_UTILITY' | 'MESSENGER_ALL';
   source: 'WEBSITE' | 'FACEBOOK' | 'TELEPHONE' | 'IN_PERSON' | 'WRITTEN' | 'EXISTING_CUSTOMER' | 'OTHER';
   evidenceAt: string;
   reason: string;

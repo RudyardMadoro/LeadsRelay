@@ -8,11 +8,11 @@ import { StatusBadgeComponent } from '../../shared/components/ui';
 import { WorkDialogComponent } from '../../shared/components/work-dialog.component';
 import { Failure, Health, IntegrationApi } from './integration-api.service';
 
-// This API returns an asset identifier without a provider. Never infer replay rights
-// for ambiguous assets or send Facebook Lead Ads through the generic recovery path.
+// Lead Ads and Messenger can share a Page. Prefer the routed connection, and fail closed on ambiguity.
 export function canReplay(failure: Failure, matches: Health[]) {
   return failure.state === 'QUARANTINED' && matches.length === 1 && matches[0].enabled &&
-    ['WHATSAPP_CLOUD', 'FIXTURE'].includes(matches[0].channel);
+    (!failure.provider || matches[0].channel === failure.provider) &&
+    ['WHATSAPP_CLOUD', 'FIXTURE', 'FACEBOOK_MESSENGER'].includes(matches[0].channel);
 }
 
 @Component({
@@ -28,10 +28,10 @@ export class WebhooksComponent {
   readonly data = rxResource({
     stream: () => forkJoin({connections: this.api.health(), failures: this.api.failures()}).pipe(
       map(({connections, failures}) => failures.map(failure => {
-        const matches = connections.filter(c => c.assetId === failure.assetId);
+        const matches = connections.filter(c => c.assetId === failure.assetId && (!failure.connectionId || c.id === failure.connectionId));
         return {
           ...failure,
-          connection: matches.length === 1 ? matches[0].name : 'Unconfirmed connection',
+          connection: matches.length === 1 ? matches[0].name + (matches[0].channel === 'FACEBOOK_MESSENGER' ? ' · Messenger' : '') : 'Unconfirmed connection',
           replayable: canReplay(failure, matches)
         };
       }))

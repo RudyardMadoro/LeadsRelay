@@ -7,28 +7,33 @@
   </div>
 }
 @if (eligibility(); as e) {
-  @if (e.waitingForResponse && e.templateAllowed && !e.windowOpen) {
+  @if (!messenger() && e.waitingForResponse && e.templateAllowed && !e.windowOpen) {
     <p class="alert alert-info" role="status">Waiting for customer response. You can send approved templates until the customer replies.</p>
   }
   <div class="window">
     <small>
       @if (e.dispatchPaused) { Outbound dispatch is paused by the operator }
-      @else if (e.optedOut) { This contact has opted out of WhatsApp messages }
+      @else if (e.optedOut) { This contact has opted out of {{ messenger() ? 'Messenger replies on this Page' : 'WhatsApp messages' }} }
+      @else if (messenger()) {
+        @if (e.freeFormAllowed) { You can reply until {{ e.windowExpiresAt | date:'short' }} }
+        @else { {{ e.reasons[0] || 'Messenger replies are unavailable.' }} }
+      }
       @else if (e.windowOpen) { Free-form window closes {{ e.windowExpiresAt | date:'short' }} }
       @else { Service window closed · Approved template required }
     </small>
-    <button type="button" class="btn btn-sm btn-light" (click)="check(true)" [disabled]="busy()" title="Refresh eligibility and templates" aria-label="Refresh eligibility and templates">
+    <button type="button" class="btn btn-sm btn-light" (click)="check(true)" [disabled]="busy()" title="Refresh reply rules" aria-label="Refresh reply rules">
       <i class="ti ti-refresh" aria-hidden="true"></i>
     </button>
   </div>
   <details>
     <summary>Sending from {{ e.sendingNumber }} · Reply rules &amp; consent</summary>
-    @if (e.windowOpen) { <small>Service window open until {{ e.windowExpiresAt | date:'medium' }}</small> }
+    @if (messenger()) { <small>Replies require a qualifying customer interaction in the last 24 hours.</small> }
+    @else if (e.windowOpen) { <small>Service window open until {{ e.windowExpiresAt | date:'medium' }}</small> }
     @else { <small>Outside the customer-service window. Only eligible approved templates can be sent.</small> }
     <ul class="ps-3">
       @for (reason of e.reasons; track reason) { <li>{{ reason }}</li> }
     </ul>
-    @if (e.templates.length) {
+    @if (!messenger() && e.templates.length) {
       <strong>Template availability</strong>
       <ul class="ps-3">
         @for (t of e.templates; track key(t)) {
@@ -38,38 +43,59 @@
     }
     @if (e.canRecordConsent) {
       <fieldset [disabled]="busy()">
-        <app-consent-form #consent [allowOptIn]="!e.optedOut || !!e.canReconsent" />
+        <app-consent-form #consent [messenger]="messenger()" [allowOptIn]="!e.optedOut || !!e.canReconsent" />
         <button class="btn btn-sm btn-outline-primary" type="button" (click)="record()"
                 [disabled]="!consent.form.controls.preference.value">Record evidence</button>
       </fieldset>
     }
   </details>
-  @if (e.templateAllowed || e.freeFormAllowed) {
+  @if ((!messenger() && e.templateAllowed) || e.freeFormAllowed) {
     <form [formGroup]="draft" (ngSubmit)="send()">
       <fieldset [disabled]="busy() || ambiguous()">
-        <div class="d-flex flex-wrap gap-3">
-          <label><input type="radio" formControlName="kind" value="FREE_FORM" [attr.disabled]="e.freeFormAllowed ? null : true"> Free-form</label>
-          <label><input type="radio" formControlName="kind" value="TEMPLATE" [attr.disabled]="e.templateAllowed ? null : true"> Approved template</label>
-        </div>
-        @if (fields.kind.value === 'TEMPLATE') {
-          <app-template-composer [templates]="e.templates" [choice]="fields.choice" [parameters]="fields.parameters" />
+        @if (!messenger()) {
+          <div class="d-flex flex-wrap gap-3">
+            <label><input type="radio" formControlName="kind" value="FREE_FORM" [attr.disabled]="e.freeFormAllowed ? null : true"> Free-form</label>
+            <label><input type="radio" formControlName="kind" value="TEMPLATE" [attr.disabled]="e.templateAllowed ? null : true"> Approved template</label>
+          </div>
+          @if (fields.kind.value === 'TEMPLATE') {
+            <app-template-composer [templates]="e.templates" [choice]="fields.choice" [parameters]="fields.parameters" />
+          }
         }
         <div class="d-flex flex-wrap gap-2 align-items-end">
-          @if (fields.kind.value === 'FREE_FORM') {
-            <textarea class="form-control" formControlName="text" maxlength="4096" rows="2"
-                      placeholder="Write a WhatsApp reply" aria-label="WhatsApp reply"></textarea>
+          @if (attachment(); as file) {
+            <div class="flex-grow-1">
+              <strong>{{ file.name }}</strong>
+              <button type="button" class="btn btn-sm btn-link" (click)="selectAttachment(null)">Remove attachment</button>
+              @if (!e.attachmentAllowed) { <small>Attachments are unavailable. Remove the file to send text.</small> }
+            </div>
+          } @else if (fields.kind.value === 'FREE_FORM') {
+            <textarea class="form-control" formControlName="text" [attr.maxlength]="messenger() ? 4000 : 4096" rows="2"
+                      [placeholder]="messenger() ? 'Write a Messenger reply' : 'Write a WhatsApp reply'"
+                      [attr.aria-label]="messenger() ? 'Messenger reply' : 'WhatsApp reply'"></textarea>
+            @if (messenger() && overLimit()) {
+              <small>Messenger replies can contain up to 2,000 characters.</small>
+            }
+            @if (messenger() && e.attachmentAllowed && !fields.text.value.trim()) {
+              <input #picker hidden type="file" [accept]="e.attachmentTypes?.join(',')" (change)="selectAttachment(picker.files?.item(0) ?? null); picker.value = ''">
+              <button class="btn btn-light" type="button" (click)="picker.click()">Attach file</button>
+            }
           }
           <button class="btn btn-primary ms-auto" [disabled]="!canSend()">
-            <i class="ti ti-send" aria-hidden="true"></i> Queue reply
+            <i class="ti ti-send" aria-hidden="true"></i> {{ submitting() ? 'Queuing…' : 'Queue reply' }}
           </button>
         </div>
+        @if (messenger() && e.attachmentAllowed && !fields.text.value.trim() && !attachment()) {
+          <small>Send one file up to {{ (e.maxAttachmentBytes || 0) / 1048576 }} MB · {{ e.attachmentTypes?.join(', ') }}</small>
+        }
       </fieldset>
     </form>
+  } @else if (messenger()) {
+    <button type="button" class="btn btn-primary btn-sm" disabled>Queue reply</button>
   } @else if (e.reasons.length && !e.dispatchPaused && !e.optedOut) {
     <small>{{ e.reasons[0] }}</small>
   }
 } @else if (busy()) {
-  <small role="status">Checking WhatsApp eligibility…</small>
+  <small role="status">Checking {{ messenger() ? 'Messenger' : 'WhatsApp' }} eligibility…</small>
 } @else {
   <button type="button" class="btn btn-light btn-sm" (click)="check()">Retry eligibility check</button>
 }

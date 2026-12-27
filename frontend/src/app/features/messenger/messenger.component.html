@@ -1,0 +1,149 @@
+<div class="page-heading">
+  <div>
+    <h1><i class="ti ti-brand-messenger" aria-hidden="true"></i> Facebook Messenger</h1>
+    <p>Connect Facebook Pages to the shared inbox. Lead Ads access is managed separately.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button class="btn btn-outline-secondary" type="button" [disabled]="!!busy() || pages.isLoading()" (click)="pages.reload()">
+      <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+    </button>
+    <button class="btn btn-primary" type="button" (click)="authorize()" [disabled]="!!busy()">
+      <i class="ti ti-brand-facebook" aria-hidden="true"></i> Authorise with Facebook
+    </button>
+  </div>
+</div>
+@if (busy()) { <p class="alert alert-info" role="status">{{ busy() }}</p> }
+@if (notice()) { <p class="alert alert-info" role="status">{{ notice() }}</p> }
+@if (error() && !disconnecting()) { <p class="alert alert-danger" role="alert">{{ error() }}</p> }
+@if (choosing()) {
+  <section class="card mb-3">
+    <div class="card-header"><h2>Choose Pages to connect or reauthorise</h2></div>
+    <div class="card-body">
+      @if (available.isLoading()) {
+        <div class="skeleton" role="status" aria-label="Finding authorised Pages"></div>
+      } @else if (available.error(); as e) {
+        <div class="alert alert-danger" role="alert">{{ errorMessage(e) }}
+          <button class="btn btn-sm btn-light" type="button" (click)="available.reload()">Retry</button>
+        </div>
+      } @else if (available.value()?.length) {
+        <p>Choose up to 50 Pages to use for Messenger. Complete this step within 10 minutes.</p>
+        <fieldset [disabled]="!!busy()">
+          <legend class="visually-hidden">Authorised Pages</legend>
+          @for (page of available.value(); track page.pageId) {
+            <label class="option">
+              <input type="checkbox" [checked]="selected().includes(page.pageId)"
+                     [disabled]="selected().length >= 50 && !selected().includes(page.pageId)" (change)="toggle(page.pageId, $any($event.target).checked)">
+              <app-avatar [name]="page.name" [src]="page.pictureUrl" />
+              <span><strong>{{ page.name }}</strong><small>Page {{ page.pageId }}</small>
+                @if (!pages.error() && existing().get(page.pageId); as environment) {
+                  <small>Existing connection · {{ label(environment) }}</small>
+                }
+              </span>
+            </label>
+          }
+        </fieldset>
+        <div class="d-flex flex-wrap align-items-end gap-3 mt-3">
+          <label>Environment for selected Pages
+            <select class="form-select" [formControl]="environment">
+              <option value="">Choose environment</option>
+              <option value="SANDBOX">Sandbox</option>
+              <option value="PRODUCTION">Production</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" type="button" [disabled]="!!busy() || !selected().length || !environment.value"
+                  (click)="connect()">Verify and connect ({{ selected().length }})</button>
+        </div>
+        <small class="d-block mt-2">Use Sandbox for development. Production requires Meta approval and operator configuration.</small>
+      } @else {
+        <p class="mb-0">No Pages are available. Check that you can manage Page messaging, then authorise again.</p>
+      }
+    </div>
+  </section>
+}
+@if (pages.isLoading()) {
+  <div class="skeleton" role="status" aria-label="Loading Messenger connections"></div>
+} @else if (pages.error(); as e) {
+  <div class="alert alert-danger" role="alert">{{ errorMessage(e) }}
+    <button class="btn btn-sm btn-light" type="button" (click)="pages.reload()">Retry</button>
+  </div>
+} @else {
+  <div class="connection-grid">
+    @for (page of pages.value(); track page.id) {
+      <article class="card">
+        <header class="card-header">
+          <div class="d-flex align-items-center gap-2">
+            <app-avatar [name]="page.name" [src]="page.pictureUrl" />
+            <div><h2>{{ page.name }}</h2><small>Page {{ page.pageId }} · {{ label(page.environment) }}</small></div>
+          </div>
+          <app-status-badge [status]="state(page)" />
+        </header>
+        <div class="card-body">
+          @if (page.latestError) { <p class="alert alert-warning">{{ page.latestError }}</p> }
+          <dl>
+            <dt>Webhook</dt><dd>{{ page.webhookSubscribed ? 'Subscribed' : 'Unconfirmed' }}</dd>
+            <dt>Test</dt><dd>{{ state(page) === 'VERIFIED' && page.testReady ? 'Ready' : 'Not ready' }}</dd>
+            <dt>Production</dt><dd>{{ state(page) === 'VERIFIED' && page.productionReady ? 'Ready' : 'Not ready' }}</dd>
+            <dt>Last check</dt><dd>{{ (page.verifiedAt | date:'medium') || 'Never' }}</dd>
+            <dt>Last event</dt><dd>{{ (page.lastSuccessAt | date:'medium') || 'None processed' }}</dd>
+            <dt>Last reply</dt><dd>{{ (page.lastOutboundAt | date:'medium') || 'None accepted' }}</dd>
+          </dl>
+          <div class="counts">
+            <small><strong>{{ page.eventCount }}</strong>Events</small>
+            <small><strong>{{ page.processedCount }}</strong>Processed</small>
+            <small><strong>{{ page.duplicateCount }}</strong>Duplicates</small>
+            <small><strong>{{ page.retryCount }}</strong>Retrying</small>
+            <small><strong>{{ page.quarantineCount }}</strong>Quarantined</small>
+            <small><strong>{{ page.outboundCount }}</strong>Outbound</small>
+            <small><strong>{{ page.failedOutboundCount }}</strong>Failed replies</small>
+            <small><strong>{{ page.uncertainCount }}</strong>Uncertain</small>
+          </div>
+          @if (page.uncertainCount) { <p class="mt-2 text-warning">Check uncertain replies against Page history before sending again.</p> }
+          <details class="my-3">
+            <summary>Access and subscription details</summary>
+            <dl class="small mt-2">
+              <dt>App</dt><dd>{{ page.appId }} · {{ page.apiVersion }}</dd>
+              <dt>Permissions</dt><dd>{{ page.permissions.join(', ') || 'None verified' }}</dd>
+              <dt>Fields</dt><dd>{{ page.webhookFields.join(', ') || 'None verified' }}</dd>
+              <dt>Connected by</dt><dd>{{ page.connectedBy }} · {{ page.connectedAt | date:'medium' }}</dd>
+              <dt>Token expires</dt><dd>{{ (page.tokenExpiresAt | date:'medium') || 'Unknown' }}</dd>
+              <dt>Last receipt</dt><dd>{{ (page.lastReceiptAt | date:'medium') || 'None recorded' }}</dd>
+              <dt>Last error</dt><dd>{{ (page.lastFailureAt | date:'medium') || 'None recorded' }}</dd>
+            </dl>
+          </details>
+          <div class="d-flex flex-wrap gap-3">
+            @if (session.can('VIEW_SALES_DATA')) {
+              <a routerLink="/inbox" [queryParams]="{channel:'FACEBOOK_MESSENGER', connectionId:page.id}">View conversations</a>
+            }
+            @if (session.can('MANAGE_SALES')) { <a routerLink="/integrations/webhooks">Webhook activity</a> }
+          </div>
+        </div>
+        <footer class="card-footer">
+          @if (page.enabled) {
+            <button class="btn btn-sm btn-outline-primary" type="button" [disabled]="!!busy()" (click)="change(page, 'verify')">Verify</button>
+          }
+          <button class="btn btn-sm btn-outline-primary" type="button" [disabled]="!!busy()" (click)="authorize()">
+            {{ page.enabled ? 'Reauthorise' : 'Reconnect' }}
+          </button>
+          @if (page.enabled) {
+            <button class="btn btn-sm btn-outline-danger" type="button" [disabled]="!!busy()" (click)="error.set(''); disconnecting.set(page)">Disconnect</button>
+          }
+        </footer>
+      </article>
+    } @empty {
+      @if (!choosing()) {
+        <div class="card empty">
+          <i class="ti ti-brand-messenger fs-2 mb-2" aria-hidden="true"></i>
+          <h2 class="fs-6">No Messenger Pages connected</h2>
+          Authorise with Facebook to choose which Pages to connect.
+        </div>
+      }
+    }
+  </div>
+}
+@if (disconnecting(); as page) {
+  <app-work-dialog heading="Disconnect Messenger" [busy]="!!busy()" (dismissed)="disconnecting.set(null); error.set('')">
+    <p>Stop Messenger intake and replies for <strong>{{ page.name }}</strong> (Page {{ page.pageId }})? Existing history and Lead Ads access are preserved.</p>
+    @if (error()) { <p class="text-danger" role="alert">{{ error() }}</p> }
+    <button class="btn btn-outline-danger" type="button" [disabled]="!!busy()" (click)="change(page, 'disconnect')">Disconnect Messenger</button>
+  </app-work-dialog>
+}

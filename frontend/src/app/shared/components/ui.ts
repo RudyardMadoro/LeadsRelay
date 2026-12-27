@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 
 export function label(value: string | null | undefined): string {
   return (value ?? '').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
@@ -6,10 +6,14 @@ export function label(value: string | null | undefined): string {
 
 @Component({
   selector: 'app-avatar',
-  template: '<span class="avatar" aria-hidden="true">{{ initials() }}</span>'
+  template: `@if (src() && failed() !== src()) {
+    <img class="avatar" alt="" [src]="src()" referrerpolicy="no-referrer" (error)="failed.set(src())">
+  } @else { <span class="avatar" aria-hidden="true">{{ initials() }}</span> }`
 })
 export class AvatarComponent {
   readonly name = input<string | null>();
+  readonly src = input<string | null>();
+  readonly failed = signal<string | null | undefined>(null);
   readonly initials = computed(() => this.name()?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || '?');
 }
 
@@ -22,7 +26,10 @@ export class StatusBadgeComponent {
   readonly status = input<string | null>();
   readonly tone = computed(() => {
     switch (this.status()?.toUpperCase()) {
-      case 'WON': case 'ACTIVE': case 'COMPLETED': case 'VERIFIED': case 'DELIVERED': return 'success';
+      case 'WON': case 'ACTIVE': case 'COMPLETED': case 'VERIFIED': case 'DELIVERED': case 'READ': return 'success';
+      case 'PERMISSION_MISSING': case 'REAUTHORIZATION_REQUIRED': case 'CONFIGURATION_INCOMPLETE': return 'danger';
+      case 'DEGRADED': case 'RETRY_SCHEDULED': return 'warning';
+      case 'DISCONNECTED': return 'neutral';
       case 'LOST': case 'FAILED': case 'SUSPENDED': case 'OVERDUE': case 'URGENT': return 'danger';
       case 'PENDING': case 'HIGH': case 'UNASSIGNED': case 'PROPOSAL_SENT': case 'UNCERTAIN': return 'warning';
       case 'INACTIVE': case 'CANCELLED': case 'ARCHIVED': return 'neutral';

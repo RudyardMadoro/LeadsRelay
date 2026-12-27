@@ -1,19 +1,24 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, combineLatest, map, of, startWith, Subject, switchMap } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { StatusBadgeComponent } from '../../shared/components/ui';
+import { OwnershipComponent } from '../assignments/ownership.component';
 import { LeadApi } from '../leads/lead-api.service';
+import { TransitionComponent } from '../leads/transition.component';
+import { RemindersService } from '../reminders/reminders.service';
 import { NotesComponent } from '../tasks/notes.component';
+import { TaskEditorComponent } from '../tasks/task-editor.component';
 import { WorkApi } from '../tasks/work-api.service';
 import { dueLabel } from '../tasks/work.models';
 import { describeReferral, Thread } from './inbox.models';
+import { LinkConversationComponent } from './link-conversation.component';
 
 @Component({
   selector: 'app-lead-context',
-  imports: [NotesComponent, RouterLink, StatusBadgeComponent],
+  imports: [NotesComponent, RouterLink, StatusBadgeComponent, LinkConversationComponent, OwnershipComponent, TaskEditorComponent, TransitionComponent],
   templateUrl: './lead-context.component.html',
   styles: `
     section { padding: 1rem; border-bottom: 1px solid var(--border); }
@@ -26,11 +31,22 @@ import { describeReferral, Thread } from './inbox.models';
 export class LeadContextComponent {
   private readonly leads = inject(LeadApi);
   private readonly work = inject(WorkApi);
+  private readonly reminders = inject(RemindersService);
   readonly session = inject(SessionService);
   readonly thread = input.required<Thread>();
+  readonly changed = output<void>();
+  readonly editing = signal<'link' | 'task' | 'stage' | null>(null);
   readonly referral = describeReferral;
   readonly dueLabel = dueLabel;
   readonly retry = new Subject<void>();
+
+  refresh() {
+    this.editing.set(null);
+    this.reminders.refresh();
+    this.retry.next();
+    this.changed.emit();
+  }
+
   readonly context = toSignal(combineLatest([
     toObservable(computed(() => this.thread().leadId)),
     this.retry.pipe(startWith(null))

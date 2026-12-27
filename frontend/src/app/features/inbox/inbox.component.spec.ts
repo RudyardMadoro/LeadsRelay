@@ -106,7 +106,7 @@ describe('Shared inbox', () => {
 
     beforeEach(async () => {
       route = await RouterTestingHarness.create(url);
-      http.expectOne(base + '?view=MINE&page=0&size=25').flush(list);
+      http.expectOne(base + '?view=MINE&page=0&size=25&channel=WHATSAPP').flush(list);
     });
 
     function loadThread(id = thread.id, leadId = lead.id, rules = allowed) {
@@ -232,7 +232,7 @@ describe('Shared inbox', () => {
       http.expectOne(activity).flush(empty);
 
       await route.navigateByUrl(url);
-      http.expectOne(base + '?view=MINE&page=0&size=25').flush(list);
+      http.expectOne(base + '?view=MINE&page=0&size=25&channel=WHATSAPP').flush(list);
       loadThread().flush([detailNote, inboxNote]);
       route.detectChanges();
       expect(route.routeNativeElement!.querySelector('app-notes')!.textContent).toContain(detailNote.body);

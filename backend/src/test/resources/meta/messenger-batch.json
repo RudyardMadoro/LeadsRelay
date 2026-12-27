@@ -1,0 +1,29 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "10001",
+      "messaging": [
+        {
+          "sender": {"id": "73001"}, "recipient": {"id": "10001"}, "timestamp": 1798052400000,
+          "message": {"mid": "m.fixture.first", "text": "Can I book a viewing? 👋"},
+          "referral": {"source": "ADS", "type": "OPEN_THREAD", "ref": "winter", "ad_id": "67001",
+            "campaign_id": "65001", "adset_id": "66001", "ads_context_data": {"ad_title": "Open day"}}
+        },
+        {
+          "sender": {"id": "73001"}, "recipient": {"id": "10001"}, "timestamp": 1798052460000,
+          "message": {"mid": "m.fixture.second", "text": "Saturday", "quick_reply": {"payload": "SAT"}}
+        }
+      ]
+    },
+    {
+      "id": "10002",
+      "messaging": [
+        {
+          "sender": {"id": "73001"}, "recipient": {"id": "10002"}, "timestamp": 1798052400000,
+          "message": {"mid": "m.fixture.first", "text": "Do you install solar panels?"}
+        }
+      ]
+    }
+  ]
+}

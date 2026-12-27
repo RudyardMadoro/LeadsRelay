@@ -80,6 +80,12 @@ public class IamService {
     public void switchWorkspace(String raw, UUID wid) { Identity u=identity(raw); requireActive(u,wid,null); db.update("update user_session set active_workspace_id=? where token_hash=?",wid,hash(raw)); }
 
     Access require(String raw, UUID wid, String permission) { return requireActive(identity(raw),wid,permission); }
+    UUID requireAdmin(String raw, UUID wid) {
+        var actor = require(raw, wid, null);
+        if (!"WORKSPACE_ADMIN".equals(actor.role()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Workspace administrator access is required.");
+        return actor.user().id();
+    }
     Access requireMembership(UUID wid, UUID membershipId, String permission) {
         var rows=db.query("select m.user_id,u.email,u.display_name,m.role::text,m.delegated_permissions from workspace_membership m join app_user u on u.id=m.user_id where m.workspace_id=? and m.id=? and m.status='ACTIVE'",
             (rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),array(rs.getArray(5))},wid,membershipId);
@@ -149,8 +155,8 @@ public class IamService {
     private Set<String> array(java.sql.Array a)throws java.sql.SQLException{return a==null?Set.of():new TreeSet<>(Arrays.asList((String[])a.getArray()));}
     void audit(UUID w,UUID actor,String action,String type,UUID entity,Object fields,String reason){try{db.update("insert into audit_event(workspace_id,actor_user_id,action,entity_type,entity_id,changed_fields,reason) values(?,?,?,?,?,?::jsonb,?)",w,actor,action,type,entity,json.writeValueAsString(fields),reason);}catch(JsonProcessingException e){throw new IllegalStateException(e);}}
     private String normalizeEmail(String e){return Objects.toString(e,"").trim().toLowerCase(Locale.ROOT);}
-    private String randomToken(){byte[] b=new byte[32];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
-    private String hash(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+    String randomToken(){byte[] b=new byte[32];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
+    String hash(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
     private ApiException unauthenticated(){return new ApiException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED","Authentication required");}
     private ApiException forbidden(){return new ApiException(HttpStatus.FORBIDDEN,"FORBIDDEN","Insufficient permission");}
     private ApiException hidden(){return new ApiException(HttpStatus.NOT_FOUND,"NOT_FOUND","Resource not found");}

@@ -44,6 +44,15 @@ class MessagingConsentService {
             """,(r,n)->r.getString(1),contact,scope,scope,participant).stream().findFirst().orElse(null);
     }
 
+    // Messenger opt-outs follow the Page-scoped thread even if a manager re-links its contact.
+    String latestMessenger(UUID wid, UUID connection, UUID conversation) {
+        return db.query("""
+            select preference from contact_messaging_preference_event
+            where workspace_id=? and connection_id=? and conversation_id=? and scope='MESSENGER_ALL'
+            order by evidence_at desc,(preference='OPT_OUT') desc,created_at desc,id desc limit 1
+            """,(r,n)->r.getString(1),wid,connection,conversation).stream().findFirst().orElse(null);
+    }
+
     @Transactional
     Map<String,Object> save(IamService.Access a, UUID contact, UUID lead, Evidence evidence) {
         if (!SOURCES.contains(evidence.source())) throw bad("Select how the customer gave or withdrew permission.");
@@ -65,11 +74,17 @@ class MessagingConsentService {
                               String participant, String preference, String scope, String source, Instant evidenceAt, String reason) {
         if ("REPORTING_VIEWER".equals(a.role()) || !policy.canAccessContact(a,contact)
             || (lead!=null && !policy.canAccessLead(a,lead))) throw hidden();
-        if (participant==null || participant.isBlank()) throw bad("Choose a valid recipient phone.");
+        boolean messenger="MESSENGER_ALL".equals(scope) && connection!=null && conversation!=null &&
+            Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from conversation where workspace_id=? and id=? and connection_id=?
+                    and channel='FACEBOOK_MESSENGER' and contact_id=? and external_participant_id=?)
+                """,Boolean.class,a.workspaceId(),conversation,connection,contact,participant));
+        String channel=messenger?"FACEBOOK_MESSENGER":"WHATSAPP";
+        if (participant==null || participant.isBlank()) throw bad("Choose a valid recipient.");
         if (preference==null || !Set.of("OPT_IN","OPT_OUT").contains(preference)
-            || scope==null || !Set.of("WHATSAPP_ALL","WHATSAPP_UTILITY","WHATSAPP_MARKETING").contains(scope)
+            || scope==null || !messenger && !Set.of("WHATSAPP_ALL","WHATSAPP_UTILITY","WHATSAPP_MARKETING").contains(scope)
             || ("WHATSAPP_UTILITY".equals(scope) && !"OPT_IN".equals(preference)))
-            throw bad("Choose a WhatsApp permission and purpose.");
+            throw bad("Choose a valid messaging permission and purpose.");
         if (source==null || (!SOURCES.contains(source) && !"STAFF_RECORDED".equals(source))
             || LeadService.blank(reason)==null || reason.length()>1000)
             throw bad("Record the source and supporting evidence for this decision.");
@@ -77,9 +92,9 @@ class MessagingConsentService {
             throw bad("Enter the date and time permission was obtained or withdrawn. It cannot be in the future.");
         UUID wid=a.workspaceId();
         db.query("select pg_advisory_xact_lock(hashtextextended(?::text || ':consent:' || ?,0))",
-            (org.springframework.jdbc.core.ResultSetExtractor<Void>)r->null,wid,participant);
+            (org.springframework.jdbc.core.ResultSetExtractor<Void>)r->null,wid,messenger?"messenger:"+conversation:participant);
         String effectiveScope="WHATSAPP_UTILITY".equals(scope) ? "WHATSAPP_ALL" : scope;
-        if ("OPT_IN".equals(preference) && "OPT_OUT".equals(latest(contact,participant,effectiveScope))
+        if ("OPT_IN".equals(preference) && "OPT_OUT".equals(messenger ? latestMessenger(wid,connection,conversation) : latest(contact,participant,effectiveScope))
             && !a.permissions().contains("MANAGE_SALES"))
             throw new ApiException(HttpStatus.FORBIDDEN,"CONSENT_WITHDRAWN",
                 "This recipient opted out. A sales manager must review any new permission.");
@@ -89,13 +104,13 @@ class MessagingConsentService {
             insert into contact_messaging_preference_event(id,workspace_id,contact_id,connection_id,conversation_id,
                 preference,scope,source,evidence_at,actor_user_id,reason,recipient_phone,withdrawn_at)
             values(?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """,id,wid,contact,connection,conversation,preference,scope,source,at,a.user().id(),reason.trim(),participant,
+            """,id,wid,contact,connection,conversation,preference,scope,source,at,a.user().id(),reason.trim(),messenger?null:participant,
             "OPT_OUT".equals(preference)?at:null);
         var details=new LinkedHashMap<String,Object>();
         details.put("preference",preference);
         details.put("scope",scope);
         details.put("source",source);
-        details.put("channel","WHATSAPP");
+        details.put("channel",channel);
         details.put("evidenceAt",evidenceAt.toString());
         details.put("id",id);
         if (conversation!=null) details.put("conversationId",conversation);
@@ -104,9 +119,9 @@ class MessagingConsentService {
             db.update("""
                 insert into lead_activity(workspace_id,lead_id,event_type,actor_user_id,actor_label,details)
                 values(?,?,'MESSAGING_PREFERENCE_CHANGED',?,?,jsonb_strip_nulls(jsonb_build_object(
-                    'id',?::uuid,'preference',?::text,'scope',?::text,'source',?::text,'channel','WHATSAPP',
+                    'id',?::uuid,'preference',?::text,'scope',?::text,'source',?::text,'channel',?::text,
                     'conversationId',?::uuid,'evidenceAt',?::timestamptz)))
-                """,wid,lead,a.user().id(),a.user().name(),id,preference,scope,source,conversation,at);
+                """,wid,lead,a.user().id(),a.user().name(),id,preference,scope,source,channel,conversation,at);
         }
         iam.audit(wid,a.user().id(),"MESSAGING_PREFERENCE_CHANGED","contact",contact,details,null);
         return details;

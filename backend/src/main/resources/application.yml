@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
   application:
     name: leadsrelay-backend
   datasource:
@@ -40,6 +44,10 @@ app:
   meta-api-version: ${META_API_VERSION:v27.0}
   meta-base-url: ${META_BASE_URL:https://graph.facebook.com}
   facebook-page-credentials: ${FACEBOOK_PAGE_CREDENTIALS:}
+  messenger-redirect-uri: ${MESSENGER_REDIRECT_URI:}
+  messenger-login-config-id: ${MESSENGER_LOGIN_CONFIG_ID:}
+  messenger-production-approved: ${MESSENGER_PRODUCTION_APPROVED:false}
+  messenger-attachments-enabled: ${MESSENGER_ATTACHMENTS_ENABLED:true}
   meta-media-max-bytes: ${META_MEDIA_MAX_BYTES:26214400}
   facebook-raw-retention-days: ${FACEBOOK_RAW_RETENTION_DAYS:30}
   meta-media-max-attempts: ${META_MEDIA_MAX_ATTEMPTS:5}

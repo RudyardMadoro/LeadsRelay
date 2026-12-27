@@ -179,7 +179,7 @@ describe('Outbound conversation entry points', () => {
 
   it('lets either inbox action search, cancel, or start from a filtered empty view', async () => {
     await route.navigateByUrl('/inbox?view=UNASSIGNED&channel=WHATSAPP');
-    http.expectOne(inbox + '?view=UNASSIGNED&page=0&size=25').flush(empty);
+    http.expectOne(inbox + '?view=UNASSIGNED&page=0&size=25&channel=WHATSAPP').flush(empty);
     route.detectChanges();
     click('.welcome button');
     http.expectOne(search).flush(empty);

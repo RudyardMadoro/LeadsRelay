@@ -16,6 +16,8 @@ interface ConversationPreview {
   id: string;
   customer: string;
   channel: string;
+  avatarUrl?: string;
+  receivingNumber: string;
   latestCustomerAt: string | null;
   unread: boolean;
 }

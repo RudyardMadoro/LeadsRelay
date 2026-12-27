@@ -1,7 +1,7 @@
 :host { display: block; container-type: inline-size; }
 .inbox {
   display: grid;
-  grid-template-columns: clamp(17rem, 26%, 23rem) minmax(0, 1fr);
+  grid-template-columns: clamp(19rem, 26%, 23rem) minmax(0, 1fr);
   height: var(--inbox-height, calc(100dvh - 9rem));
   min-height: 23rem;
   overflow: hidden;
@@ -9,8 +9,10 @@
   background: var(--surface);
 }
 router-outlet { display: none; }
-.conversations { display: flex; flex-direction: column; min-height: 0; border-inline-end: 1px solid var(--border); }
-header { display: grid; gap: .7rem; padding: .9rem; border-bottom: 1px solid var(--border); }
+.conversations { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-inline-end: 1px solid var(--border); }
+header { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding: .9rem; border-bottom: 1px solid var(--border); }
+header .btn-group > .btn { padding-inline: .35rem; }
+header .btn-group > .active { color: white; background: var(--primary); }
 nav { gap: .3rem; }
 nav a { flex: auto; padding: .4rem .2rem; text-align: center; border-radius: .35rem; font-weight: 500; color: var(--muted); }
 a { text-decoration: none; }
@@ -37,4 +39,8 @@ time { font-size: .74rem; }
   .has-selection .conversations, .welcome { display: none; }
   .conversation, header { padding: .75rem; }
   nav a { padding-block: .6rem; }
+}
+@media(max-height: 600px) {
+  .conversations { overflow-y: auto; }
+  .rows { min-height: 10rem; }
 }

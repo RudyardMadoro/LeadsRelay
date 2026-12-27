@@ -1,6 +1,8 @@
 # LeadsRelay
 
-LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
+LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, Facebook Messenger Page enquiries and replies, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
+
+For Facebook Messenger, follow the [Page setup guide](docs/FACEBOOK_MESSENGER_SETUP.md), [testing guide](docs/FACEBOOK_MESSENGER_TESTING.md), [integration and API reference](docs/PHASE_11_FACEBOOK_MESSENGER.md) and [Phase 11 progress report](docs/PHASE_11_PROGRESS.md). Messenger and Lead Ads share the signed Facebook Page callback. They have separate connection grants, health and controls. The outbound dispatch switch applies to both Messenger and WhatsApp.
 
 For starting WhatsApp conversations from a lead, contact or the Shared Inbox, see [Outbound conversations](docs/OUTBOUND_CONVERSATIONS.md) for setup, permissions, consent, API endpoints and verification steps.
 
@@ -51,7 +53,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V13` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V17` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -118,7 +120,7 @@ No Meta credential is needed for fixture-backed local tests or CI. A live inboun
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V14` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, messaging consent, Facebook forms, mapping revisions and submission schema.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V17` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, messaging consent, Facebook forms, mapping revisions, submissions, Messenger Page ownership, scoped identities and delivery tracking.
 
 To prove repeatability against a fresh local database, remove only the named development volume and restart:
 
@@ -128,7 +130,7 @@ docker volume rm leadsrelay_leadsrelay-postgres
 docker compose --env-file .env up -d postgres
 ```
 
-This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V13` as applied with no pending migration.
+This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V17` as applied with no pending migration.
 
 ## Troubleshooting
 

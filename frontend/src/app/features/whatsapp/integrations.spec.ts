@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { SessionService } from '../../core/authentication/session.service';
 import { Failure, Health, Review } from './integration-api.service';
 import { ReviewsComponent } from './reviews.component';
-import { canReplay } from './webhooks.component';
+import { canReplay, WebhooksComponent } from './webhooks.component';
 import { WhatsAppComponent } from './whatsapp.component';
 
 describe('WhatsApp integration management', () => {
@@ -28,6 +28,21 @@ describe('WhatsApp integration management', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('offers replay only for the Messenger capability when Lead Ads shares the same Page ID', async () => {
+    const fixture = TestBed.createComponent(WebhooksComponent);
+    fixture.detectChanges();
+    TestBed.tick();
+    const shared = {assetId: 'office-page', enabled: true, name: 'Office'};
+    http.expectOne(base + 'health').flush([{...shared, id:'forms', channel:'FACEBOOK_LEAD_ADS'},
+      {...shared, id:'chat', channel:'FACEBOOK_MESSENGER'}]);
+    const failure = {assetId:'office-page', state: 'QUARANTINED', attemptCount: 5};
+    http.expectOne(base + 'failures').flush([{...failure, id:'a', connectionId:'forms'},
+      {...failure, id:'b', connectionId:'chat'}, {...failure, id:'c'}]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.data.value()!.map(row => row.replayable)).toEqual([false, true, false]);
+  });
 
   it('does not fetch restricted health information for an administrator without management access', () => {
     admin = true;

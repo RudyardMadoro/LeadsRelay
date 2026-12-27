@@ -2,12 +2,13 @@ import { DatePipe, TitleCasePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, NgZone, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { distinctUntilChanged, filter, interval, map, Subject, Subscription } from 'rxjs';
+import { debounceTime, filter, interval, map, Subject, Subscription } from 'rxjs';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
 import { ConversationLauncherComponent } from './conversation-launcher.component';
 import { InboxApi } from './inbox-api.service';
 import { ConversationSummary, InboxView, Thread } from './inbox.models';
+import { InboxUnread } from './inbox-unread.service';
 
 @Component({
   selector: 'app-inbox',
@@ -17,6 +18,8 @@ import { ConversationSummary, InboxView, Thread } from './inbox.models';
 })
 export class InboxComponent {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly unread = inject(InboxUnread, {optional: true});
   private readonly api = inject(InboxApi);
   private readonly destroyRef = inject(DestroyRef);
   private request?: Subscription;
@@ -32,7 +35,10 @@ export class InboxComponent {
   ];
   readonly view = signal<InboxView>('TEAM');
   readonly channel = signal('');
+  readonly connectionId = signal('');
+  readonly messengerPages = signal<{id: string; name: string}[]>([]);
   readonly search = signal('');
+  private readonly searchChanges = new Subject<void>();
   readonly loading = signal(false);
   readonly error = signal('');
   readonly selected = toSignal(inject(Router).events.pipe(
@@ -43,14 +49,14 @@ export class InboxComponent {
   readonly total = signal(0);
   readonly more = signal(false);
   readonly filtered = computed(() => {
-    const term = this.search().trim().toLowerCase();
-    const matches = this.conversations().filter(item => (!this.channel() || item.channel === this.channel()) &&
-      (!term || [item.customer, item.owner, item.leadTitle, item.receivingNumber]
-        .some(field => field?.toLowerCase().includes(term))));
+    const matches = this.conversations();
     // A deep link can be outside the current filter or first page. Pin a row
     // only after the thread request itself has passed authorisation.
     const active = this.active();
-    return active && active.id === this.selected() && !matches.some(row => row.id === active.id)
+    return active && active.id === this.selected() && !this.search().trim() &&
+      (!this.channel() || active.channel === this.channel()) &&
+      (!this.connectionId() || active.connectionId === this.connectionId()) &&
+      !matches.some(row => row.id === active.id)
       ? [active, ...matches] : matches;
   });
 
@@ -62,30 +68,43 @@ export class InboxComponent {
         this.pollThread.next();
       });
     }));
-    this.route.queryParamMap.pipe(
-      map(params => ({view: params.get('view'), channel: params.get('channel')})),
-      distinctUntilChanged((a,b) => a.view === b.view && a.channel === b.channel),
-      takeUntilDestroyed()
-    ).subscribe(({view, channel}) => {
-      this.channel.set(channel === 'WHATSAPP' ? channel : '');
+    this.searchChanges.pipe(debounceTime(300), takeUntilDestroyed()).subscribe(() => this.load());
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
+      const view = params.get('view');
+      const requested = params.get('channel');
+      const channel = requested === 'WHATSAPP' || requested === 'FACEBOOK_MESSENGER' ? requested : '';
+      const connection = channel === 'FACEBOOK_MESSENGER' ? params.get('connectionId') ?? '' : '';
       const next = view === 'MINE' || view === 'UNASSIGNED' ? view : 'TEAM';
-      if (this.request && this.view() === next) return;
+      if (this.request && this.view() === next && this.channel() === channel && this.connectionId() === connection) return;
+      this.channel.set(channel);
+      this.connectionId.set(connection);
       this.view.set(next);
       this.load();
     });
   }
 
+  filterPage(id: string) {
+    void this.router.navigate(['/inbox'], {queryParams: {view: this.view(), channel: this.channel(), connectionId: id || null}});
+  }
+
+  filterSearch(term: string) {
+    this.search.set(term);
+    this.request?.unsubscribe();
+    this.loading.set(true);
+    this.searchChanges.next();
+  }
+
   openConversation(id: string) {
     this.search.set('');
     // Navigating away from Mine/Unassigned triggers a fresh team request.
-    if (this.view() === 'TEAM') this.load();
+    if (this.view() === 'TEAM' && !this.channel()) this.load();
     if (this.selected() === id) this.refreshThread.next();
   }
 
   showThread(thread: Thread) {
-    const {id, customer, channel, owner, receivingNumber, leadId, leadTitle, linkState, linkReason} = thread;
+    const {id, customer, channel, connectionId, avatarUrl, owner, receivingNumber, leadId, leadTitle, linkState, linkReason} = thread;
     const latest = thread.messages[0];
-    const summary = {id, customer, channel, owner, receivingNumber, leadId, leadTitle, linkState, linkReason,
+    const summary = {id, customer, channel, connectionId, avatarUrl, owner, receivingNumber, leadId, leadTitle, linkState, linkReason,
       latestActivityAt: latest?.occurredAt, preview: latest?.body?.slice(0, 160), unread: false};
     this.active.set(summary);
     this.conversations.update(rows => {
@@ -117,9 +136,11 @@ export class InboxComponent {
       }
       this.readIds.clear();
     }
-    this.request = this.api.list(this.view(), more ? this.nextPage : 0).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const filters = {channel: this.channel(), connectionId: this.connectionId(), search: this.search().trim()};
+    this.request = this.api.list(this.view(), more ? this.nextPage : 0, 25, undefined, filters).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         this.error.set('');
+        this.messengerPages.set(page.messengerPages ?? []);
         const incoming = page.items.map(row => this.readIds.has(row.id) ? {...row, unread: false} : row);
         const rows = this.conversations();
         const unique = new Map((more ? [...rows, ...incoming] : incoming).map(row => [row.id, row]));
@@ -135,6 +156,7 @@ export class InboxComponent {
       error: e => {
         this.loading.set(false);
         if (e.status === 403 || e.status === 404) {
+          this.messengerPages.set([]);
           this.active.set(null);
           this.conversations.set([]);
         }
@@ -144,6 +166,7 @@ export class InboxComponent {
   }
 
   markRead(id: string) {
+    this.unread?.refresh();
     this.readIds.add(id);
     this.conversations.update(rows => rows.map(row => row.id === id ? {...row, unread: false} : row));
   }

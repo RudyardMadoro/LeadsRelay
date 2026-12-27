@@ -160,8 +160,8 @@
         @if (conversations.data(); as threads) {
           @for (thread of threads.items; track thread.id) {
             <a class="activity" [routerLink]="['/inbox',thread.id]">
-              <app-avatar [name]="thread.customer" />
-              <span [class.fw-semibold]="thread.unread">{{thread.customer}}<small>{{thread.channel}} {{thread.unread ? '· Unread' : ''}}</small></span>
+              <app-avatar [name]="thread.customer" [src]="thread.avatarUrl" />
+              <span [class.fw-semibold]="thread.unread">{{thread.customer}}<small>{{thread.channel === 'FACEBOOK_MESSENGER' ? 'Messenger · ' + thread.receivingNumber : thread.channel}} {{thread.unread ? '· Unread' : ''}}</small></span>
               <small>{{thread.latestCustomerAt | date:'d MMM, HH:mm'}}</small>
             </a>
           } @empty { <p class="empty">No conversations in your inbox yet.</p> }

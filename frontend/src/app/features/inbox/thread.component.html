@@ -4,10 +4,14 @@
       <a class="back btn btn-light btn-sm" aria-label="Back to conversations" routerLink="/inbox" queryParamsHandling="preserve">
         <i class="ti ti-arrow-left" aria-hidden="true"></i>
       </a>
-      <app-avatar [name]="t.customer" />
+      <app-avatar [name]="t.customer" [src]="t.avatarUrl" />
       <div class="flex-grow-1">
         <strong>{{ t.customer }}</strong>
-        <small>{{ t.channel === 'WHATSAPP' ? 'WhatsApp' : (t.channel | titlecase) }} · {{ t.sender }}</small>
+        @if (t.channel === 'FACEBOOK_MESSENGER') {
+          <small><span class="status-badge"><i class="ti ti-brand-messenger" aria-hidden="true"></i> Messenger</span> · {{ t.receivingNumber }}</small>
+        } @else {
+          <small>{{ t.channel === 'WHATSAPP' ? 'WhatsApp' : (t.channel | titlecase) }} · {{ t.sender }}</small>
+        }
       </div>
       <button type="button" class="btn btn-sm btn-light" (click)="load()" [disabled]="loading()" title="Refresh messages" aria-label="Refresh messages">
         <i class="ti ti-refresh" aria-hidden="true"></i>
@@ -28,19 +32,31 @@
         @if (row.separator) { <time class="day">{{ m.occurredAt | date:'mediumDate' }}</time> }
         <section class="bubble" [class.outbound]="m.direction === 'OUTBOUND'">
           <div class="byline">
-            <strong>{{ m.direction === 'INBOUND' ? t.customer : (m.sentBy || 'Representative') }}</strong>
+            <strong>{{ m.direction === 'INBOUND' ? t.customer : (m.external ? 'Sent outside LeadsRelay' : m.sentBy || 'Representative') }}</strong>
             <time [attr.datetime]="m.occurredAt">{{ m.occurredAt | date:'HH:mm' }}</time>
           </div>
           @if (m.body) { <p>{{ m.body }}</p> }
           @else if (m.contentType === 'TEXT') { <small>Empty text message</small> }
-          @if (m.mediaState === 'AVAILABLE' && m.attachmentId) {
-            <a [href]="attachmentPath + m.attachmentId" download>
-              <i class="ti ti-download" aria-hidden="true"></i> Download {{ m.filename || (m.contentType | titlecase) }}
-            </a>
-          } @else if (m.mediaState === 'PENDING' || m.mediaState === 'FETCHING' || m.mediaState === 'RETRY_SCHEDULED') {
-            <small>Retrieving {{ m.contentType | titlecase }}…</small>
-          } @else if (m.attachmentUnavailable || m.mediaState === 'UNAVAILABLE') {
-            <small>Unsupported or unavailable {{ m.contentType | titlecase }}</small>
+          @for (file of m.attachments?.length ? m.attachments : [m]; track file.attachmentId || $index) {
+            @if (file.mediaState === 'AVAILABLE' && file.attachmentId) {
+              @let url = attachmentPath + file.attachmentId;
+              @if (t.channel === 'FACEBOOK_MESSENGER') {
+                @if (file.mediaType?.startsWith('image/')) {
+                  <img class="attachment" [src]="url" [alt]="file.filename || 'Messenger attachment'" loading="lazy">
+                } @else if (file.mediaType?.startsWith('audio/')) {
+                  <audio class="attachment" [src]="url" controls preload="none" aria-label="Audio message"></audio>
+                } @else if (file.mediaType?.startsWith('video/')) {
+                  <video class="attachment" [src]="url" controls preload="metadata" aria-label="Video message"></video>
+                }
+              }
+              <a class="d-block" [href]="url" download>
+                <i class="ti ti-download" aria-hidden="true"></i> Download {{ file.filename || (m.contentType | titlecase) }}
+              </a>
+            } @else if (file.mediaState === 'PENDING' || file.mediaState === 'FETCHING' || file.mediaState === 'RETRY_SCHEDULED') {
+              <small>Retrieving {{ file.filename || (m.contentType | titlecase) }}…</small>
+            } @else if (m.attachmentUnavailable || file.mediaState === 'UNAVAILABLE') {
+              <small>Unsupported or unavailable {{ file.filename || (m.contentType | titlecase) }}</small>
+            }
           }
           @if (m.replyToProviderMessageId) { <small>Reply to {{ m.replyToProviderMessageId }}</small> }
           @if (m.referral && referral(m.referral)) { <small>Referral · {{ referral(m.referral) }}</small> }
@@ -54,15 +70,15 @@
         </section>
       } @empty { <div class="empty">No messages yet.</div> }
     </div>
-    @if (t.channel === 'WHATSAPP') {
-      <app-reply [id]="id()" [refreshing]="loading()" (reload)="load()" />
+    @if (t.channel === 'WHATSAPP' || t.channel === 'FACEBOOK_MESSENGER') {
+      <app-reply [id]="id()" [messenger]="t.channel === 'FACEBOOK_MESSENGER'" [refreshing]="loading()" (reload)="load()" />
     }
   </article>
   <aside [class.context-open]="contextOpen()">
     <button class="context-toggle btn btn-sm btn-light m-2" type="button" (click)="contextOpen.set(false)">
       <i class="ti ti-arrow-left" aria-hidden="true"></i> Messages
     </button>
-    <app-lead-context [thread]="t" />
+    <app-lead-context [thread]="t" (changed)="load()" />
   </aside>
 } @else if (error()) {
   <div role="alert" class="p-3">

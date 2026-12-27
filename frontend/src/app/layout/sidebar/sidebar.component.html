@@ -19,13 +19,18 @@
         @if (compact() || !folded().includes(group.name)) {
           @for (page of group.items; track page.path) {
             <a class="pc-link" [routerLink]="'/' + page.path" routerLinkActive="active" ariaCurrentWhenActive="page"
-               [attr.title]="compact() ? page.name : null" [attr.aria-label]="page.name" (click)="closeMenu.emit()">
+               [attr.title]="compact() ? page.name : null"
+               [attr.aria-label]="page.path === 'inbox' && inbox.unread() ? page.name + ', ' + inbox.unread() + ' unread' : page.name"
+               (click)="closeMenu.emit()">
               <i aria-hidden="true" [class]="'ti ti-' + page.icon"></i>
               @if (!compact()) {
                 {{page.name}}
                 @if (page.path === 'reminders' && reminders.unread()) {
                   <span class="badge rounded-pill text-bg-danger ms-auto">{{reminders.unread()}}</span>
                 }
+              }
+              @if (page.path === 'inbox' && inbox.unread()) {
+                <span class="badge rounded-pill text-bg-danger ms-auto" aria-live="polite">{{ inbox.unread() }}</span>
               }
             </a>
           }

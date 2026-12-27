@@ -86,8 +86,7 @@ class FacebookPageService {
         try {
             return tx.execute(s -> {
                 // Reserve the Page across tenants before any external subscription mutation.
-                db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",
-                        (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> null, "facebook-page:" + pageId);
+                lockAsset(db,wid,pageId);
                 if (db.queryForObject("select exists(select 1 from integration_connection where provider='FACEBOOK_LEAD_ADS' and external_asset_id=?)", Boolean.class, pageId))
                     throw new ApiException(HttpStatus.CONFLICT,"PAGE_UNAVAILABLE","This Page is already registered. Use its reconnect action.");
                 var verification = graph.verify(pageId, credential, true);
@@ -115,6 +114,7 @@ class FacebookPageService {
             if (!reconnect && !page.enabled()) throw bad("Reconnect this Page before verifying.");
             String tokenValue = reconnect ? replacement(wid,page.pageId(),supplied) : storedCredential(wid,id,false);
             try {
+                if (reconnect) lockAsset(db,wid,page.pageId());
                 var checked = graph.verify(page.pageId(),tokenValue,reconnect);
                 db.update("""
                     update integration_connection set secret_ciphertext=?,display_name=?,required_permissions=?,webhook_subscribed=true,
@@ -258,6 +258,14 @@ class FacebookPageService {
     private Page page(UUID wid, UUID id) {
         return db.query(PAGE_QUERY+" and id=?",this::page,wid,id).stream().findFirst().orElseThrow(this::hidden);
     }
+    static void lockAsset(JdbcTemplate db, UUID wid, String pageId) {
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",
+            (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> null, "facebook-page:" + pageId);
+        if (db.queryForObject("select exists(select 1 from facebook_page_owner where page_id=? and workspace_id<>?)",
+                Boolean.class,pageId,wid))
+            throw new ApiException(HttpStatus.CONFLICT,"PAGE_UNAVAILABLE","This Facebook Page cannot be registered here.");
+    }
+
     private Page lockPage(UUID wid, UUID id) {
         db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",
                 (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> null, "facebook-config:"+id);
@@ -284,9 +292,7 @@ class FacebookPageService {
         catch (JsonProcessingException e) { throw new IllegalStateException("Form questions could not be encoded."); }
     }
     private UUID admin(String token,UUID wid) {
-        var user=iam.require(token,wid,null);
-        if (!"WORKSPACE_ADMIN".equals(user.role())) throw new ApiException(HttpStatus.FORBIDDEN,"FORBIDDEN","Workspace administrator access is required.");
-        return user.user().id();
+        return iam.requireAdmin(token,wid);
     }
     private ApiException apiFailure(FacebookLeadAdsClient.Failure e) {
         return new ApiException(e.retry ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNPROCESSABLE_ENTITY,e.category,e.getMessage());

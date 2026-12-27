@@ -21,6 +21,7 @@ export const pages: Page[] = [
   {group:'Productivity', path:'reminders', name:'Reminders', icon:'bell', access:'VIEW_SALES_DATA'},
   {group:'Integrations', path:'integrations/whatsapp', name:'WhatsApp Business', icon:'brand-whatsapp', access:'whatsapp'},
   {group:'Integrations', path:'integrations/facebook', name:'Facebook Lead Ads', icon:'brand-facebook', access:'facebook'},
+  {group:'Integrations', path:'integrations/messenger', name:'Facebook Messenger', icon:'brand-messenger', access:'messenger'},
   {group:'Integrations', path:'integrations/webhooks', name:'Webhook activity', icon:'activity', access:'MANAGE_SALES'},
   {group:'Integrations', path:'integrations/reviews', name:'Review queue', icon:'clipboard-list', access:'MANAGE_SALES'},
   {group:'Administration', path:'users', name:'Users and roles', icon:'user-check', access:'MANAGE_USERS'},
@@ -41,6 +42,7 @@ export function allowed(member: Membership | undefined, access: string): boolean
     case 'services': return member.permissions.includes('VIEW_SALES_DATA') || member.permissions.includes('MANAGE_SALES');
     case 'whatsapp': return member.role === 'WORKSPACE_ADMIN' || member.permissions.includes('MANAGE_SALES');
     case 'facebook': return member.role === 'WORKSPACE_ADMIN' || canReviewFacebook(member);
+    case 'messenger': return member.role === 'WORKSPACE_ADMIN';
     case 'profile': return true;
     default: return member.permissions.includes(access);
   }

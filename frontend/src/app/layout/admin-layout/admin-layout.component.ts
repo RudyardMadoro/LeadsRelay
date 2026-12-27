@@ -4,12 +4,13 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from 
 import { filter } from 'rxjs';
 import { DisplayService } from '../../core/services/display.service';
 import { RemindersService } from '../../features/reminders/reminders.service';
+import { InboxUnread } from '../../features/inbox/inbox-unread.service';
 import { SidebarComponent } from '../sidebar/sidebar.component';
 import { HeaderComponent } from '../header/header.component';
 
 @Component({
   selector:'app-admin-layout',
-  providers: [RemindersService],
+  providers: [RemindersService, InboxUnread],
   imports: [RouterOutlet, RouterLink, SidebarComponent, HeaderComponent],
   templateUrl:'./admin-layout.component.html',
   styleUrl:'./admin-layout.component.scss'

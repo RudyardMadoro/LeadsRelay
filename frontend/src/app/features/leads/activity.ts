@@ -2,6 +2,7 @@ import { LeadEvent, LeadOwner, stageTitle } from './lead.models';
 
 export function eventText(event: Pick<LeadEvent, 'eventType' | 'details'>, people: LeadOwner[] = []) {
   const d = event.details;
+  const channel = d.channel === 'FACEBOOK_MESSENGER' || d.scope === 'MESSENGER_ALL' ? 'Messenger' : 'WhatsApp';
   const name = (id?: string) => people.find(person => person.membershipId === id)?.displayName;
   const target = name(d.newOwnerMembershipId);
   const previous = name(d.previousOwnerMembershipId);
@@ -15,13 +16,13 @@ export function eventText(event: Pick<LeadEvent, 'eventType' | 'details'>, peopl
     case 'CONVERSATION_INITIATED': return 'Started a WhatsApp conversation';
     case 'CONVERSATION_LINKED': return 'Linked conversation to this lead' + reason;
     case 'OUTBOUND_MESSAGE_QUEUED':
-      return d.kind === 'TEMPLATE' ? 'Queued WhatsApp template' + (d.templateName ? ' · ' + d.templateName : '') : 'Queued WhatsApp message';
-    case 'OUTBOUND_MESSAGE_STATUS': return 'WhatsApp message · ' + stageTitle(d.state || d.status);
+      return d.kind === 'TEMPLATE' ? 'Queued WhatsApp template' + (d.templateName ? ' · ' + d.templateName : '') : 'Queued ' + channel + ' message';
+    case 'OUTBOUND_MESSAGE_STATUS': return channel + ' message · ' + stageTitle(d.state || d.status);
     case 'CUSTOMER_MESSAGE_RECEIVED': return 'Received a message from the customer';
     case 'MESSAGING_PREFERENCE_CHANGED':
       return (d.preference === 'OPT_OUT' ? 'Recorded opt-out' : 'Recorded consent') +
         (d.scope === 'WHATSAPP_MARKETING' ? ' for WhatsApp marketing' :
-          d.scope === 'WHATSAPP_UTILITY' ? ' for WhatsApp utility messages' : ' for WhatsApp messages');
+          d.scope === 'WHATSAPP_UTILITY' ? ' for WhatsApp utility messages' : ' for ' + channel + ' messages');
     case 'STAGE_CHANGED':
       return 'Moved' + (d.previousStage ? ' from ' + stageTitle(d.previousStage) : '') +
         ' to ' + stageTitle(d.newStage || d.status);

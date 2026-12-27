@@ -31,6 +31,8 @@
   }
 }
 .rail {
+  .pc-link { position: relative; }
+  .badge { position: absolute; inset: 2px 4px auto auto; font-size: .65rem; }
   .m-header, .pc-link { justify-content: center; padding-inline: 0; }
   section + section { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
 }

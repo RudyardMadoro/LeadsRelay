@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SessionService } from '../../core/authentication/session.service';
 import { navigation } from '../../core/permissions/navigation';
 import { RemindersService } from '../../features/reminders/reminders.service';
+import { InboxUnread } from '../../features/inbox/inbox-unread.service';
 import { BrandComponent } from '../../shared/components/ui';
 
 @Component({
@@ -14,6 +15,7 @@ import { BrandComponent } from '../../shared/components/ui';
 export class SidebarComponent {
   private readonly session = inject(SessionService);
   readonly reminders = inject(RemindersService);
+  readonly inbox = inject(InboxUnread);
   readonly groups = computed(() => navigation(this.session.membership()));
   readonly folded = signal<string[]>([]);
   readonly compact = input(false);

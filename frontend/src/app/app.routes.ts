@@ -48,6 +48,7 @@ export const routes: Routes = [
       feature('audit', () => import('./features/administration/audit.component').then(m => m.AuditComponent)),
       {...feature('inbox', undefined), loadChildren: () => import('./features/inbox/inbox.routes').then(m => m.inboxRoutes)},
       feature('integrations/whatsapp', () => import('./features/whatsapp/whatsapp.component').then(m => m.WhatsAppComponent)),
+      feature('integrations/messenger', () => import('./features/messenger/messenger.component').then(m => m.MessengerComponent)),
       feature('integrations/webhooks', () => import('./features/whatsapp/webhooks.component').then(m => m.WebhooksComponent)),
       feature('integrations/reviews', () => import('./features/whatsapp/reviews.component').then(m => m.ReviewsComponent)),
       {

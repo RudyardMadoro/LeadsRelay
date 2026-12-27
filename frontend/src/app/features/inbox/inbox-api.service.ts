@@ -6,8 +6,11 @@ import { InboxPage, InboxView, Preference, ReplyEligibility, ReplyRequest, Reply
 export class InboxApi {
   private readonly api = inject(WorkspaceApi);
 
-  list(view: InboxView, page = 0, size = 25, leadId?: string) {
-    const filter = leadId ? '&leadId=' + encodeURIComponent(leadId) : '';
+  list(view: InboxView, page = 0, size = 25, leadId?: string, filters?: {channel: string; connectionId: string; search: string}) {
+    let filter = leadId ? '&leadId=' + encodeURIComponent(leadId) : '';
+    for (const [key, value] of Object.entries(filters ?? {})) {
+      if (value) filter += '&' + key + '=' + encodeURIComponent(value);
+    }
     return this.api.get<InboxPage>(`inbox?view=${view}&page=${page}&size=${size}${filter}`);
   }
 
@@ -25,6 +28,13 @@ export class InboxApi {
 
   queue(id: string, request: ReplyRequest) {
     return this.api.post<ReplyResponse>(`inbox/${encodeURIComponent(id)}/replies`, request);
+  }
+
+  queueAttachment(id: string, file: File, requestId: string) {
+    const body = new FormData();
+    body.set('file', file);
+    return this.api.post<ReplyResponse>('inbox/' + encodeURIComponent(id) + '/replies/attachment', body,
+      {'Idempotency-Key': requestId});
   }
 
   preference(id: string, preference: Preference) {

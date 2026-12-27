@@ -124,6 +124,7 @@ export const channels = [
   {id: 'MANUAL', name: 'Manual', icon: 'edit'},
   {id: 'META', name: 'Meta', icon: 'world'},
   {id: 'WHATSAPP', name: 'WhatsApp', icon: 'brand-whatsapp'},
+  {id: 'FACEBOOK_MESSENGER', name: 'Facebook Messenger', icon: 'brand-messenger'},
   {id: 'FACEBOOK_LEAD_ADS', name: 'Facebook Lead Ads', icon: 'brand-facebook'}
 ];
 

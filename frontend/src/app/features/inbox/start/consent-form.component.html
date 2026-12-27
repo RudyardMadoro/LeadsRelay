@@ -1,5 +1,5 @@
 <div [formGroup]="form">
-  <label>WhatsApp consent
+  <label>{{ messenger() ? 'Messenger consent for this Page' : 'WhatsApp consent' }}
     <select class="form-select form-select-sm" formControlName="preference">
       <option value="">Leave unchanged</option>
       @if (allowOptIn()) { <option value="OPT_IN">Record permission</option> }
@@ -7,16 +7,21 @@
     </select>
   </label>
   @if (form.controls.preference.value; as preference) {
-    <p class="small text-muted mt-2 mb-2">Only record the customer's documented choice. A phone number or enquiry alone does not give permission.</p>
+    <p class="small text-muted mt-2 mb-2">Only record the customer's documented choice.
+      @if (messenger()) { Permission does not extend the reply window. }
+      @else { A phone number or enquiry alone does not give permission. }
+    </p>
     <div class="fields">
-      <label>Purpose
-        <select class="form-select form-select-sm" formControlName="scope" required>
-          <option value="">Choose purpose</option>
-          @if (preference === 'OPT_IN') { <option value="WHATSAPP_UTILITY">Utility messages only</option> }
-          @else { <option value="WHATSAPP_MARKETING">Marketing only</option> }
-          <option value="WHATSAPP_ALL">All WhatsApp messages including marketing</option>
-        </select>
-      </label>
+      @if (!messenger()) {
+        <label>Purpose
+          <select class="form-select form-select-sm" formControlName="scope" required>
+            <option value="">Choose purpose</option>
+            @if (preference === 'OPT_IN') { <option value="WHATSAPP_UTILITY">Utility messages only</option> }
+            @else { <option value="WHATSAPP_MARKETING">Marketing only</option> }
+            <option value="WHATSAPP_ALL">All WhatsApp messages including marketing</option>
+          </select>
+        </label>
+      }
       <label>Source
         <select class="form-select form-select-sm" formControlName="source" required>
           <option value="">Choose source</option>

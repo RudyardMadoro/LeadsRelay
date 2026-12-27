@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class FacebookWebhookService {
     static final String PROVIDER = "FACEBOOK_LEAD_ADS";
     static final int MAX_BATCH_BYTES = 2*1024*1024;
+    private final MessengerWebhookService messenger;
     private final MetaWebhookAuth auth;
     private final ObjectMapper json;
     private final JdbcTemplate db;
@@ -30,9 +31,10 @@ class FacebookWebhookService {
     private final MeterRegistry metrics;
     private final String appEnvironment;
 
-    FacebookWebhookService(MetaWebhookAuth auth, ObjectMapper json, JdbcTemplate db, TransactionTemplate tx,
+    FacebookWebhookService(MessengerWebhookService messenger, MetaWebhookAuth auth, ObjectMapper json, JdbcTemplate db, TransactionTemplate tx,
             FacebookSubmissionService submissions, FacebookLeadAdsClient graph, FacebookPageService pages,
             MeterRegistry metrics, @Value("${app.meta-app-environment:primary}") String appEnvironment) {
+        this.messenger=messenger;
         this.auth=auth;
         this.json=json;
         this.db=db;
@@ -57,8 +59,6 @@ class FacebookWebhookService {
             throw bad("Expected a Facebook Page webhook batch.");
         try {
             var result=tx.execute(s -> store(envelope,raw));
-            metrics.counter("facebook.leadads.notifications","outcome","received").increment(result.accepted());
-            metrics.counter("facebook.leadads.notifications","outcome","duplicate").increment(result.deduplicated());
             return result;
         } catch (DataAccessException unavailable) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"DURABLE_STORAGE_FAILED","Webhook could not be stored. Retry delivery.");
@@ -67,13 +67,19 @@ class FacebookWebhookService {
 
     private Receipt store(JsonNode envelope,byte[] raw) {
         UUID receipt=UUID.randomUUID();
-        // Unrelated Page changes can contain private messages. Keep only the signed batch hash and leadgen item data.
+        // Keep only the signed batch hash here. Each capability stores its own routed items.
+        int messages=0, messageDuplicates=0;
         db.update("""
             insert into webhook_receipt(id,provider,app_environment,payload,payload_sha256)
             values(?,?,?,jsonb_build_object('object','page','entries',?::int),?)
             """,receipt,PROVIDER,appEnvironment,envelope.path("entry").size(),digest(raw));
         int accepted=0, duplicates=0, ignored=0;
         for (JsonNode entry : envelope.path("entry")) {
+            if (entry.path("messaging").isArray()) {
+                var batch=messenger.store(receipt,entry,appEnvironment);
+                messages+=batch.accepted();
+                messageDuplicates+=batch.duplicates();
+            }
             for (JsonNode change : entry.path("changes")) {
                 if (!"leadgen".equals(change.path("field").asText())) { ignored++; continue; }
                 Notice notice=notice(entry,change.path("value"));
@@ -103,7 +109,11 @@ class FacebookWebhookService {
                 }
             }
         }
-        return new Receipt(receipt,accepted,duplicates,ignored);
+        metrics.counter("facebook.leadads.notifications","outcome","received").increment(accepted);
+        metrics.counter("facebook.leadads.notifications","outcome","duplicate").increment(duplicates);
+        metrics.counter("facebook.messenger.notifications","outcome","received").increment(messages);
+        metrics.counter("facebook.messenger.notifications","outcome","duplicate").increment(messageDuplicates);
+        return new Receipt(receipt,accepted+messages,duplicates+messageDuplicates,ignored);
     }
 
     static Notice notice(JsonNode entry,JsonNode value) {
@@ -129,7 +139,7 @@ class FacebookWebhookService {
         if (occurred==null) occurred=epoch(entry.path("time"));
         return new Notice(fields,page,lead,occurred,invalid);
     }
-    private static String id(JsonNode node) {
+    static String id(JsonNode node) {
         if (!node.isTextual() && !node.isIntegralNumber()) return null;
         String value=node.asText();
         return value.matches("[a-zA-Z0-9_-]{1,255}")?value:null;
@@ -185,7 +195,7 @@ class FacebookWebhookService {
         try { return json.writeValueAsString(value); }
         catch (JsonProcessingException e) { throw new IllegalStateException("Cannot encode webhook identifiers."); }
     }
-    private static String digest(byte[] raw) {
+    static String digest(byte[] raw) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw)); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }

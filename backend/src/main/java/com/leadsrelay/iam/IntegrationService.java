@@ -21,11 +21,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class IntegrationService {
  private static final Logger log=LoggerFactory.getLogger(IntegrationService.class);
- private final JdbcTemplate db; private final IamService iam; private final ObjectMapper json; private final TransactionTemplate tx; private final WhatsAppService whatsApp; private final WhatsAppOutboundService outbound; private final LeadAccessPolicy accessPolicy;
+ private final JdbcTemplate db; private final IamService iam; private final ObjectMapper json; private final TransactionTemplate tx; private final WhatsAppService whatsApp; private final OutboundService outbound; private final LeadAccessPolicy accessPolicy;
  private final String fixtureSecret; private final int maxAttempts; private final FacebookWebhookService facebook;
- IntegrationService(JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,WhatsAppService whatsApp,WhatsAppOutboundService outbound,LeadAccessPolicy accessPolicy,FacebookWebhookService facebook,
+ private final MessengerWebhookService messenger; private final InboxMedia media;
+ IntegrationService(MessengerWebhookService messenger, InboxMedia media, JdbcTemplate db,IamService iam,ObjectMapper json,TransactionTemplate tx,WhatsAppService whatsApp,OutboundService outbound,LeadAccessPolicy accessPolicy,FacebookWebhookService facebook,
    @Value("${app.fixture-webhook-secret:local-fixture-webhook-only}") String fixtureSecret,
-   @Value("${app.webhook-max-attempts:5}") int maxAttempts){this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.whatsApp=whatsApp;this.outbound=outbound;this.accessPolicy=accessPolicy;this.facebook=facebook;this.fixtureSecret=fixtureSecret;this.maxAttempts=maxAttempts;}
+   @Value("${app.webhook-max-attempts:5}") int maxAttempts){this.db=db;this.iam=iam;this.json=json;this.tx=tx;this.whatsApp=whatsApp;this.outbound=outbound;this.accessPolicy=accessPolicy;this.facebook=facebook;this.messenger=messenger;this.media=media;this.fixtureSecret=fixtureSecret;this.maxAttempts=maxAttempts;}
 
  public String verifyWhatsAppCallback(String mode,String challenge,String token){return whatsApp.verifyCallback(mode,challenge,token);}
  public Map<String,Object> receiveWhatsApp(String signature,byte[] raw){return whatsApp.receive(signature,raw);}
@@ -107,6 +108,12 @@ public class IntegrationService {
     ingest(claim.workspace(),claim.connection(),item);
    }
    case "WHATSAPP_CLOUD" -> whatsApp.process(claim.workspace(),claim.connection(),item);
+   case MessengerWebhookService.PROVIDER -> {
+    if (!messenger.process(claim.workspace(),claim.connection(),id,item)) {
+     fail(id,claim.attempt(),"Messenger Page unavailable. Verify the connection and replay.",false);
+     return Work.INCOMPLETE;
+    }
+   }
    case FacebookWebhookService.PROVIDER -> {
     try {
      if(!facebook.process(claim.workspace(),claim.connection(),id,item))return Work.NEXT_PHASE;
@@ -120,7 +127,7 @@ public class IntegrationService {
   db.update("update webhook_item set state='COMPLETED',completed_at=current_timestamp,processing_started_at=null,failure_reason=null where id=?",id);
   if (!FacebookWebhookService.PROVIDER.equals(claim.provider()) || Boolean.TRUE.equals(db.queryForObject(
           "select exists(select 1 from facebook_lead_submission where id=? and status='COMPLETED')",Boolean.class,id)))
-   db.update("update integration_connection set last_success_at=current_timestamp,latest_error=case when test_ready or provider<>'FACEBOOK_LEAD_ADS' then null else latest_error end where id=?",claim.connection());
+   db.update("update integration_connection set last_success_at=current_timestamp,latest_error=case when provider='FACEBOOK_MESSENGER' then latest_error when test_ready or provider<>'FACEBOOK_LEAD_ADS' then null else latest_error end where id=?",claim.connection());
   log.info("webhook.processed provider={} item={} attempt={}",claim.provider(),id,claim.attempt());
   return Work.COMPLETE;
  }
@@ -158,6 +165,19 @@ public class IntegrationService {
     return inbox(token,wid,view,page,size,null);
  }
  public Map<String,Object> inbox(String token,UUID wid,String view,int page,int size,UUID leadId) {
+    return inbox(token,wid,view,page,size,leadId,null,null,null);
+ }
+ public Map<String,Object> unread(String token,UUID wid){
+    var viewer=iam.require(token,wid,"VIEW_SALES_DATA");
+    long count=db.queryForObject("""
+        select count(*) from conversation c join conversation_message m on m.workspace_id=c.workspace_id and m.conversation_id=c.id
+        left join conversation_read_state r on r.workspace_id=c.workspace_id and r.conversation_id=c.id and r.membership_id=?
+        where c.workspace_id=? and m.direction='INBOUND' and m.received_at>coalesce(r.last_read_received_at,'-infinity'::timestamptz)
+            and (%s)
+        """.formatted(visibility(viewer,"c")),Long.class,viewer.membershipId(),wid);
+    return Map.of("unreadCount",count);
+ }
+ public Map<String,Object> inbox(String token,UUID wid,String view,int page,int size,UUID leadId,String channel,UUID connectionId,String search) {
     var a=iam.require(token,wid,"VIEW_SALES_DATA");
     int n=Math.clamp(size,1,100),p=Math.max(page,0);
     String filter=switch(view.toUpperCase(Locale.ROOT)){
@@ -166,16 +186,30 @@ public class IntegrationService {
         default -> "true";
     };
     String where=" where c.workspace_id=? and (?::uuid is null or c.lead_id=?) and ("+visibility(a,"c")+") and ("+filter+")";
-    long total=db.queryForObject("select count(*) from conversation c"+where,Long.class,wid,leadId,leadId);
+    String q=LeadService.blank(search);
+    if (q!=null && q.length()>200) throw bad("Search is limited to 200 characters.");
+    where+="""
+         and (?::text is null or c.channel=?) and (?::uuid is null or c.connection_id=?)
+         and (?::text is null or strpos(lower(concat_ws(' ',co.display_name,l.title,ic.display_name,co.phone,co.email)),lower(?))>0
+            or exists(select 1 from conversation_message match where match.workspace_id=c.workspace_id
+                and match.conversation_id=c.id and strpos(lower(match.body),lower(?))>0))
+        """;
+    long total=db.queryForObject("""
+        select count(*) from conversation c join contact co on co.id=c.contact_id and co.workspace_id=c.workspace_id
+        join integration_connection ic on ic.id=c.connection_id and ic.workspace_id=c.workspace_id
+        left join lead l on l.id=c.lead_id and l.workspace_id=c.workspace_id
+        """+where,Long.class,wid,leadId,leadId,channel,channel,connectionId,connectionId,q,q,q);
     var items=db.query("""
         select c.id,co.display_name,c.channel,c.link_state,c.link_reason,c.latest_customer_at,l.id,l.title,l.status::text,
             u.display_name,(select count(*) from conversation_message incoming where incoming.workspace_id=c.workspace_id
                 and incoming.conversation_id=c.id and incoming.direction='INBOUND'
                 and incoming.received_at>coalesce(read.last_read_received_at,'-infinity'::timestamptz)) unread,
-            ic.business_display_number,ic.external_asset_id,last.provider_occurred_at,last.preview,
+            case when ic.provider='FACEBOOK_MESSENGER' then ic.display_name else ic.business_display_number end,ic.external_asset_id,last.provider_occurred_at,last.preview,
             case when c.link_state not in ('LINKED','CONTACT_ONLY') then 'Needs review'
                 when last.delivery_state in ('QUEUED','FAILED','UNCERTAIN','BLOCKED') then initcap(last.delivery_state)
-                when last.direction='OUTBOUND' then 'Awaiting reply' else 'Open' end
+                when last.direction='OUTBOUND' then 'Awaiting reply' else 'Open' end,c.connection_id,
+            exists(select 1 from contact_channel_identity i where i.connection_id=c.connection_id
+                and i.external_participant_id=c.external_participant_id and i.contact_id=c.contact_id and i.profile_picture is not null)
         from conversation c join contact co on co.id=c.contact_id and co.workspace_id=c.workspace_id
         join integration_connection ic on ic.id=c.connection_id and ic.workspace_id=c.workspace_id
         left join lead l on l.id=c.lead_id and l.workspace_id=c.workspace_id
@@ -193,10 +227,80 @@ public class IntegrationService {
             "linkReason",r.getString(5),"latestCustomerAt",r.getObject(6),"leadId",r.getObject(7),"leadTitle",r.getString(8),
             "stage",r.getString(9),"owner",r.getString(10),"unread",r.getLong(11)>0,"unreadCount",r.getLong(11),
             "receivingNumber",Objects.requireNonNullElse(r.getString(12),r.getString(13)),"latestActivityAt",r.getObject(14),
-            "preview",r.getString(15),"status",r.getString(16)),a.membershipId(),wid,leadId,leadId,n,(long)p*n);
-    return Map.of("items",items,"page",p,"size",n,"total",total);
+            "preview",r.getString(15),"status",r.getString(16),"connectionId",r.getObject(17),
+            "avatarUrl",r.getBoolean(18)?avatarUrl(wid,r.getObject(1,UUID.class)):null),
+            a.membershipId(),wid,leadId,leadId,channel,channel,connectionId,connectionId,q,q,q,n,(long)p*n);
+    var pages=db.query("""
+        select id,display_name from integration_connection where workspace_id=? and provider='FACEBOOK_MESSENGER'
+        order by display_name,id
+        """,(r,i)->Map.of("id",r.getObject(1),"name",r.getString(2)),wid);
+    return Map.of("items",items,"page",p,"size",n,"total",total,"messengerPages",pages);
  }
- public Map<String,Object> thread(String token,UUID wid,UUID id,int page,int size){var a=iam.require(token,wid,"VIEW_SALES_DATA");requireConversation(a,id);int n=Math.min(Math.max(size,1),100),p=Math.max(page,0);var c=db.query("select c.id,c.channel,c.link_state,c.link_reason,c.lead_id,co.display_name,c.marketing_channel,c.campaign,c.first_touch,ic.business_display_number,ic.external_asset_id,c.external_participant_id,l.title,owner.display_name from conversation c left join lead l on l.workspace_id=c.workspace_id and l.id=c.lead_id left join lead_assignment la on la.workspace_id=c.workspace_id and la.lead_id=c.lead_id and la.assignment_role='PRIMARY' and la.ended_at is null left join workspace_membership wm on wm.workspace_id=c.workspace_id and wm.id=la.membership_id left join app_user owner on owner.id=wm.user_id join contact co on co.id=c.contact_id and co.workspace_id=c.workspace_id join integration_connection ic on ic.id=c.connection_id and ic.workspace_id=c.workspace_id where c.workspace_id=? and c.id=?",(r,x)->map("id",r.getObject(1),"channel",r.getString(2),"linkState",r.getString(3),"linkReason",r.getString(4),"leadId",r.getObject(5),"customer",r.getString(6),"marketingChannel",r.getString(7),"campaign",r.getString(8),"firstTouch",jsonMap(r.getString(9)),"receivingNumber",Objects.requireNonNullElse(r.getString(10),r.getString(11)),"sender",r.getString(12),"leadTitle",r.getString(13),"owner",r.getString(14)),wid,id).stream().findFirst().orElseThrow(this::hidden);Long total=db.queryForObject("select count(*) from conversation_message where workspace_id=? and conversation_id=?",Long.class,wid,id);var messages=db.query("select m.id,m.direction::text,m.content_type,m.body,m.unavailable_attachment,m.provider_occurred_at,m.received_at,m.delivery_state,m.lead_id,m.reply_to_provider_message_id,m.referral,m.media_state,a.id,a.original_filename,a.content_type,u.display_name,m.outbound_send_id,s.correlation_id,s.failure_code,s.failure_reason,s.review_required,s.template_name,s.template_language from conversation_message m left join private_attachment a on a.message_id=m.id and a.workspace_id=m.workspace_id left join workspace_membership rm on rm.id=m.rep_membership_id and rm.workspace_id=m.workspace_id left join app_user u on u.id=rm.user_id left join outbound_send s on s.id=m.outbound_send_id and s.workspace_id=m.workspace_id where m.workspace_id=? and m.conversation_id=? order by m.provider_occurred_at desc,m.id desc limit ? offset ?",(r,x)->map("id",r.getObject(1),"direction",r.getString(2),"contentType",r.getString(3),"body",Objects.requireNonNullElse(r.getString(4),""),"attachmentUnavailable",r.getBoolean(5),"occurredAt",r.getObject(6),"receivedAt",r.getObject(7),"deliveryState",Objects.requireNonNullElse(r.getString(8),""),"leadId",r.getObject(9),"replyToProviderMessageId",r.getString(10),"referral",jsonMap(r.getString(11)),"mediaState",r.getString(12),"attachmentId",r.getObject(13),"filename",r.getString(14),"mediaType",r.getString(15),"sentBy",r.getString(16),"outboundSendId",r.getObject(17),"correlationId",r.getObject(18),"failureCode",r.getString(19),"failureReason",r.getString(20),"reviewRequired",r.getBoolean(21),"templateName",r.getString(22),"templateLanguage",r.getString(23)),wid,id,n,p*n);c.put("messages",messages);c.put("page",p);c.put("size",n);c.put("total",total);return c;}
+ private String avatarUrl(UUID wid,UUID id){return "/api/workspaces/"+wid+"/inbox/"+id+"/avatar";}
+
+ public Map<String,Object> thread(String token,UUID wid,UUID id,int page,int size) {
+    var viewer=iam.require(token,wid,"VIEW_SALES_DATA");
+    int n=Math.clamp(size,1,100),p=Math.max(page,0);
+    var c=db.query("""
+        select c.id,c.channel,c.link_state,c.link_reason,c.lead_id,co.display_name,c.marketing_channel,c.campaign,c.first_touch,
+            case when ic.provider='FACEBOOK_MESSENGER' then ic.display_name else ic.business_display_number end,
+            ic.external_asset_id,c.external_participant_id,l.title,owner.display_name,c.connection_id,i.profile_picture is not null
+        from conversation c left join lead l on l.workspace_id=c.workspace_id and l.id=c.lead_id
+        left join lead_assignment la on la.workspace_id=c.workspace_id and la.lead_id=c.lead_id
+            and la.assignment_role='PRIMARY' and la.ended_at is null
+        left join workspace_membership wm on wm.workspace_id=c.workspace_id and wm.id=la.membership_id
+        left join app_user owner on owner.id=wm.user_id
+        join contact co on co.id=c.contact_id and co.workspace_id=c.workspace_id
+        join integration_connection ic on ic.id=c.connection_id and ic.workspace_id=c.workspace_id
+        left join contact_channel_identity i on i.workspace_id=c.workspace_id and i.connection_id=c.connection_id
+            and i.external_participant_id=c.external_participant_id and i.contact_id=c.contact_id
+        where c.workspace_id=? and c.id=? and (%s)
+        """.formatted(visibility(viewer,"c")),(r,x)->map("id",r.getObject(1),"channel",r.getString(2),
+            "linkState",r.getString(3),"linkReason",r.getString(4),"leadId",r.getObject(5),"customer",r.getString(6),
+            "marketingChannel",r.getString(7),"campaign",r.getString(8),"firstTouch",jsonMap(r.getString(9)),
+            "receivingNumber",Objects.requireNonNullElse(r.getString(10),r.getString(11)),"sender",r.getString(12),
+            "leadTitle",r.getString(13),"owner",r.getString(14),"connectionId",r.getObject(15),
+            "avatarUrl",r.getBoolean(16)?avatarUrl(wid,id):null),wid,id).stream().findFirst().orElseThrow(this::hidden);
+    long total=db.queryForObject("select count(*) from conversation_message where workspace_id=? and conversation_id=?",Long.class,wid,id);
+    var messages=db.query("""
+        select m.id,m.direction::text,m.content_type,m.body,m.unavailable_attachment,m.provider_occurred_at,m.received_at,
+            m.delivery_state,m.lead_id,m.reply_to_provider_message_id,m.referral,m.media_state,u.display_name,
+            m.outbound_send_id,s.correlation_id,s.failure_code,s.failure_reason,s.review_required,s.template_name,s.template_language,
+            m.external_reply
+        from conversation_message m
+        left join workspace_membership rm on rm.id=m.rep_membership_id and rm.workspace_id=m.workspace_id
+        left join app_user u on u.id=rm.user_id
+        left join outbound_send s on s.id=m.outbound_send_id and s.workspace_id=m.workspace_id
+        where m.workspace_id=? and m.conversation_id=? order by m.provider_occurred_at desc,m.id desc limit ? offset ?
+        """,(r,x)->map("id",r.getObject(1),"direction",r.getString(2),"contentType",r.getString(3),
+            "body",Objects.requireNonNullElse(r.getString(4),""),"attachmentUnavailable",r.getBoolean(5),"occurredAt",r.getObject(6),
+            "receivedAt",r.getObject(7),"deliveryState",Objects.requireNonNullElse(r.getString(8),""),"leadId",r.getObject(9),
+            "replyToProviderMessageId",r.getString(10),"referral",jsonMap(r.getString(11)),"mediaState",r.getString(12),
+            "sentBy",r.getString(13),"outboundSendId",r.getObject(14),"correlationId",r.getObject(15),"failureCode",r.getString(16),
+            "failureReason",r.getString(17),"reviewRequired",r.getBoolean(18),"templateName",r.getString(19),
+            "templateLanguage",r.getString(20),"external",r.getBoolean(21)),wid,id,n,(long)p*n);
+    if (!messages.isEmpty()) {
+        var attachments=new HashMap<UUID,List<Map<String,Object>>>();
+        db.query("""
+            select message_id,id,original_filename,content_type,state from private_attachment
+            where workspace_id=? and conversation_id=? and message_id=any(?) order by created_at,media_id
+            """,r->{attachments.computeIfAbsent(r.getObject(1,UUID.class),key->new ArrayList<>()).add(
+                map("attachmentId",r.getObject(2),"filename",r.getString(3),"mediaType",r.getString(4),"mediaState",r.getString(5)));
+            },wid,id,messages.stream().map(m->(UUID)m.get("id")).toArray(UUID[]::new));
+        for (var m:messages) {
+            var parts=attachments.get(m.get("id"));
+            if (parts!=null) {
+                m.putAll(parts.getFirst());
+                m.put("attachments",parts);
+            }
+        }
+    }
+    c.put("messages",messages);
+    c.put("page",p);
+    c.put("size",n);
+    c.put("total",total);
+    return c;
+ }
  public void read(String token,UUID wid,UUID id){var a=iam.require(token,wid,"VIEW_SALES_DATA");requireConversation(a,id);db.update("insert into conversation_read_state(workspace_id,conversation_id,membership_id,last_read_received_at) select c.workspace_id,c.id,?,coalesce((select max(m.received_at) from conversation_message m where m.workspace_id=c.workspace_id and m.conversation_id=c.id and m.direction='INBOUND'),'-infinity'::timestamptz) from conversation c where c.workspace_id=? and c.id=? on conflict(conversation_id,membership_id) do update set last_read_received_at=greatest(conversation_read_state.last_read_received_at,excluded.last_read_received_at),updated_at=current_timestamp",a.membershipId(),wid,id);}
  @Transactional public void link(String token,UUID wid,UUID conversation,UUID lead,String reason) {
     link(token,wid,conversation,lead,reason,null,false);
@@ -205,14 +309,21 @@ public class IntegrationService {
     var a=iam.require(token,wid,"MANAGE_SALES");
     if("REPORTING_VIEWER".equals(a.role())||!accessPolicy.canAccessLead(a,lead))throw hidden();
     var links=db.queryForList("""
-        select c.lead_id,c.channel,c.contact_id,l.contact_id as target_contact
+        select c.lead_id,c.channel,c.contact_id,l.contact_id as target_contact,l.status::text as target_status,
+            c.external_participant_id,c.connection_id
         from conversation c join lead l on l.workspace_id=c.workspace_id and l.id=?
         where c.workspace_id=? and c.id=? and (%s) for update of c
         """.formatted(visibility(a,"c")),lead,wid,conversation);
     if(links.isEmpty())throw hidden();
     var current=links.getFirst();
-    if(!current.get("target_contact").equals(current.get("contact_id")))
+    boolean messengerThread=MessengerWebhookService.PROVIDER.equals(current.get("channel"));
+    boolean changeContact=!current.get("target_contact").equals(current.get("contact_id"));
+    if (changeContact && !messengerThread)
         throw bad("A conversation can only be linked to an opportunity for the same contact");
+    if (messengerThread && Set.of("WON","LOST").contains(current.get("target_status")))
+        throw bad("Select an open Messenger opportunity.");
+    if (changeContact && (!"WORKSPACE_ADMIN".equals(a.role()) || !a.permissions().contains("VIEW_SALES_DATA")
+          || (expectedLead==null && !expectUnlinked))) throw hidden();
     UUID old=(UUID)current.get("lead_id");
     if(Objects.equals(old,lead))return;
     if((expectedLead!=null&&!expectedLead.equals(old))||(expectUnlinked&&old!=null))
@@ -221,8 +332,23 @@ public class IntegrationService {
         select exists(select 1 from inbound_review_item where workspace_id=? and conversation_id=? and state='PENDING')
         """,Boolean.class,wid,conversation)))
         throw new ApiException(HttpStatus.CONFLICT,"REVIEW_PENDING","Resolve this conversation in the review queue first.");
-    db.update("update conversation set lead_id=?,link_state='LINKED',link_reason=null,updated_at=current_timestamp where workspace_id=? and id=?",lead,wid,conversation);
-    db.update("update conversation_message set lead_id=? where workspace_id=? and conversation_id=?",lead,wid,conversation);
+    if (changeContact) {
+        int changed=db.update("""
+            update contact_channel_identity set contact_id=?,confirmation_source='MANAGER_CONFIRMED',
+                confirmed_by=?,confirmed_at=current_timestamp
+            where workspace_id=? and connection_id=? and external_participant_id=? and contact_id=?
+            """,current.get("target_contact"),a.user().id(),wid,current.get("connection_id"),
+            current.get("external_participant_id"),current.get("contact_id"));
+        if (changed!=1) throw hidden();
+        iam.audit(wid,a.user().id(),"MESSENGER_IDENTITY_LINKED","conversation",conversation,
+            map("previousContactId",current.get("contact_id"),"contactId",current.get("target_contact")),reason);
+    }
+    db.update("""
+        update conversation set lead_id=?,contact_id=?,link_state='LINKED',link_reason=null,updated_at=current_timestamp
+        where workspace_id=? and id=?
+        """,lead,current.get("target_contact"),wid,conversation);
+    db.update("update conversation_message set lead_id=? where workspace_id=? and conversation_id=? and (?=false or lead_id is null)",
+        lead,wid,conversation,messengerThread);
     db.update("""
         insert into lead_activity(workspace_id,lead_id,event_type,actor_user_id,actor_label,details)
         values(?,?,'CONVERSATION_LINKED',?,?,jsonb_strip_nulls(jsonb_build_object(
@@ -231,11 +357,12 @@ public class IntegrationService {
     iam.audit(wid,a.user().id(),"CONVERSATION_LINKED","conversation",conversation,map("previousLeadId",old,"leadId",lead),reason);
  }
  public List<Map<String,Object>> health(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select c.id,c.provider,c.display_name,c.external_asset_id,c.environment::text,c.verification_state,c.enabled,c.last_receipt_at,c.last_success_at,c.latest_error,count(*) filter(where i.state='RETRY_SCHEDULED'),count(*) filter(where i.state='QUARANTINED'),c.waba_id,c.business_display_number,c.api_version,c.required_permissions,c.webhook_subscribed,c.test_ready,c.production_ready,c.verified_at,c.last_inbound_at from integration_connection c left join webhook_item i on i.connection_id=c.id where c.workspace_id=? group by c.id order by c.environment,c.display_name",(r,n)->map("id",r.getObject(1),"channel",r.getString(2),"name",r.getString(3),"assetId",r.getString(4),"environment",r.getString(5),"verificationState",r.getString(6),"enabled",r.getBoolean(7),"lastReceiptAt",r.getObject(8),"lastSuccessAt",r.getObject(9),"latestError",r.getString(10),"retryCount",r.getLong(11),"quarantineCount",r.getLong(12),"wabaId",r.getString(13),"businessDisplayNumber",r.getString(14),"apiVersion",r.getString(15),"permissions",Arrays.asList((String[])r.getArray(16).getArray()),"webhookSubscribed",r.getBoolean(17),"testReady",r.getBoolean(18),"productionReady",r.getBoolean(19),"verifiedAt",r.getObject(20),"lastInboundAt",r.getObject(21)),wid);}
- public List<Map<String,Object>> failures(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select id,external_asset_id,state::text,attempt_count,next_attempt_at,failure_reason,created_at from webhook_item where workspace_id=? and state in('RETRY_SCHEDULED','QUARANTINED') order by created_at desc",(r,n)->map("id",r.getObject(1),"assetId",r.getString(2),"state",r.getString(3),"attemptCount",r.getInt(4),"nextAttemptAt",r.getObject(5),"failureReason",r.getString(6),"createdAt",r.getObject(7)),wid);}
- @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.provider<>'FACEBOOK_LEAD_ADS' and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled)",id,wid);if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
+ public List<Map<String,Object>> failures(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select id,external_asset_id,state::text,attempt_count,next_attempt_at,failure_reason,created_at,connection_id,provider from webhook_item where workspace_id=? and state in('RETRY_SCHEDULED','QUARANTINED') order by created_at desc",(r,n)->map("id",r.getObject(1),"assetId",r.getString(2),"state",r.getString(3),"attemptCount",r.getInt(4),"nextAttemptAt",r.getObject(5),"failureReason",r.getString(6),"createdAt",r.getObject(7),"connectionId",r.getObject(8),"provider",r.getString(9)),wid);}
+ @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',attempt_count=case when i.provider='FACEBOOK_MESSENGER' then 0 else attempt_count end,next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.provider<>'FACEBOOK_LEAD_ADS' and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled)",id,wid);if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
  @Transactional public Map<String,Object> createFixtureConnection(String token,UUID wid,String appEnvironment,String asset,String name){var a=iam.require(token,wid,"MANAGE_SALES");UUID id=UUID.randomUUID();db.update("insert into integration_connection(id,workspace_id,provider,app_environment,environment,external_asset_id,display_name,secret_ciphertext) values(?,?,'FIXTURE',?,'FIXTURE',?,?,?)",id,wid,appEnvironment,asset,name,"configured-by-server");iam.audit(wid,a.user().id(),"INTEGRATION_CONNECTED","integration_connection",id,Map.of("provider","FIXTURE","assetId",asset),null);return Map.of("id",id,"assetId",asset);}
- public int processDueMedia(){return whatsApp.processMedia();}
- public ResponseEntity<byte[]> attachment(String token,UUID wid,UUID id){return whatsApp.attachment(token,wid,id);}
+ public int processDueMedia(){return media.processDue();}
+ public ResponseEntity<byte[]> attachment(String token,UUID wid,UUID id){return media.attachment(token,wid,id);}
+ public ResponseEntity<byte[]> avatar(String token,UUID wid,UUID id){return media.avatar(token,wid,id);}
  public List<Map<String,Object>> reviews(String token,UUID wid){return whatsApp.reviews(token,wid);}
  public Map<String,Object> resolveReview(String token,UUID wid,UUID id,String action,UUID leadId,UUID contactId,UUID serviceId,String title,String reason,long version){return whatsApp.resolve(token,wid,id,action,leadId,contactId,serviceId,title,reason,version);}
  public Map<String,Object> connectWhatsApp(String token,UUID wid,String waba,String phone,String environment,String accessToken,boolean productionApproved){return whatsApp.connect(token,wid,waba,phone,environment,accessToken,productionApproved);}

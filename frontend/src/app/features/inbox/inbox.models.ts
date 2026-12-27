@@ -4,6 +4,8 @@ interface Conversation {
   id: string;
   customer: string;
   channel: string;
+  connectionId?: string;
+  avatarUrl?: string;
   receivingNumber: string;
   leadId?: string;
   linkState: string;
@@ -23,6 +25,7 @@ export interface ConversationSummary extends Conversation {
 }
 
 export interface InboxPage {
+  messengerPages?: {id: string; name: string}[];
   page: number;
   size: number;
   total: number;
@@ -40,7 +43,14 @@ export interface Thread extends Conversation {
   total: number;
 }
 
-export interface Message {
+export interface Attachment {
+  mediaState?: string;
+  attachmentId?: string;
+  filename?: string;
+  mediaType?: string;
+}
+
+export interface Message extends Attachment {
   id: string;
   direction: 'INBOUND' | 'OUTBOUND';
   contentType: string;
@@ -51,9 +61,8 @@ export interface Message {
   deliveryState?: string;
   replyToProviderMessageId?: string;
   referral?: Referral;
-  mediaState?: string;
-  attachmentId?: string;
-  filename?: string;
+  attachments?: Attachment[];
+  external?: boolean;
   sentBy?: string;
   correlationId?: string;
   failureReason?: string;
@@ -72,6 +81,14 @@ export interface Referral {
   ctwa_clid?: string;
   campaign?: string;
   marketing_channel?: string;
+  source?: string;
+  type?: string;
+  ref?: string;
+  ad_id?: string;
+  campaign_id?: string;
+  adset_id?: string;
+  page_id?: string;
+  timestamp?: string | number;
 }
 
 export interface ReplyTemplate {
@@ -93,6 +110,9 @@ export interface ReplyEligibility {
   windowExpiresAt?: string;
   freeFormAllowed: boolean;
   templateAllowed: boolean;
+  attachmentAllowed?: boolean;
+  attachmentTypes?: string[];
+  maxAttachmentBytes?: number;
   optedOut: boolean;
   consentRecorded?: boolean;
   canRecordConsent?: boolean;
@@ -128,6 +148,9 @@ export interface Preference {
 }
 
 export function describeReferral(value: Referral) {
-  return [value.channel, value.source_type, value.marketing_channel, value.campaign, value.headline,
-    value.body, value.source_id, value.source_url, value.ctwa_clid].filter(Boolean).join(' · ');
+  return [value.channel === 'FACEBOOK_MESSENGER' ? 'Messenger' : value.channel, value.source_type,
+    value.marketing_channel, value.source, value.type, value.campaign, value.headline, value.body,
+    value.ref && 'Reference ' + value.ref, value.ad_id && 'Ad ' + value.ad_id,
+    value.adset_id && 'Ad set ' + value.adset_id, value.campaign_id && 'Campaign ' + value.campaign_id,
+    value.page_id && 'Page ' + value.page_id, value.source_id, value.source_url, value.ctwa_clid].filter(Boolean).join(' · ');
 }
