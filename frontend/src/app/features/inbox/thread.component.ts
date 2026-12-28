@@ -5,10 +5,10 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
-import { AvatarComponent, StatusBadgeComponent } from '../../shared/components/ui';
+import { AvatarComponent, label, StatusBadgeComponent } from '../../shared/components/ui';
 import { InboxApi } from './inbox-api.service';
 import { InboxComponent } from './inbox.component';
-import { describeReferral, Thread } from './inbox.models';
+import { describeReferral, instagramMediaNotice, instagramPlaceholder, messagePreview, Thread } from './inbox.models';
 import { LeadContextComponent } from './lead-context.component';
 import { ReplyComponent } from './reply.component';
 
@@ -25,7 +25,13 @@ export class ThreadComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly history = viewChild<ElementRef<HTMLElement>>('history');
-  private readonly reply = viewChild(ReplyComponent);
+  readonly reply = viewChild(ReplyComponent);
+  readonly label = label;
+  readonly placeholder = instagramPlaceholder;
+  readonly mediaNotice = instagramMediaNotice;
+  readonly preview = messagePreview;
+  readonly failedFiles = signal(new Set<string>());
+  readonly references = computed(() => new Map(this.thread()?.messages.map(message => [message.providerMessageId, message])));
   private request?: Subscription;
   readonly id = input.required<string>();
   readonly thread = signal<Thread | null>(null);
@@ -50,6 +56,10 @@ export class ThreadComponent implements OnInit {
     this.inbox.pollThread.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (this.thread() && this.request?.closed && !this.reply()?.busy()) this.load(false, true);
     });
+  }
+
+  mediaFailed(id: string) {
+    this.failedFiles.update(files => new Set(files).add(id));
   }
 
   load(older = false, background = false) {
@@ -83,7 +93,8 @@ export class ThreadComponent implements OnInit {
         const rules = this.reply()?.eligibility();
         const expired = rules?.windowOpen && rules.windowExpiresAt && Date.parse(rules.windowExpiresAt) <= Date.now();
         const deliveryChanged = thread.messages[0]?.deliveryState !== current?.messages[0]?.deliveryState;
-        if (current && !older && (!background || changed || deliveryChanged || expired || !rules)) this.reply()?.check();
+        const accessChanged = thread.owner !== current?.owner || thread.stage !== current?.stage || thread.leadId !== current?.leadId;
+        if (current && !older && (!background || changed || deliveryChanged || expired || accessChanged || !rules)) this.reply()?.check();
         if (background && (!changed || (history && offset > history.clientHeight + 60))) return;
         afterNextRender(() => {
           const el = this.history()?.nativeElement;

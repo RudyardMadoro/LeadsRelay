@@ -1,11 +1,11 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { requestId } from '../../shared/utilities/request-id';
 import { InboxApi } from './inbox-api.service';
-import { ReplyEligibility, ReplyRequest } from './inbox.models';
+import { Message, messagePreview, ReplyEligibility, ReplyRequest } from './inbox.models';
 import { ConsentFormComponent } from './start/consent-form.component';
 import { TemplateComposerComponent, TemplateDraft } from './start/template-composer.component';
 export { templatePreview } from './start/template-composer.component';
@@ -23,7 +23,16 @@ export class ReplyComponent implements OnInit {
   private requestId = '';
   readonly id = input.required<string>();
   readonly messenger = input(false);
+  readonly instagram = input(false);
+  readonly direct = computed(() => this.messenger() || this.instagram());
+  readonly channel = computed(() => this.instagram() ? 'Instagram' : this.messenger() ? 'Messenger' : 'WhatsApp');
+  readonly messages = input<Message[]>([]);
+  readonly targetId = signal('');
+  readonly target = computed(() => this.messages().find(message => message.id === this.targetId() && this.canQuote(message)));
+  readonly preview = messagePreview;
+  private readonly textInput = viewChild<ElementRef<HTMLTextAreaElement>>('textInput');
   readonly attachment = signal<File | null>(null);
+  readonly previewUrl = signal('');
   readonly submitting = signal(false);
   readonly refreshing = input(false);
   readonly reload = output<void>();
@@ -44,6 +53,7 @@ export class ReplyComponent implements OnInit {
   readonly fields = this.draft.controls;
 
   ngOnInit() {
+    this.destroyRef.onDestroy(() => this.clearAttachment());
     this.draft.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.requestId = '');
     this.check();
   }
@@ -52,16 +62,16 @@ export class ReplyComponent implements OnInit {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    this.api.eligibility(this.id(), refresh && !this.messenger()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.eligibility(this.id(), refresh && !this.direct()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: eligibility => {
         const wasOpen = this.eligibility()?.freeFormAllowed;
         this.eligibility.set(eligibility);
-        if (this.messenger()) this.fields.kind.setValue('FREE_FORM', {emitEvent: false});
+        if (this.direct()) this.fields.kind.setValue('FREE_FORM', {emitEvent: false});
         else if (!eligibility.freeFormAllowed && eligibility.templateAllowed) this.fields.kind.setValue('TEMPLATE');
         else if (eligibility.freeFormAllowed && (!eligibility.templateAllowed || (!wasOpen && !this.fields.choice.value))) {
           this.fields.kind.setValue('FREE_FORM');
         }
-        if (!this.messenger()) {
+        if (!this.direct()) {
           if (!this.templateDraft.selectedTemplate()?.eligible) this.fields.choice.setValue('');
           else this.templateDraft.syncParameters(true);
         }
@@ -77,8 +87,9 @@ export class ReplyComponent implements OnInit {
   canSend() {
     const eligibility = this.eligibility();
     if (!eligibility || this.busy() || this.refreshing() || this.ambiguous()) return false;
-    if (this.messenger()) {
-      if (!eligibility.freeFormAllowed || !eligibility.windowOpen ||
+    if (this.direct()) {
+      if (!eligibility.freeFormAllowed || !eligibility.windowOpen || eligibility.optedOut || eligibility.dispatchPaused ||
+          (this.targetId() && !this.target()) ||
           (eligibility.windowExpiresAt && Date.parse(eligibility.windowExpiresAt) <= Date.now())) return false;
       const file = this.attachment();
       const text = this.fields.text.value.trim();
@@ -92,20 +103,61 @@ export class ReplyComponent implements OnInit {
 
   overLimit() {
     const text = this.fields.text.value.trim();
+    if (this.instagram()) return Array.from(text).length >= 1000 || new TextEncoder().encode(text).length > 1000;
     return text.length > 2000 && Array.from(text).length > 2000;
   }
 
+  canQuote(message: Message) {
+    return this.instagram() && !!message.providerMessageId && message.contentState !== 'DELETED' &&
+      !['POSTBACK', 'REFERRAL', 'DELETED'].includes(message.contentType) &&
+      (message.direction === 'INBOUND' || ['ACCEPTED', 'SENT', 'READ'].includes(message.deliveryState || ''));
+  }
+
+  quote(message?: Message) {
+    if (this.busy() || this.ambiguous() || (message && !this.canQuote(message))) return;
+    this.targetId.set(message?.id ?? '');
+    this.requestId = '';
+    this.textInput()?.nativeElement.focus();
+  }
+
+  canRedraft(message: Message) {
+    return this.instagram() && message.direction === 'OUTBOUND' && !message.external && !message.reviewRequired &&
+      (message.deliveryState === 'FAILED' || message.deliveryState === 'BLOCKED') &&
+      message.contentState !== 'DELETED' && message.contentType === 'TEXT' && !!message.body &&
+      !!this.eligibility()?.freeFormAllowed && !this.busy() && !this.ambiguous() &&
+      !this.fields.text.value && !this.attachment() && !this.targetId();
+  }
+
+  redraft(message: Message) {
+    // A definitive rejection can be edited and intentionally requeued. Never resend on selection.
+    if (!this.canRedraft(message)) return;
+    this.fields.text.setValue(message.body);
+    this.notice.set('Review the failed reply before queuing it again.');
+    this.textInput()?.nativeElement.focus();
+  }
+
   selectAttachment(file: File | null) {
-    if (!this.messenger() || this.busy() || this.ambiguous()) return;
+    if (!this.direct() || this.busy() || this.ambiguous()) return;
     const error = file ? this.fileError(file, this.eligibility()) : '';
     this.error.set(error);
-    this.attachment.set(error ? null : file);
+    this.clearAttachment();
+    if (!error && file) {
+      this.attachment.set(file);
+      if (this.instagram()) this.previewUrl.set(URL.createObjectURL(file));
+    }
     this.requestId = '';
+  }
+
+  private clearAttachment() {
+    if (this.previewUrl()) URL.revokeObjectURL(this.previewUrl());
+    this.previewUrl.set('');
+    this.attachment.set(null);
   }
 
   private fileError(file: File, rules: ReplyEligibility | null) {
     if (!rules?.attachmentAllowed) return 'Attachments are unavailable. Refresh the reply rules.';
     if (!file.size || file.size > (rules.maxAttachmentBytes ?? 0)) return 'Choose a non-empty file within the size limit.';
+    if (file.type.startsWith('image/') && rules.maxImageBytes && file.size > rules.maxImageBytes) return 'Choose a smaller image.';
     if (!rules.attachmentTypes?.includes(file.type)) return 'Choose a supported file type.';
     return '';
   }
@@ -120,8 +172,10 @@ export class ReplyComponent implements OnInit {
     const template = kind === 'TEMPLATE' ? this.templateDraft.selectedTemplate() : null;
     this.requestId ||= requestId();
     const file = this.attachment();
-    const enqueue = file ? this.api.queueAttachment(this.id(), file, this.requestId) : this.api.queue(this.id(), {
+    const replyToMessageId = this.target()?.id;
+    const enqueue = file ? this.api.queueAttachment(this.id(), file, this.requestId, replyToMessageId) : this.api.queue(this.id(), {
       requestId: this.requestId, kind, text: template ? null : this.fields.text.value.trim(),
+      ...(replyToMessageId ? {replyToMessageId} : {}),
       templateName: template?.name ?? null, language: template?.language ?? null,
       ...(template?.templateVersion ? {templateVersion: template.templateVersion} : {}),
       parameters: template ? this.templateDraft.parameterValues() : {}
@@ -130,11 +184,12 @@ export class ReplyComponent implements OnInit {
       next: result => {
         this.submitting.set(false);
         this.busy.set(false);
-        this.ambiguous.set(result.state === 'UNCERTAIN' || !!result.reviewRequired);
+        this.ambiguous.set(result.state === 'UNCERTAIN' || result.state === 'UNKNOWN' || !!result.reviewRequired);
         this.notice.set('Reply ' + result.state.toLowerCase() + '. Reference ' + result.correlationId + '. ' + (result.failureReason || ''));
         this.fields.text.setValue('');
         this.fields.choice.setValue('');
-        this.attachment.set(null);
+        this.clearAttachment();
+        this.targetId.set('');
         this.reload.emit();
       },
       error: e => {
@@ -147,7 +202,8 @@ export class ReplyComponent implements OnInit {
   }
 
   discard() {
-    this.attachment.set(null);
+    this.clearAttachment();
+    this.targetId.set('');
     this.fields.text.setValue('');
     this.fields.choice.setValue('');
     this.ambiguous.set(false);

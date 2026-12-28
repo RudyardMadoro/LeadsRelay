@@ -35,7 +35,8 @@ export class CreateLeadComponent {
   });
   readonly contact = this.builder.group({
     displayName: ['', [Validators.required, Validators.pattern(/\S/)]],
-    companyName: '', email: ['', Validators.email], phone: ''
+    companyName: '', email: ['', Validators.email], phone: '',
+    instagramUsername: ['', Validators.pattern(/^@?[A-Za-z0-9._]{1,30}$/)]
   });
   readonly reviewed = this.builder.control(false);
   readonly existing = signal(false);
@@ -124,8 +125,9 @@ export class CreateLeadComponent {
     const values = this.form.getRawValue();
     const contact = this.contact.getRawValue();
     const chosen = this.chosen();
-    if (this.existing() ? !chosen : this.contact.invalid || !(contact.email.trim() || contact.phone.trim())) {
-      this.error.set(this.existing() ? 'Choose an existing contact.' : 'Enter a name and a valid email or phone number.');
+    const instagramUsername = contact.instagramUsername.trim().replace(/^@/, '');
+    if (this.existing() ? !chosen : this.contact.invalid || !(contact.email.trim() || contact.phone.trim() || instagramUsername)) {
+      this.error.set(this.existing() ? 'Choose an existing contact.' : 'Enter a name and a valid email, phone number or Instagram username.');
       return;
     }
     if (this.matches().length && !this.reviewed.value) {
@@ -153,6 +155,7 @@ export class CreateLeadComponent {
       contactId: chosen?.id ?? null,
       contact: chosen ? null : {
         displayName: contact.displayName.trim(),
+        ...(instagramUsername && {instagramUsername}),
         companyName: contact.companyName.trim() || null,
         email: contact.email.trim() || null,
         phone: contact.phone.trim() || null

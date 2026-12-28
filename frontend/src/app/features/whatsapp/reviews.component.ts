@@ -48,7 +48,7 @@ export class ReviewsComponent {
   });
   readonly linkable = computed(() => {
     const review = this.selected();
-    return review?.candidates.filter(c => c.leadId && (review.channel !== 'FACEBOOK_MESSENGER' ||
+    return review?.candidates.filter(c => c.leadId && ((review.channel !== 'FACEBOOK_MESSENGER' && review.channel !== 'INSTAGRAM') ||
       (c.stage !== 'WON' && c.stage !== 'LOST'))) ?? [];
   });
   readonly hasLeads = computed(() => this.linkable().length > 0);

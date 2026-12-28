@@ -18,6 +18,7 @@
                 <strong>{{person.displayName}}</strong>
                 @if (person.companyName) { <small>{{person.companyName}}</small> }
                 <small>{{person.email}}</small><small>{{person.phone}}</small>
+                @if (person.instagramUsername) { <small>Unverified Instagram · {{ '@' + person.instagramUsername }}</small> }
               </div>
               <button type="button" class="btn btn-link" (click)="select(true)">Change</button>
             </div>
@@ -45,8 +46,15 @@
               @if (contact.controls.email.touched && contact.controls.email.invalid) { <small class="text-danger">Enter a valid email.</small> }
             </label>
             <label>Phone<input class="form-control" type="tel" formControlName="phone" maxlength="100"></label>
+            <label class="wide">Instagram username
+              <input class="form-control" formControlName="instagramUsername" maxlength="31" autocapitalize="none" spellcheck="false">
+              @if (contact.controls.instagramUsername.touched && contact.controls.instagramUsername.invalid) {
+                <small class="text-danger">Use up to 30 letters, digits, periods or underscores.</small>
+              }
+            </label>
           </div>
-          <p class="mt-2 mb-0 small text-muted">Provide an email or phone number. Include the country code where known.</p>
+          <p class="mt-2 mb-0 small text-muted">Provide an email, phone number with country code or Instagram username.
+            A username is unverified. Wait for a message from the customer before replying on Instagram.</p>
           @if (checking()) { <p class="mt-2" role="status">Checking possible matches…</p> }
           @if (matches().length) {
             <section class="mt-3" aria-live="polite">

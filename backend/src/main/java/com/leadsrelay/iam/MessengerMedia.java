@@ -13,17 +13,21 @@ class MessengerMedia {
     private final TransactionTemplate tx;
     private final MessengerPageClient graph;
     private final MessengerPageService pages;
+    private final InstagramAccountClient instagram;
+    private final InstagramAccountService accounts;
     private final CredentialCipher cipher;
     private final MessengerDownload downloads;
 
     MessengerMedia(JdbcTemplate db,TransactionTemplate tx,MessengerPageClient graph,MessengerPageService pages,
-                   CredentialCipher cipher,MessengerDownload downloads) {
+                   CredentialCipher cipher,MessengerDownload downloads,InstagramAccountClient instagram,InstagramAccountService accounts) {
         this.db=db;
         this.tx=tx;
         this.graph=graph;
         this.pages=pages;
         this.cipher=cipher;
         this.downloads=downloads;
+        this.instagram=instagram;
+        this.accounts=accounts;
     }
 
     static String filename(String raw) {
@@ -74,29 +78,32 @@ class MessengerMedia {
         return downloads.download(cipher.decrypt(encrypted),kind);
     }
 
-    private record Profile(UUID id,UUID wid,UUID connection,UUID contact,String psid,String fallback) {}
+    private record Profile(UUID id,UUID wid,UUID connection,UUID contact,String psid,String fallback,boolean instagram) {}
 
     // Enrichment happens after capture commits. A denied profile cannot hold up an enquiry.
     void processProfiles() {
         var profiles=db.query("""
-            select i.id,i.workspace_id,i.connection_id,i.contact_id,i.external_participant_id,i.display_name
+            select i.id,i.workspace_id,i.connection_id,i.contact_id,i.external_participant_id,i.display_name,c.provider
             from contact_channel_identity i join integration_connection c on c.workspace_id=i.workspace_id and c.id=i.connection_id
-            where i.profile_state='PENDING' and c.provider='FACEBOOK_MESSENGER' and c.enabled
+            where i.profile_state='PENDING' and c.provider in ('FACEBOOK_MESSENGER','INSTAGRAM') and c.enabled
             order by i.created_at limit 5
             """,(r,n)->new Profile(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),
-                r.getObject(4,UUID.class),r.getString(5),r.getString(6)));
+                r.getObject(4,UUID.class),r.getString(5),r.getString(6),"INSTAGRAM".equals(r.getString(7))));
         for (Profile p:profiles) {
             try {
-                var details=graph.get(p.psid+"?fields=first_name,last_name,profile_pic",pages.credential(p.wid,p.connection));
-                String name=(details.path("first_name").asText("")+" "+details.path("last_name").asText("")).strip();
+                var details=p.instagram?instagram.get(p.psid+"?fields=name,username,profile_pic",accounts.credential(p.wid,p.connection))
+                    :graph.get(p.psid+"?fields=first_name,last_name,profile_pic",pages.credential(p.wid,p.connection));
+                String username=p.instagram?MessengerIntake.text(details.path("username"),100):null;
+                String name=p.instagram?details.path("name").asText("").strip()
+                    :(details.path("first_name").asText("")+" "+details.path("last_name").asText("")).strip();
                 var avatar=picture(details.path("profile_pic").asText(""));
                 String display=name.isBlank() || name.length()>200 || name.chars().anyMatch(Character::isISOControl) ? p.fallback : name;
                 tx.executeWithoutResult(status->{
                     int count=db.update("""
-                        update contact_channel_identity set display_name=?,profile_state=?,profile_picture=?,picture_mime=?
+                        update contact_channel_identity set display_name=?,profile_state=?,profile_picture=?,picture_mime=?,username=?
                         where workspace_id=? and id=? and profile_state='PENDING'
-                        """,display,display.equals(p.fallback) && avatar==null?"UNAVAILABLE":"AVAILABLE",
-                        avatar==null?null:avatar.bytes(),avatar==null?null:avatar.contentType(),p.wid,p.id);
+                        """,display,display.equals(p.fallback) && avatar==null && username==null?"UNAVAILABLE":"AVAILABLE",
+                        avatar==null?null:avatar.bytes(),avatar==null?null:avatar.contentType(),username,p.wid,p.id);
                     if (count>0) db.update("""
                         update contact set display_name=? where workspace_id=? and id=? and channel_only and display_name=?
                         """,display,p.wid,p.contact,p.fallback);

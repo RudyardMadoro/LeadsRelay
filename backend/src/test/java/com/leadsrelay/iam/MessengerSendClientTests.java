@@ -43,6 +43,69 @@ class MessengerSendClientTests {
 
     @AfterEach void stop() { server.stop(0); }
 
+    @Test void instagramUsesTheLinkedPageAndScopedRecipientWithOptionalReplyReference() throws Exception {
+        assertThat(client.sendInstagram("100","fixture-token","200","Hi 👋",null,"mid.source").providerMessageId())
+            .isEqualTo("mid.reply");
+        var request=requests.getFirst();
+        assertThat(request.path).isEqualTo("/v27.0/100/messages");
+        assertThat(request.authorization).isEqualTo("Bearer fixture-token");
+        assertThat(json.readTree(request.body)).isEqualTo(json.readTree("""
+            {"recipient":{"id":"200"},"message":{"text":"Hi 👋"},"reply_to":{"mid":"mid.source"}}
+            """));
+        response="{\"attachment_id\":\"201\"}";
+        String id=client.uploadInstagram("100","fixture-token",new OutboundStore.Attachment(
+            "FILE","test.pdf","application/pdf","%PDF-synthetic".getBytes(StandardCharsets.UTF_8)));
+        var upload=requests.getLast();
+        assertThat(upload.path).isEqualTo("/v27.0/100/message_attachments");
+        assertThat(upload.authorization).isEqualTo("Bearer fixture-token");
+        assertThat(upload.contentType).startsWith("multipart/form-data; boundary=");
+        assertThat(upload.body).contains("name=\"platform\"\r\n\r\ninstagram","name=\"message\"","name=\"filedata\"",
+            "Content-Type: application/pdf","%PDF-synthetic","\"type\":\"file\"");
+        response="{\"recipient_id\":\"200\",\"message_id\":\"mid.file\"}";
+        client.sendInstagram("100","fixture-token","200","test.pdf",id,null);
+        assertThat(json.readTree(requests.getLast().body)).isEqualTo(json.readTree("""
+            {"recipient":{"id":"200"},"message":{"attachment":{"type":"MEDIA_SHARE","payload":{"attachment_id":"201"}}}}
+            """));
+    }
+
+    @Test void instagramRevalidatesExternalPageLinkAndLookupOutagesAreSafeToRetry() {
+        response="{\"id\":\"100\",\"instagram_business_account\":{\"id\":\"300\"}}";
+        client.verifyInstagramLink("100","fixture-token","300");
+        var check=requests.getFirst();
+        assertThat(check.method).isEqualTo("GET");
+        assertThat(check.path).isEqualTo("/v27.0/100?fields=id,instagram_business_account");
+        assertThat(check.authorization).isEqualTo("Bearer fixture-token");
+        var relink=catchThrowableOfType(MessengerSendClient.Failure.class,
+            ()->client.verifyInstagramLink("100","fixture-token","400"));
+        assertThat(relink.category).isEqualTo("CONFIGURATION");
+        assertThat(relink.outcome).isEqualTo(MetaGraphClient.SendOutcome.CONFIRMED_FAILURE);
+        status=503;
+        var unavailable=catchThrowableOfType(MessengerSendClient.Failure.class,
+            ()->client.verifyInstagramLink("100","fixture-token","300"));
+        assertThat(unavailable.outcome).isEqualTo(MetaGraphClient.SendOutcome.CONFIRMED_RETRYABLE);
+        assertThat(requests).extracting(Request::method).containsOnly("GET");
+    }
+
+    @Test void instagramRejectsOversizedAndMalformedUtf8() {
+        InstagramOutboundService.validateText("a".repeat(999));
+        InstagramOutboundService.validateText("👋".repeat(250));
+        for(String text:List.of("a".repeat(1000),"👋".repeat(251),"\uD800","  ","\0"))
+            assertThatThrownBy(()->InstagramOutboundService.validateText(text)).isInstanceOf(ApiException.class);
+    }
+
+    @Test void instagramTimeoutAndMissingAcceptanceEvidenceAreUncertainWithoutResend() {
+        for(int code:List.of(200,408,502)) {
+            status=code;
+            response="{\"error_detail\":\"sensitive\"}";
+            var failure=catchThrowableOfType(MessengerSendClient.Failure.class,
+                ()->client.sendInstagram("100","fixture-token","200","private text",null,null));
+            assertThat(failure.outcome).isEqualTo(MetaGraphClient.SendOutcome.UNCERTAIN);
+            assertThat(failure).hasMessageNotContaining("sensitive").hasMessageNotContaining("fixture-token")
+                .hasMessageNotContaining("private text");
+        }
+        assertThat(requests).hasSize(3);
+    }
+
     @Test void sendsOnlyStandardRepliesWithPageTokenAndCorrelation() throws Exception {
         UUID correlation=UUID.randomUUID();
         var result=client.send("100","fixture-page-token","200",correlation,"Hi 👋","TEXT",null);

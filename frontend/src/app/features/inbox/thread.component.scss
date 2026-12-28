@@ -26,6 +26,7 @@ small, time { color: var(--muted); font-size: .78rem; }
   small { margin-top: .2rem; }
 }
 .byline { display: flex; justify-content: space-between; gap: .7rem; font-size: .8rem; }
+.reference { border-inline-start: 2px solid var(--primary); padding-inline-start: .5rem; margin-block: .5rem; }
 .attachment { display: block; max-width: min(100%, 21rem); max-height: 19rem; margin-block: .4rem; border-radius: .4rem; }
 @container (max-width: 1000px) {
   :host { grid-template-columns: minmax(0, 1fr); }

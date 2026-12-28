@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class MessengerPageService {
     private final JdbcTemplate db;
+    private final FacebookAuthorization authorization;
     private final IamService iam;
     private final MessengerPageClient graph;
     private final CredentialCipher cipher;
@@ -37,60 +38,18 @@ class MessengerPageService {
         this.appId=appId;
         this.apiVersion=apiVersion;
         this.productionApproved=productionApproved;
+        this.authorization=new FacebookAuthorization(db,iam,cipher,graph,FacebookLoginClient.Capability.MESSENGER,()->requireConfiguration(false));
     }
 
     @Transactional
-    String authorize(String session,UUID wid) {
-        UUID actor=iam.requireAdmin(session,wid);
-        requireConfiguration(false);
-        String state=iam.randomToken();
-        db.update("""
-            insert into messenger_authorization(session_hash,workspace_id,actor_id,state_hash,expires_at)
-            values(?,?,?,?,clock_timestamp()+interval '10 minutes')
-            on conflict(session_hash,workspace_id) do update set state_hash=excluded.state_hash,
-                expires_at=excluded.expires_at,consumed_at=null,grant_ciphertext=null
-            """,iam.hash(session),wid,actor,iam.hash(state));
-        iam.audit(wid,actor,"MESSENGER_AUTHORIZATION_STARTED","workspace",wid,Map.of(),null);
-        return graph.authorizationUrl(state);
-    }
+    String authorize(String session,UUID wid) { return authorization.authorize(session,wid); }
 
     String callback(String session,String state,String code,String error) {
-        if (session==null || state==null || !state.matches("[A-Za-z0-9_-]{43}")) return "invalid";
-        String sessionHash=iam.hash(session), stateHash=iam.hash(state);
-        // Commit consumption before exchanging the code, including denial and provider-error paths.
-        var rows=db.query("""
-            update messenger_authorization set consumed_at=clock_timestamp()
-            where session_hash=? and state_hash=? and consumed_at is null and expires_at>clock_timestamp()
-            returning workspace_id,actor_id
-            """,(r,n)->Map.entry(r.getObject(1,UUID.class),r.getObject(2,UUID.class)),sessionHash,stateHash);
-        if (rows.isEmpty()) return "invalid";
-        UUID wid=rows.getFirst().getKey(), actor=rows.getFirst().getValue();
-        try {
-            if (!actor.equals(iam.requireAdmin(session,wid))) return "invalid";
-            if (error!=null) return "access_denied".equals(error)?"cancelled":"failed";
-            if (code==null || code.isBlank() || code.length()>8192) return "invalid";
-            requireConfiguration(false);
-            String encrypted=cipher.encrypt(graph.exchange(code));
-            int stored=db.update("""
-                update messenger_authorization set grant_ciphertext=?,expires_at=clock_timestamp()+interval '10 minutes'
-                where session_hash=? and state_hash=? and expires_at>clock_timestamp()
-                """,encrypted,sessionHash,stateHash);
-            return stored==1?"success":"invalid";
-        } catch (ApiException e) {
-            return "invalid";
-        } catch (Failure e) {
-            iam.audit(wid,actor,"MESSENGER_AUTHORIZATION_FAILED","workspace",wid,Map.of("category",e.category),null);
-            return "PERMISSION".equals(e.category)?"permission":"failed";
-        }
+        return authorization.callback(session,state,code,error);
     }
 
     @Scheduled(fixedDelay=600000)
-    void removeExpiredGrants() {
-        db.update("""
-            delete from messenger_authorization a where expires_at<=clock_timestamp() or exists(
-                select 1 from user_session s where s.token_hash=a.session_hash and s.revoked_at is not null)
-            """);
-    }
+    void removeExpiredGrants() { authorization.removeExpiredGrants(); }
 
     List<MessengerPageClient.Available> available(String session,UUID wid) {
         UUID actor=iam.requireAdmin(session,wid);
@@ -98,16 +57,8 @@ class MessengerPageService {
     }
 
     private Map<String,MessengerPageClient.Account> accounts(String session,UUID wid,UUID actor,boolean consume) {
-        String where="""
-             where workspace_id=? and actor_id=? and session_hash=? and expires_at>clock_timestamp()
-                and consumed_at is not null and grant_ciphertext is not null
-            """;
-        String sql=consume?"delete from messenger_authorization"+where+" returning grant_ciphertext"
-                          :"select grant_ciphertext from messenger_authorization"+where;
-        String encrypted=db.query(sql,(r,n)->r.getString(1),wid,actor,iam.hash(session)).stream().findFirst()
-            .orElseThrow(()->bad("Authorise Facebook again to select Pages."));
         try {
-            return graph.accounts(cipher.decrypt(encrypted));
+            return graph.accounts(authorization.grant(session,wid,actor,consume));
         } catch (Failure failure) { throw api(failure); }
     }
 

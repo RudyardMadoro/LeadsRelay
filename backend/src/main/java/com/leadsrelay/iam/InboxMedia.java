@@ -73,29 +73,31 @@ class InboxMedia {
         try {
             if (!part.enabled) throw new MetaGraphClient.GraphFailure("Connection disabled.",true);
             var media=switch (part.provider) {
-                case "FACEBOOK_MESSENGER" -> messenger.fetch(part.location,part.kind);
+                case "FACEBOOK_MESSENGER","INSTAGRAM" -> messenger.fetch(part.location,part.kind);
                 case "WHATSAPP_CLOUD" -> meta.retrieveMedia(part.mediaId,credentials.decrypt(part.credential),
                     "VOICE".equals(part.kind)?"AUDIO":part.kind);
                 default -> throw new MetaGraphClient.GraphFailure("Unsupported attachment provider.",false);
             };
             tx.executeWithoutResult(s->{
-                db.update("""
+                int changed=db.update("""
                     update private_attachment set content=?,content_type=?,size_bytes=?,provider_checksum=coalesce(provider_checksum,?),
                         state='AVAILABLE',available_at=current_timestamp,processing_started_at=null,last_error=null,download_ciphertext=null
                     where id=? and state='FETCHING' and attempt_count=?
                     """,media.bytes(),media.contentType(),media.size(),media.checksum(),id,part.attempt);
-                refresh(part.message);
+                if (changed>0) refresh(part.message);
             });
             return true;
         } catch (RuntimeException ex) {
             boolean retry=part.attempt<maxAttempts && (!(ex instanceof MetaGraphClient.GraphFailure f) || f.transientFailure);
             String reason=ex instanceof MetaGraphClient.GraphFailure ? ex.getMessage() : "Media retrieval failed.";
+            String terminal=!"INSTAGRAM".equals(part.provider)?"UNAVAILABLE":
+                ex instanceof MessengerDownload.Gone?"EXPIRED":"RETRIEVAL_FAILED";
             tx.executeWithoutResult(s->{
-                db.update("""
-                    update private_attachment set state=?,next_attempt_at=current_timestamp+(? * interval '1 second'),
+                int changed=db.update("""
+                    update private_attachment set download_ciphertext=case when ? then download_ciphertext end,state=?,next_attempt_at=current_timestamp+(? * interval '1 second'),
                         processing_started_at=null,last_error=? where id=? and state='FETCHING' and attempt_count=?
-                    """,retry?"RETRY_SCHEDULED":"UNAVAILABLE",1L<<Math.min(part.attempt,9),reason,id,part.attempt);
-                refresh(part.message);
+                    """,retry,retry?"RETRY_SCHEDULED":terminal,1L<<Math.min(part.attempt,9),reason,id,part.attempt);
+                if (changed>0) refresh(part.message);
             });
             return false;
         }
@@ -105,14 +107,19 @@ class InboxMedia {
         db.queryForObject("select id from conversation_message where id=? for update",UUID.class,id);
         db.update("""
             update conversation_message set media_state=parts.state,unavailable_attachment=parts.missing,
+                content_state=case when provider='INSTAGRAM' and content_state='PROCESSING' then
+                    case when parts.state='AVAILABLE' then 'AVAILABLE' when parts.state='UNAVAILABLE' then parts.terminal
+                         else 'PROCESSING' end else content_state end,
                 media_mime_type=coalesce(media_mime_type,parts.mime),provider_checksum=coalesce(provider_checksum,parts.checksum)
             from (select case when bool_or(state='AVAILABLE') then 'AVAILABLE'
                         when bool_or(state='RETRY_SCHEDULED') then 'RETRY_SCHEDULED'
                         when bool_or(state in ('PENDING','FETCHING')) then 'PENDING' else 'UNAVAILABLE' end state,
-                        bool_or(state in ('UNAVAILABLE','RETRY_SCHEDULED')) missing,
+                        bool_or(state in ('UNAVAILABLE','RETRY_SCHEDULED','EXPIRED','RETRIEVAL_FAILED','UNSUPPORTED')) missing,
+                        case when bool_or(state='EXPIRED') then 'EXPIRED'
+                             when bool_or(state='RETRIEVAL_FAILED') then 'RETRIEVAL_FAILED' else 'UNAVAILABLE' end terminal,
                         min(content_type) mime,min(provider_checksum) checksum
                   from private_attachment where message_id=?) parts
-            where id=?
+            where id=? and content_state<>'DELETED'
             """,id,id);
     }
 

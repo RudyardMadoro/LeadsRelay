@@ -29,7 +29,7 @@ class OutboundService {
         return Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from conversation c join integration_connection i
                 on i.workspace_id=c.workspace_id and i.id=c.connection_id
-                where c.workspace_id=? and c.id=? and i.provider='FACEBOOK_MESSENGER')
+                where c.workspace_id=? and c.id=? and i.provider in ('FACEBOOK_MESSENGER','INSTAGRAM'))
             """,Boolean.class,wid,conversation));
     }
 
@@ -39,8 +39,10 @@ class OutboundService {
     }
 
     Map<String,Object> queue(String token,UUID wid,UUID conversation,WhatsAppOutboundService.Reply input) {
-        return isMessenger(wid,conversation) ? messenger.queue(token,wid,conversation,input)
-            : whatsapp.queue(token,wid,conversation,input);
+        if(isMessenger(wid,conversation)) return messenger.queue(token,wid,conversation,input);
+        if(input.replyToMessageId()!=null)
+            throw MessengerReplyPolicy.bad("Reply references are unavailable for this channel.");
+        return whatsapp.queue(token,wid,conversation,input);
     }
 
     Map<String,Object> recordPreference(String token,UUID wid,UUID conversation,String preference,String scope,String reason) {
@@ -74,7 +76,7 @@ class OutboundService {
             on i.workspace_id=s.workspace_id and i.id=s.connection_id where s.id=?
             """,(r,n)->r.getString(1),id).stream().findFirst().orElse("");
         return switch(provider) {
-            case "FACEBOOK_MESSENGER" -> messenger.processOne(id);
+            case "FACEBOOK_MESSENGER","INSTAGRAM" -> messenger.processOne(id);
             case "WHATSAPP_CLOUD" -> whatsapp.processOne(id);
             default -> false;
         };

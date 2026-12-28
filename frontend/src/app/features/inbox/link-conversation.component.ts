@@ -12,10 +12,11 @@ import { Recipient, StartConversationApi } from './start/start-conversation-api.
   selector: 'app-link-conversation',
   imports: [ReactiveFormsModule, WorkDialogComponent, RecipientSearchComponent],
   template: `
-    <app-work-dialog heading="Link Messenger conversation" [busy]="busy()" (dismissed)="closed.emit()">
+    @let channel = thread().channel === 'INSTAGRAM' ? 'Instagram' : 'Messenger';
+    <app-work-dialog [heading]="'Link ' + channel + ' conversation'" [busy]="busy()" (dismissed)="closed.emit()">
       <p>{{ thread().customer }} · {{ thread().receivingNumber }}</p>
       @if (target(); as lead) {
-        <p>Link this Page's Messenger identity and conversation history to
+        <p>Link this customer’s {{ channel }} identity and conversation history to
           <strong>{{ lead.name }} · {{ lead.title }}</strong>?
           People with access to this lead will be able to see the conversation.</p>
         <label class="d-block">How did you confirm the customer and opportunity?

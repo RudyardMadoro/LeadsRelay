@@ -7,7 +7,7 @@ import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
 import { ConversationLauncherComponent } from './conversation-launcher.component';
 import { InboxApi } from './inbox-api.service';
-import { ConversationSummary, InboxView, Thread } from './inbox.models';
+import { ConversationSummary, InboxView, messagePreview, Thread } from './inbox.models';
 import { InboxUnread } from './inbox-unread.service';
 
 @Component({
@@ -37,6 +37,7 @@ export class InboxComponent {
   readonly channel = signal('');
   readonly connectionId = signal('');
   readonly messengerPages = signal<{id: string; name: string}[]>([]);
+  readonly instagramAccounts = signal<{id: string; name: string}[]>([]);
   readonly search = signal('');
   private readonly searchChanges = new Subject<void>();
   readonly loading = signal(false);
@@ -72,8 +73,8 @@ export class InboxComponent {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
       const view = params.get('view');
       const requested = params.get('channel');
-      const channel = requested === 'WHATSAPP' || requested === 'FACEBOOK_MESSENGER' ? requested : '';
-      const connection = channel === 'FACEBOOK_MESSENGER' ? params.get('connectionId') ?? '' : '';
+      const channel = requested === 'WHATSAPP' || requested === 'FACEBOOK_MESSENGER' || requested === 'INSTAGRAM' ? requested : '';
+      const connection = channel === 'FACEBOOK_MESSENGER' || channel === 'INSTAGRAM' ? params.get('connectionId') ?? '' : '';
       const next = view === 'MINE' || view === 'UNASSIGNED' ? view : 'TEAM';
       if (this.request && this.view() === next && this.channel() === channel && this.connectionId() === connection) return;
       this.channel.set(channel);
@@ -105,7 +106,8 @@ export class InboxComponent {
     const {id, customer, channel, connectionId, avatarUrl, owner, receivingNumber, leadId, leadTitle, linkState, linkReason} = thread;
     const latest = thread.messages[0];
     const summary = {id, customer, channel, connectionId, avatarUrl, owner, receivingNumber, leadId, leadTitle, linkState, linkReason,
-      latestActivityAt: latest?.occurredAt, preview: latest?.body?.slice(0, 160), unread: false};
+      username: thread.username, latestActivityAt: latest?.occurredAt,
+      preview: channel === 'INSTAGRAM' && latest ? messagePreview(latest) : latest?.body?.slice(0, 160), unread: false};
     this.active.set(summary);
     this.conversations.update(rows => {
       const current = rows.find(row => row.id === id);
@@ -141,6 +143,7 @@ export class InboxComponent {
       next: page => {
         this.error.set('');
         this.messengerPages.set(page.messengerPages ?? []);
+        this.instagramAccounts.set(page.instagramAccounts ?? []);
         const incoming = page.items.map(row => this.readIds.has(row.id) ? {...row, unread: false} : row);
         const rows = this.conversations();
         const unique = new Map((more ? [...rows, ...incoming] : incoming).map(row => [row.id, row]));
@@ -157,6 +160,7 @@ export class InboxComponent {
         this.loading.set(false);
         if (e.status === 403 || e.status === 404) {
           this.messengerPages.set([]);
+          this.instagramAccounts.set([]);
           this.active.set(null);
           this.conversations.set([]);
         }

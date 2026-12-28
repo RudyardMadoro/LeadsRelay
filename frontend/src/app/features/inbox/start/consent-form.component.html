@@ -1,5 +1,5 @@
 <div [formGroup]="form">
-  <label>{{ messenger() ? 'Messenger consent for this Page' : 'WhatsApp consent' }}
+  <label>{{ instagram() ? 'Instagram consent for this account' : messenger() ? 'Messenger consent for this Page' : 'WhatsApp consent' }}
     <select class="form-select form-select-sm" formControlName="preference">
       <option value="">Leave unchanged</option>
       @if (allowOptIn()) { <option value="OPT_IN">Record permission</option> }
@@ -8,11 +8,11 @@
   </label>
   @if (form.controls.preference.value; as preference) {
     <p class="small text-muted mt-2 mb-2">Only record the customer's documented choice.
-      @if (messenger()) { Permission does not extend the reply window. }
+      @if (messenger() || instagram()) { Permission does not extend the reply window. }
       @else { A phone number or enquiry alone does not give permission. }
     </p>
     <div class="fields">
-      @if (!messenger()) {
+      @if (!messenger() && !instagram()) {
         <label>Purpose
           <select class="form-select form-select-sm" formControlName="scope" required>
             <option value="">Choose purpose</option>

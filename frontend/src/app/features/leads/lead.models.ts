@@ -21,6 +21,7 @@ export interface LeadServiceItem {
 
 export interface ContactInput {
   displayName: string;
+  instagramUsername?: string | null;
   companyName: string | null;
   email: string | null;
   phone: string | null;
@@ -125,6 +126,7 @@ export const channels = [
   {id: 'META', name: 'Meta', icon: 'world'},
   {id: 'WHATSAPP', name: 'WhatsApp', icon: 'brand-whatsapp'},
   {id: 'FACEBOOK_MESSENGER', name: 'Facebook Messenger', icon: 'brand-messenger'},
+  {id: 'INSTAGRAM', name: 'Instagram', icon: 'brand-instagram'},
   {id: 'FACEBOOK_LEAD_ADS', name: 'Facebook Lead Ads', icon: 'brand-facebook'}
 ];
 

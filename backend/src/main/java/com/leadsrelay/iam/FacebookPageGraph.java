@@ -66,6 +66,10 @@ abstract class FacebookPageGraph {
     }
 
     TokenInfo checkToken(String token, Set<String> required, String pageId) {
+        return checkToken(token, required, pageId, null);
+    }
+
+    TokenInfo checkToken(String token, Set<String> required, String pageId, String instagramId) {
         if (appId.isBlank() || appSecret.isBlank()) {
             throw new Failure("CONFIGURATION", "Configure the Meta app ID and app secret on the server.", false, 0);
         }
@@ -79,8 +83,12 @@ abstract class FacebookPageGraph {
         if (pageId != null) {
             for (var grant : debug.path("granular_scopes")) {
                 var targets = grant.path("target_ids");
-                if (targets.isArray() && targets.valueStream().noneMatch(id -> pageId.equals(id.asText())))
-                    scopes.remove(grant.path("scope").asText());
+                String scope = grant.path("scope").asText();
+                // Page grants always target the Page. Instagram grants may target its linked account.
+                boolean instagram = instagramId != null && scope.startsWith("instagram_");
+                if (targets.isArray() && targets.valueStream().noneMatch(id ->
+                        pageId.equals(id.asText()) || (instagram && instagramId.equals(id.asText()))))
+                    scopes.remove(scope);
             }
         }
         if (!scopes.containsAll(required)) {
@@ -115,7 +123,7 @@ abstract class FacebookPageGraph {
         return fields;
     }
 
-    private Set<String> subscriptions(String pageId, String token) {
+    Set<String> subscriptions(String pageId, String token) {
         Set<String> fields = new TreeSet<>();
         for (JsonNode app : pages(asset(pageId) + "/subscribed_apps?fields=id,subscribed_fields&limit=100", token)) {
             if (appId.equals(app.path("id").asText())) {

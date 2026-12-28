@@ -19,6 +19,7 @@ export class ConsentFormComponent {
   private readonly builder = inject(NonNullableFormBuilder);
   readonly allowCountry = input(false);
   readonly messenger = input(false);
+  readonly instagram = input(false);
   readonly allowOptIn = input(true);
   readonly form = this.builder.group({
     preference: this.builder.control<ConsentRecord['preference'] | ''>(''),
@@ -53,7 +54,7 @@ export class ConsentFormComponent {
 
   value(): ConsentRecord | null | false {
     const {preference, source, evidenceAt, reason, countryCode} = this.form.getRawValue();
-    const scope = this.messenger() ? 'MESSENGER_ALL' : this.form.controls.scope.value;
+    const scope = this.instagram() ? 'INSTAGRAM_ALL' : this.messenger() ? 'MESSENGER_ALL' : this.form.controls.scope.value;
     if (!preference) return null;
     if (!scope || !source || !reason.trim() || !evidenceAt) {
       this.error.set('Choose a purpose and source, then enter the date, time and supporting evidence.');

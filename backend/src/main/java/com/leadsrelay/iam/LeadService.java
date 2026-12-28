@@ -18,7 +18,7 @@ public class LeadService {
     @Transactional public Map<String,Object> createService(String token,UUID wid,String name){var a=iam.require(token,wid,"MANAGE_SALES");UUID id=UUID.randomUUID();try{db.update("insert into workspace_service(id,workspace_id,name) values(?,?,?)",id,wid,name.trim());}catch(DataIntegrityViolationException e){throw new ApiException(HttpStatus.CONFLICT,"CONFLICT","An active service with that name already exists");}iam.audit(wid,a.user().id(),"SERVICE_CREATED","service",id,Map.of("name",name.trim()),null);return Map.of("id",id,"name",name.trim(),"active",true);}
     @Transactional public void deactivateService(String token,UUID wid,UUID id){var a=iam.require(token,wid,"MANAGE_SALES");if(db.update("update workspace_service set active=false,updated_at=current_timestamp where workspace_id=? and id=? and active",wid,id)==0)throw hidden();iam.audit(wid,a.user().id(),"SERVICE_DEACTIVATED","service",id,Map.of("active",false),null);}
 
-    public List<Map<String,Object>> findContacts(String token,UUID wid,String query){var a=iam.require(token,wid,"VIEW_SALES_DATA");String q=Objects.toString(query,"").trim();if(q.isEmpty())return List.of();String email=email(q),phone=phone(q),like="%"+q.toLowerCase(Locale.ROOT)+"%";return db.query("select c.id,c.display_name,c.company_name,c.email,c.phone from contact c where c.workspace_id=? and "+accessPolicy.contactPredicate(a,"c")+" and (lower(c.display_name) like ? or lower(coalesce(c.company_name,'')) like ? or c.normalized_email=? or c.normalized_phone=?) order by lower(c.display_name),c.id limit 20",this::contact,wid,like,like,email,phone);}
+    public List<Map<String,Object>> findContacts(String token,UUID wid,String query){var a=iam.require(token,wid,"VIEW_SALES_DATA");String q=Objects.toString(query,"").trim();if(q.isEmpty())return List.of();String email=email(q),phone=phone(q),like="%"+q.toLowerCase(Locale.ROOT)+"%";return db.query("select c.id,c.display_name,c.company_name,c.email,c.phone,c.instagram_username from contact c where c.workspace_id=? and "+accessPolicy.contactPredicate(a,"c")+" and (lower(c.display_name) like ? or lower(coalesce(c.company_name,'')) like ? or c.normalized_email=? or c.normalized_phone=? or lower(c.instagram_username)=? or exists(select 1 from contact_channel_identity i where i.workspace_id=c.workspace_id and i.contact_id=c.id and lower(i.username)=?)) order by lower(c.display_name),c.id limit 20",(r,n)->{var m=contact(r,n);m.put("instagramUsername",r.getString(6));return m;},wid,like,like,email,phone,q.replaceFirst("^@","").toLowerCase(Locale.ROOT),q.replaceFirst("^@","").toLowerCase(Locale.ROOT));}
     public List<Map<String,Object>> duplicates(String token,UUID wid,String rawEmail,String rawPhone){var a=iam.require(token,wid,"VIEW_SALES_DATA");String e=email(rawEmail),p=phone(rawPhone);if(e==null&&p==null)return List.of();return db.query("select c.id,c.display_name,c.company_name,c.email,c.phone,(c.normalized_email is not null and c.normalized_email=?) email_match,(c.normalized_phone is not null and c.normalized_phone=?) phone_match from contact c where c.workspace_id=? and "+accessPolicy.contactPredicate(a,"c")+" and ((? and c.normalized_email=?) or (? and c.normalized_phone=?)) order by lower(c.display_name),c.id",(rs,n)->{var m=contact(rs,n);List<String> reasons=new ArrayList<>();if(rs.getBoolean(6))reasons.add("EMAIL");if(rs.getBoolean(7))reasons.add("PHONE");m.put("matchReasons",reasons);return m;},e,p,wid,e!=null,e,p!=null,p);}
     public List<Map<String,Object>> related(String token,UUID wid,UUID contact,UUID service){var a=iam.require(token,wid,"VIEW_SALES_DATA");if(!accessPolicy.canAccessContact(a,contact))throw hidden();return db.query("select l.id,l.title,s.name,l.created_at from lead l join workspace_service s on s.workspace_id=l.workspace_id and s.id=l.service_id where l.workspace_id=? and l.contact_id=? and "+accessPolicy.leadPredicate(a,"l")+" and (cast(? as uuid) is null or l.service_id=?) order by l.created_at desc,l.id desc limit 20",(rs,n)->Map.of("id",rs.getObject(1,UUID.class),"title",rs.getString(2),"serviceName",rs.getString(3),"createdAt",rs.getObject(4)),wid,contact,service,service);}
 
@@ -32,7 +32,7 @@ public class LeadService {
         return detail(token,wid,leadId);
     }
 
-    public Map<String,Object> detail(String token,UUID wid,UUID id){var a=iam.require(token,wid,"VIEW_SALES_DATA");requireLeadAccess(a,id);var result=db.query("select l.id,l.title,l.enquiry_summary,l.status::text,l.intake_source::text,l.marketing_channel,l.campaign,l.created_at,l.updated_at,c.id,c.display_name,c.company_name,c.email,c.phone,s.id,s.name,s.active,l.qualification_summary,l.outcome,l.loss_reason,l.closed_at,l.version,l.intake_channel,l.estimated_budget from lead l join contact c on c.workspace_id=l.workspace_id and c.id=l.contact_id join workspace_service s on s.workspace_id=l.workspace_id and s.id=l.service_id where l.workspace_id=? and l.id=?",(rs,n)->{var item=lead(rs);item.put("estimatedBudget",rs.getBigDecimal(24));return item;},wid,id).stream().findFirst().orElseThrow(this::hidden);decorateAssignment(wid,result);result.put("customFields",leadFields(wid,id));return result;}
+    public Map<String,Object> detail(String token,UUID wid,UUID id){var a=iam.require(token,wid,"VIEW_SALES_DATA");requireLeadAccess(a,id);var result=db.query("select l.id,l.title,l.enquiry_summary,l.status::text,l.intake_source::text,l.marketing_channel,l.campaign,l.created_at,l.updated_at,c.id,c.display_name,c.company_name,c.email,c.phone,s.id,s.name,s.active,l.qualification_summary,l.outcome,l.loss_reason,l.closed_at,l.version,l.intake_channel,l.estimated_budget,c.instagram_username from lead l join contact c on c.workspace_id=l.workspace_id and c.id=l.contact_id join workspace_service s on s.workspace_id=l.workspace_id and s.id=l.service_id where l.workspace_id=? and l.id=?",(rs,n)->{var item=lead(rs);item.put("estimatedBudget",rs.getBigDecimal(24));if(rs.getString(25)!=null){var contact=new LinkedHashMap<String,Object>();((Map<?,?>)item.get("contact")).forEach((k,v)->contact.put(k.toString(),v));contact.put("instagramUsername",rs.getString(25));item.put("contact",contact);}return item;},wid,id).stream().findFirst().orElseThrow(this::hidden);decorateAssignment(wid,result);result.put("customFields",leadFields(wid,id));return result;}
 
     List<Map<String,Object>> leadFields(UUID wid,UUID id) {
         return db.query("""
@@ -103,18 +103,33 @@ public class LeadService {
     private UUID primary(UUID wid,UUID lead){return db.query("select membership_id from lead_assignment where workspace_id=? and lead_id=? and assignment_role='PRIMARY' and ended_at is null",(rs,n)->rs.getObject(1,UUID.class),wid,lead).stream().findFirst().orElse(null);}
     private int bump(UUID wid,UUID lead,long version){return db.update("update lead set updated_at=current_timestamp,version=version+1 where workspace_id=? and id=? and version=?",wid,lead,version);}
     private void promoteOrInsert(UUID wid,UUID lead,UUID member,IamService.Access actor,String reason){int promoted=db.update("update lead_assignment set assignment_role='PRIMARY',assigned_by=?,reason=? where workspace_id=? and lead_id=? and membership_id=? and ended_at is null and assignment_role='COLLABORATOR'",actor.user().id(),reason,wid,lead,member);if(promoted==0)db.update("insert into lead_assignment(workspace_id,lead_id,membership_id,assignment_role,assigned_by,reason) values(?,?,?,'PRIMARY',?,?)",wid,lead,member,actor.user().id(),reason);}
-    private void assignmentEvents(UUID wid,UUID lead,IamService.Access actor,String type,Map<String,Object> details,String reason){activity(wid,lead,type,actor,details);iam.audit(wid,actor.user().id(),type,"lead_assignment",lead,details,reason);}
+    private void assignmentEvents(UUID wid,UUID lead,IamService.Access actor,String type,Map<String,Object> details,String reason){
+        if ("OWNER_TRANSFERRED".equals(type) && Boolean.TRUE.equals(db.queryForObject(
+                "select exists(select 1 from conversation where workspace_id=? and lead_id=? and channel='INSTAGRAM')",
+                Boolean.class,wid,lead))) {
+            details=new LinkedHashMap<>(details);
+            details.put("channel","INSTAGRAM");
+        }
+        activity(wid,lead,type,actor,details);
+        iam.audit(wid,actor.user().id(),type,"lead_assignment",lead,details,reason);
+    }
     private void decorateAssignment(UUID wid,Map<String,Object> lead){UUID id=(UUID)lead.get("id");var rows=db.query("select la.membership_id,la.assignment_role::text,u.display_name from lead_assignment la join workspace_membership m on m.id=la.membership_id and m.workspace_id=la.workspace_id join app_user u on u.id=m.user_id where la.workspace_id=? and la.lead_id=? and la.ended_at is null order by la.assignment_role desc,lower(u.display_name)",(rs,n)->Map.<String,Object>of("membershipId",rs.getObject(1),"role",rs.getString(2),"displayName",rs.getString(3)),wid,id);lead.put("primaryOwner",rows.stream().filter(x->x.get("role").equals("PRIMARY")).findFirst().orElse(null));lead.put("collaborators",rows.stream().filter(x->x.get("role").equals("COLLABORATOR")).toList());}
 
     UUID insertContact(UUID wid, ContactInput contact, UUID actor) {
         String normalizedEmail = email(contact.email()), normalizedPhone = phone(contact.phone());
-        if (normalizedEmail == null && normalizedPhone == null) throw bad("Provide an email or phone number");
+        String handle = blank(contact.instagramUsername());
+        if (handle != null) {
+            handle = handle.replaceFirst("^@", "");
+            if (!handle.matches("[A-Za-z0-9_.]{1,30}")) throw bad("Enter a valid Instagram username.");
+        }
+        if (normalizedEmail == null && normalizedPhone == null && handle == null)
+            throw bad("Provide an email, phone number or Instagram username");
         UUID id = UUID.randomUUID();
         db.update("""
-            insert into contact(id,workspace_id,display_name,company_name,email,normalized_email,phone,normalized_phone,created_by)
-            values(?,?,?,?,?,?,?,?,?)
+            insert into contact(id,workspace_id,display_name,company_name,email,normalized_email,phone,normalized_phone,created_by,instagram_username)
+            values(?,?,?,?,?,?,?,?,?,?)
             """, id,wid,clean(contact.displayName()),blank(contact.companyName()),blank(contact.email()),normalizedEmail,
-            blank(contact.phone()),normalizedPhone,actor);
+            blank(contact.phone()),normalizedPhone,actor,handle);
         return id;
     }
 
@@ -129,7 +144,11 @@ public class LeadService {
         return id;
     }
 
-    public record ContactInput(String displayName,String companyName,String email,String phone){}
+    public record ContactInput(String displayName,String companyName,String email,String phone,String instagramUsername){
+        public ContactInput(String displayName,String companyName,String email,String phone) {
+            this(displayName,companyName,email,phone,null);
+        }
+    }
     public record Create(UUID contactId,ContactInput contact,UUID serviceId,String title,String summary,String marketingChannel,String campaign){}
     private LinkedHashMap<String,Object> contact(java.sql.ResultSet rs,int n)throws java.sql.SQLException{var m=new LinkedHashMap<String,Object>();m.put("id",rs.getObject(1,UUID.class));m.put("displayName",rs.getString(2));m.put("companyName",rs.getString(3));m.put("email",rs.getString(4));m.put("phone",rs.getString(5));return m;}
     private Map<String,Object> lead(java.sql.ResultSet rs)throws java.sql.SQLException{var m=new LinkedHashMap<String,Object>();m.put("id",rs.getObject(1));m.put("title",rs.getString(2));m.put("summary",rs.getString(3));m.put("status",rs.getString(4));m.put("intakeSource",rs.getString(5));m.put("marketingChannel",rs.getString(6));m.put("campaign",rs.getString(7));m.put("createdAt",rs.getObject(8));m.put("updatedAt",rs.getObject(9));m.put("contact",Map.of("id",rs.getObject(10),"displayName",rs.getString(11),"companyName",Objects.toString(rs.getString(12),""),"email",Objects.toString(rs.getString(13),""),"phone",Objects.toString(rs.getString(14),"")));m.put("service",Map.of("id",rs.getObject(15),"name",rs.getString(16),"active",rs.getBoolean(17)));m.put("qualificationSummary",Objects.toString(rs.getString(18),""));m.put("outcome",Objects.toString(rs.getString(19),""));m.put("lossReason",Objects.toString(rs.getString(20),""));m.put("closedAt",rs.getObject(21));m.put("version",rs.getLong(22));m.put("intakeChannel",rs.getString(23));return m;}

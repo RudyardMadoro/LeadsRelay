@@ -11,7 +11,7 @@
 router-outlet { display: none; }
 .conversations { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-inline-end: 1px solid var(--border); }
 header { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding: .9rem; border-bottom: 1px solid var(--border); }
-header .btn-group > .btn { padding-inline: .35rem; }
+header .btn-group > .btn { padding-inline: .2rem; font-size: .8rem; }
 header .btn-group > .active { color: white; background: var(--primary); }
 nav { gap: .3rem; }
 nav a { flex: auto; padding: .4rem .2rem; text-align: center; border-radius: .35rem; font-weight: 500; color: var(--muted); }

@@ -5,11 +5,12 @@ import { errorMessage } from '../../core/workspace/workspace-api';
 import { StatusBadgeComponent } from '../../shared/components/ui';
 import { InboxApi } from '../inbox/inbox-api.service';
 import { ConversationSummary } from '../inbox/inbox.models';
+import { InstagramProfileComponent } from '../inbox/instagram-profile.component';
 import { stageTitle } from './lead.models';
 
 @Component({
   selector: 'app-lead-conversations',
-  imports: [RouterLink, DatePipe, StatusBadgeComponent],
+  imports: [RouterLink, DatePipe, StatusBadgeComponent, InstagramProfileComponent],
   templateUrl: './conversations.component.html'
 })
 export class ConversationsComponent {

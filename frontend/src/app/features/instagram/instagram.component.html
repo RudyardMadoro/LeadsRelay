@@ -1,0 +1,156 @@
+<div class="page-heading">
+  <div>
+    <h1><i class="ti ti-brand-instagram" aria-hidden="true"></i> Instagram</h1>
+    <p>Connect a Business or Creator account linked to a Facebook Page to receive direct messages in the shared inbox.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button class="btn btn-outline-secondary" type="button" [disabled]="!!busy() || accounts.isLoading()" (click)="accounts.reload()">
+      <i class="ti ti-refresh" aria-hidden="true"></i> Refresh
+    </button>
+    <button class="btn btn-primary" type="button" (click)="authorize()" [disabled]="!!busy()">
+      <i class="ti ti-brand-facebook" aria-hidden="true"></i> Authorise with Facebook
+    </button>
+  </div>
+</div>
+@if (busy() || notice()) { <p class="alert alert-info" role="status">{{ busy() || notice() }}</p> }
+@if (error() && !disconnecting()) { <p class="alert alert-danger" role="alert">{{ error() }}</p> }
+@if (choosing()) {
+  <section class="card mb-3">
+    <div class="card-header"><h2>Choose accounts to connect or reauthorise</h2></div>
+    <div class="card-body">
+      @if (available.isLoading()) {
+        <div class="skeleton" role="status" aria-label="Finding Instagram accounts"></div>
+      } @else if (available.error(); as e) {
+        <div class="alert alert-danger" role="alert">{{ errorMessage(e) }}
+          <button class="btn btn-sm btn-light" type="button" (click)="available.reload()">Retry</button>
+        </div>
+      } @else if (available.value()?.length) {
+        <fieldset [disabled]="!!busy()">
+          <legend class="visually-hidden">Authorised accounts</legend>
+          @for (account of available.value(); track account.accountId) {
+            <label class="option">
+              <input type="checkbox" [checked]="selected().includes(account.accountId)"
+                     [disabled]="selected().length >= 50 && !selected().includes(account.accountId)"
+                     (change)="toggle(account.accountId, $any($event.target).checked)">
+              <app-avatar [name]="account.name || account.username" [src]="account.pictureUrl" />
+              <span><strong>{{ handle(account) }}</strong> {{ account.username ? account.name : '' }}
+                <small>Instagram {{ account.accountId }} · {{ account.pageName }} (Page {{ account.pageId }})</small>
+                @if (!accounts.error() && existing().get(account.accountId); as environment) {
+                  <small>Existing connection · {{ label(environment) }}</small>
+                }
+              </span>
+            </label>
+          }
+        </fieldset>
+        <div class="d-flex flex-wrap align-items-end gap-3 mt-3">
+          <label>Environment for selected accounts
+            <select class="form-select" [formControl]="environment">
+              <option value="">Choose environment</option>
+              <option value="SANDBOX">Sandbox</option>
+              <option value="PRODUCTION">Production</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" type="button" [disabled]="!!busy() || !selected().length || !environment.value"
+                  (click)="connect()">Verify and connect ({{ selected().length }})</button>
+        </div>
+        <small class="d-block mt-2">Use Sandbox for development. Production requires Meta approval and operator configuration.</small>
+      } @else {
+        <p class="mb-0">No eligible accounts found. Check your linked Facebook Pages and messaging permissions, then authorise again.</p>
+      }
+    </div>
+  </section>
+}
+@if (accounts.isLoading()) {
+  <div class="skeleton" role="status" aria-label="Loading Instagram connections"></div>
+} @else if (accounts.error(); as e) {
+  <div class="alert alert-danger" role="alert">{{ errorMessage(e) }}
+    <button class="btn btn-sm btn-light" type="button" (click)="accounts.reload()">Retry</button>
+  </div>
+} @else {
+  <div class="connection-grid">
+    @for (account of accounts.value(); track account.id) {
+      <article class="card">
+        <header class="card-header">
+          <div class="d-flex align-items-center gap-2">
+            <app-avatar [name]="account.name || account.username" [src]="account.pictureUrl" />
+            <div>
+              <h2>{{ handle(account) }}</h2>
+              <small>{{ account.username ? account.name + ' · ' : '' }}{{ label(account.environment) }}</small>
+            </div>
+          </div>
+          <app-status-badge [status]="state(account)" />
+        </header>
+        <div class="card-body">
+          @if (account.latestError) { <p class="alert alert-warning">{{ account.latestError }}</p> }
+          <dl>
+            <dt>Account ID</dt><dd>{{ account.accountId }} {{ label(account.accountType) }}</dd>
+            <dt>Linked Page</dt><dd>{{ account.pageName }} ({{ account.pageId }})</dd>
+            <dt>Page webhook</dt><dd>{{ account.webhookSubscribed ? 'Subscribed' : 'Unconfirmed' }}</dd>
+            <dt>Last check</dt><dd>{{ (account.verifiedAt | date:'medium') || 'Never' }}</dd>
+            <dt>Last webhook</dt><dd>{{ (account.lastReceiptAt | date:'medium') || 'None received' }}</dd>
+            <dt>Processed</dt><dd>{{ (account.lastSuccessAt | date:'medium') || 'No successful event' }}</dd>
+            <dt>Last reply</dt><dd>{{ (account.lastOutboundAt | date:'medium') || 'None accepted' }}</dd>
+            <dt>Last error</dt><dd>{{ (account.lastFailureAt | date:'medium') || 'None recorded' }}</dd>
+          </dl>
+          <div class="counts">
+            <small><strong>{{ account.eventCount }}</strong>Events</small>
+            <small><strong>{{ account.processedCount }}</strong>Processed</small>
+            <small><strong>{{ account.duplicateCount }}</strong>Duplicates</small>
+            <small><strong>{{ account.retryCount }}</strong>Retrying</small>
+            <small><strong>{{ account.quarantineCount }}</strong>Quarantined</small>
+            <small><strong>{{ account.unsupportedCount }}</strong>Unsupported</small>
+            <small><strong>{{ account.mediaFailureCount }}</strong>Media errors</small>
+            <small><strong>{{ account.outboundCount }}</strong>Outbound</small>
+            <small><strong>{{ account.failedOutboundCount }}</strong>Failed replies</small>
+            <small><strong>{{ account.uncertainCount }}</strong>Uncertain</small>
+          </div>
+          @if (account.uncertainCount) { <p class="mt-2 text-warning">Check uncertain replies in Instagram before sending again.</p> }
+          <details class="my-3">
+            <summary>Access and subscription details</summary>
+            <dl class="small mt-2">
+              <dt>App</dt><dd>{{ account.appId }} · {{ account.apiVersion }}</dd>
+              <dt>Permissions</dt><dd>{{ account.permissions.join(', ') || 'None verified' }}</dd>
+              <dt>Fields</dt><dd>{{ account.webhookFields.join(', ') || 'Confirm Instagram fields in the Meta App Dashboard.' }}</dd>
+              <dt>Connected by</dt><dd>{{ account.connectedBy }} · {{ account.connectedAt | date:'medium' }}</dd>
+              <dt>Token expires</dt><dd>{{ (account.tokenExpiresAt | date:'medium') || 'Unknown' }}</dd>
+              <dt>Test</dt><dd>{{ account.testReady ? 'Ready' : 'Not ready' }}</dd>
+              <dt>Production</dt><dd>{{ account.productionReady ? 'Ready' : 'Not ready' }}</dd>
+            </dl>
+          </details>
+          <div class="d-flex flex-wrap gap-3">
+            @if (session.can('VIEW_SALES_DATA')) {
+              <a routerLink="/inbox" [queryParams]="{channel:'INSTAGRAM', connectionId:account.id}">View conversations</a>
+            }
+            @if (session.can('MANAGE_SALES')) { <a routerLink="/integrations/webhooks">Webhook activity</a> }
+          </div>
+        </div>
+        <footer class="card-footer">
+          @if (account.enabled) {
+            <button class="btn btn-sm btn-outline-primary" type="button" [disabled]="!!busy()" (click)="change(account, 'verify')">Test connection</button>
+          }
+          <button class="btn btn-sm btn-outline-primary" type="button" [disabled]="!!busy()" (click)="authorize()">
+            {{ account.enabled ? 'Reauthorise' : 'Reconnect' }}
+          </button>
+          @if (account.enabled) {
+            <button class="btn btn-sm btn-outline-danger" type="button" [disabled]="!!busy()" (click)="error.set(''); disconnecting.set(account)">Disconnect</button>
+          }
+        </footer>
+      </article>
+    } @empty {
+      @if (!choosing()) {
+        <div class="card empty">
+          <i class="ti ti-brand-instagram fs-2 mb-2" aria-hidden="true"></i>
+          <h2 class="fs-6">No Instagram accounts connected</h2>
+          Authorise with Facebook to choose which professional accounts to connect.
+        </div>
+      }
+    }
+  </div>
+}
+@if (disconnecting(); as account) {
+  <app-work-dialog heading="Disconnect Instagram" [busy]="!!busy()" (dismissed)="disconnecting.set(null); error.set('')">
+    <p>Stop receiving and sending messages for <strong>{{ handle(account) }}</strong>? Existing conversation history will remain available.</p>
+    @if (error()) { <p class="text-danger" role="alert">{{ error() }}</p> }
+    <button class="btn btn-outline-danger" type="button" [disabled]="!!busy()" (click)="change(account, 'disconnect')">Disconnect Instagram</button>
+  </app-work-dialog>
+}

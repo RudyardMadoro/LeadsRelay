@@ -26,7 +26,8 @@ export class StatusBadgeComponent {
   readonly status = input<string | null>();
   readonly tone = computed(() => {
     switch (this.status()?.toUpperCase()) {
-      case 'WON': case 'ACTIVE': case 'COMPLETED': case 'VERIFIED': case 'DELIVERED': case 'READ': return 'success';
+      case 'WON': case 'ACTIVE': case 'COMPLETED': case 'VERIFIED': case 'CONNECTED': case 'DELIVERED': case 'READ': return 'success';
+      case 'TOKEN_EXPIRED': case 'PERMISSION_REQUIRED': case 'ERROR': return 'danger';
       case 'PERMISSION_MISSING': case 'REAUTHORIZATION_REQUIRED': case 'CONFIGURATION_INCOMPLETE': return 'danger';
       case 'DEGRADED': case 'RETRY_SCHEDULED': return 'warning';
       case 'DISCONNECTED': return 'neutral';

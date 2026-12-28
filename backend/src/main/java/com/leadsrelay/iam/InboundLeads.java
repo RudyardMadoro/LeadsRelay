@@ -33,19 +33,23 @@ class InboundLeads {
             """,wid,conversation,message,contact,type,reason,candidates.toArray(UUID[]::new));
     }
 
-    UUID messenger(UUID wid,UUID contact,UUID service,String title,String body,String page,JsonNode touch) {
+    UUID directMessage(UUID wid,UUID contact,UUID service,String title,String body,String asset,JsonNode touch,String provider) {
+        boolean instagram=InstagramWebhookService.PROVIDER.equals(provider);
+        String channel=instagram?"Instagram":"Facebook Messenger";
+        // Instagram messages can be unsent. Keep their content exclusively on the message.
+        if (instagram) body=null;
         var input=new LeadService.Create(contact,null,service==null?defaultService(wid):service,
-            Objects.requireNonNullElse(LeadService.blank(title),"Facebook Messenger enquiry"),body,
+            Objects.requireNonNullElse(LeadService.blank(title),channel+" enquiry"),body,
             touch.path("marketing_channel").asText(null),touch.path("campaign").asText(null));
         UUID lead=leads.insertOpportunity(wid,contact,input,"META",null);
         db.update("""
-            update lead set intake_channel='FACEBOOK_MESSENGER',intake_asset_id=?,first_touch=?::jsonb,
-                unassigned_reason='Inbound Messenger enquiry awaiting assignment' where workspace_id=? and id=?
-            """,page,touch.toString(),wid,lead);
+            update lead set intake_channel=?,intake_asset_id=?,first_touch=?::jsonb,
+                unassigned_reason=? where workspace_id=? and id=?
+            """,provider,asset,touch.toString(),"Inbound "+(instagram?"Instagram":"Messenger")+" enquiry awaiting assignment",wid,lead);
         db.update("""
             insert into lead_activity(workspace_id,lead_id,event_type,actor_label,details)
-            values(?,?,'LEAD_CREATED','Integration',jsonb_build_object('stage','NEW','intakeSource','META','channel','FACEBOOK_MESSENGER'))
-            """,wid,lead);
+            values(?,?,'LEAD_CREATED','Integration',jsonb_build_object('stage','NEW','intakeSource','META','channel',?::text))
+            """,wid,lead,provider);
         return lead;
     }
 }

@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Messenger receipts are scoped to both the receiving Page and the Page-scoped customer.
+/** Messenger Platform receipts are scoped to the connection and scoped customer.
  * HTTP acceptance, echoes, and read/delivery receipts can arrive in any order.
  */
 @Service
@@ -55,6 +55,22 @@ class MessengerDelivery {
     }
 
     // Called inside the webhook transaction with the identity lock already held.
+    // Instagram exposes a MID, but does not promise Messenger's opaque echo metadata or receipt watermarks.
+    boolean instagramEcho(UUID wid,UUID connection,String participant,String mid,Instant occurred) {
+        if(!valid(mid)) return false;
+        var key=new ThreadKey(wid,connection,participant);
+        var known=target(key,mid);
+        if(known==null) return false;
+        if(known.send!=null) confirmEcho(key,known.send,mid,occurred);
+        return true;
+    }
+
+    void instagramRead(UUID wid,UUID connection,String participant,String mid,Instant occurred) {
+        if(!valid(mid)) return;
+        var key=new ThreadKey(wid,connection,participant);
+        evidence(key,target(key,mid),mid,"READ",occurred.atOffset(ZoneOffset.UTC));
+    }
+
     boolean echo(UUID wid,UUID connection,String psid,JsonNode message,Instant occurred) {
         String mid=message.path("mid").asText("");
         if(!valid(mid)) return false;
@@ -75,11 +91,15 @@ class MessengerDelivery {
             if(ids.isEmpty()) return false;
             send=ids.getFirst();
         }
-        db.update("update conversation_message set provider_occurred_at=? where workspace_id=? and outbound_send_id=?",
-            occurred.atOffset(ZoneOffset.UTC),wid,send);
-        accept(wid,connection,psid,send,mid);
-        evidence(key,target(key,mid),mid,"SENT",occurred.atOffset(ZoneOffset.UTC));
+        confirmEcho(key,send,mid,occurred);
         return true;
+    }
+
+    private void confirmEcho(ThreadKey key,UUID send,String mid,Instant occurred) {
+        db.update("update conversation_message set provider_occurred_at=? where workspace_id=? and outbound_send_id=?",
+            occurred.atOffset(ZoneOffset.UTC),key.workspace,send);
+        accept(key.workspace,key.connection,key.psid,send,mid);
+        evidence(key,target(key,mid),mid,"SENT",occurred.atOffset(ZoneOffset.UTC));
     }
 
     void receipt(UUID wid,UUID connection,String psid,JsonNode event,Instant occurred) {
@@ -161,7 +181,7 @@ class MessengerDelivery {
         return db.query("""
             select id,outbound_send_id,provider_message_id,provider_occurred_at from conversation_message
             where workspace_id=? and connection_id=? and recipient_external_id=? and provider_message_id=?
-              and provider='FACEBOOK_MESSENGER' and direction='OUTBOUND' and (external_reply or outbound_send_id is not null)
+              and provider in ('FACEBOOK_MESSENGER','INSTAGRAM') and direction='OUTBOUND' and (external_reply or outbound_send_id is not null)
               and delivery_state in ('ACCEPTED','SENT','DELIVERED','READ')
             """,this::map,key.workspace,key.connection,key.psid,mid).stream().findFirst().orElse(null);
     }

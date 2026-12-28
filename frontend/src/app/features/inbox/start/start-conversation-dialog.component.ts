@@ -9,6 +9,7 @@ import { AvatarComponent } from '../../../shared/components/ui';
 import { WorkDialogComponent } from '../../../shared/components/work-dialog.component';
 import { requestId } from '../../../shared/utilities/request-id';
 import { ReplyRequest } from '../inbox.models';
+import { InstagramThreadsComponent } from '../instagram-threads.component';
 import { ConsentFormComponent } from './consent-form.component';
 import { RecipientSearchComponent } from './recipient-search.component';
 import { countryOptions, RecipientTarget, Resolution, StartConversationApi } from './start-conversation-api.service';
@@ -17,7 +18,7 @@ import { TemplateComposerComponent, TemplateDraft } from './template-composer.co
 @Component({
   selector: 'app-start-conversation-dialog',
   imports: [DatePipe, RouterLink, ReactiveFormsModule, AvatarComponent, WorkDialogComponent, ConsentFormComponent,
-    RecipientSearchComponent, TemplateComposerComponent],
+    RecipientSearchComponent, TemplateComposerComponent, InstagramThreadsComponent],
   templateUrl: './start-conversation-dialog.component.html',
   styleUrl: './start-conversation-dialog.component.scss'
 })

@@ -2,6 +2,13 @@
   @if (!leadId()) {
     <app-recipient-search [hidden]="!choosing()" [contactId]="contactId()" (selected)="select($event)" />
   }
+  @if (!choosing() && !uncertain() && !saving() && !editor()) {
+    @let lead = leadId() || state()?.recipient?.leadId;
+    @let contact = contactId() || state()?.recipient?.contactId;
+    @if (lead || contact) {
+      <app-instagram-threads [leadId]="lead" [contactId]="contact" (openConversation)="openConversation.emit($event)" />
+    }
+  }
   @if (loading()) {
     <div class="empty" role="status">
       <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Checking the recipient and WhatsApp availability…

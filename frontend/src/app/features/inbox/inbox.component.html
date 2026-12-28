@@ -4,7 +4,7 @@
       <h1 class="fs-5 mb-0">Shared inbox</h1>
       <div class="d-flex gap-2">
         <button class="btn btn-sm btn-primary flex-grow-1" type="button" (click)="launcher.start()">
-          <i class="ti ti-plus" aria-hidden="true"></i> New WhatsApp conversation
+          <i class="ti ti-plus" aria-hidden="true"></i> Start conversation
         </button>
         <button class="btn btn-sm btn-light" type="button" aria-label="Refresh conversations" title="Refresh conversations"
                 [disabled]="loading()" (click)="load()"><i class="ti ti-refresh" aria-hidden="true"></i></button>
@@ -27,11 +27,14 @@
              [class.active]="channel() === 'WHATSAPP'">WhatsApp</a>
           <a routerLink="/inbox" [queryParams]="{view:view(),channel:'FACEBOOK_MESSENGER'}" class="btn btn-outline-secondary"
              [class.active]="channel() === 'FACEBOOK_MESSENGER'">Messenger</a>
+          <a routerLink="/inbox" [queryParams]="{view:view(),channel:'INSTAGRAM'}" class="btn btn-outline-secondary"
+             [class.active]="channel() === 'INSTAGRAM'">Instagram</a>
         </div>
-        @if (channel() === 'FACEBOOK_MESSENGER') {
-          <select class="form-select form-select-sm" aria-label="Facebook Page" (change)="filterPage($any($event.target).value)">
-            <option value="" [selected]="!connectionId()">All Facebook Pages</option>
-            @for (page of messengerPages(); track page.id) {
+        @if (channel() === 'FACEBOOK_MESSENGER' || channel() === 'INSTAGRAM') {
+          @let instagram = channel() === 'INSTAGRAM';
+          <select class="form-select form-select-sm" [attr.aria-label]="instagram ? 'Instagram account' : 'Facebook Page'" (change)="filterPage($any($event.target).value)">
+            <option value="" [selected]="!connectionId()">{{ instagram ? 'All Instagram accounts' : 'All Facebook Pages' }}</option>
+            @for (page of instagram ? instagramAccounts() : messengerPages(); track page.id) {
               <option [value]="page.id" [selected]="connectionId() === page.id">{{ page.name }}</option>
             }
           </select>
@@ -49,7 +52,11 @@
               <strong>{{ item.customer }}</strong>
               @if (item.unread) { <span class="unread">{{ item.unreadCount ? item.unreadCount + ' new' : 'New' }}</span> }
             </div>
-            @if (item.channel === 'FACEBOOK_MESSENGER') {
+            @if (item.channel === 'INSTAGRAM') {
+              @if (item.username) { <small>{{ '@' + item.username }}</small> }
+              <small><span class="status-badge"><i class="ti ti-brand-instagram" aria-hidden="true"></i> Instagram</span> · {{ item.receivingNumber }}</small>
+              <small>{{ item.owner || 'Unassigned' }}</small>
+            } @else if (item.channel === 'FACEBOOK_MESSENGER') {
               <small><span class="status-badge"><i class="ti ti-brand-messenger" aria-hidden="true"></i> Messenger</span> · {{ item.receivingNumber }}</small>
               <small>{{ item.owner || 'Unassigned' }}</small>
             } @else {
@@ -81,9 +88,9 @@
     <div class="welcome text-center">
       <i class="ti ti-messages" aria-hidden="true"></i>
       <h2 class="fs-5 mt-3">Select a conversation</h2>
-      <p>Open a conversation to reply. Messenger conversations start when a customer contacts your Page.</p>
+      <p>Open a conversation to reply. For Instagram or Messenger, wait for the customer to contact your business first.</p>
       <button class="btn btn-primary" type="button" (click)="launcher.start()">
-        <i class="ti ti-plus" aria-hidden="true"></i> Start a WhatsApp conversation
+        <i class="ti ti-plus" aria-hidden="true"></i> Start conversation
       </button>
     </div>
   }

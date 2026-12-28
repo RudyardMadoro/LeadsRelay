@@ -48,10 +48,13 @@ export class LeadContextComponent {
   }
 
   readonly context = toSignal(combineLatest([
-    toObservable(computed(() => this.thread().leadId)),
+    toObservable(computed(() => {
+      const {leadId, channel, owner, stage} = this.thread();
+      return channel === 'INSTAGRAM' ? {leadId, owner, stage} : {leadId};
+    }, {equal: (a, b) => a.leadId === b.leadId && a.owner === b.owner && a.stage === b.stage})),
     this.retry.pipe(startWith(null))
   ]).pipe(
-    switchMap(([id]) => id ? this.leads.detail(id).pipe(
+    switchMap(([{leadId: id}]) => id ? this.leads.detail(id).pipe(
       switchMap(lead => this.work.tasks(id).pipe(
         map(tasks => ({lead, tasks: tasks.filter(task => task.status === 'OPEN'), error: ''})),
         catchError(e => of({lead, tasks: [], error: errorMessage(e)})),

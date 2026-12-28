@@ -48,6 +48,10 @@ app:
   messenger-login-config-id: ${MESSENGER_LOGIN_CONFIG_ID:}
   messenger-production-approved: ${MESSENGER_PRODUCTION_APPROVED:false}
   messenger-attachments-enabled: ${MESSENGER_ATTACHMENTS_ENABLED:true}
+  instagram-redirect-uri: ${INSTAGRAM_REDIRECT_URI:}
+  instagram-login-config-id: ${INSTAGRAM_LOGIN_CONFIG_ID:}
+  instagram-production-approved: ${INSTAGRAM_PRODUCTION_APPROVED:false}
+  instagram-attachments-enabled: ${INSTAGRAM_ATTACHMENTS_ENABLED:true}
   meta-media-max-bytes: ${META_MEDIA_MAX_BYTES:26214400}
   facebook-raw-retention-days: ${FACEBOOK_RAW_RETENTION_DAYS:30}
   meta-media-max-attempts: ${META_MEDIA_MAX_ATTEMPTS:5}

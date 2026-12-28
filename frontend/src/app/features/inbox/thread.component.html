@@ -1,4 +1,5 @@
 @if (thread(); as t) {
+  @let instagram = t.channel === 'INSTAGRAM';
   <article [class.context-open]="contextOpen()">
     <header>
       <a class="back btn btn-light btn-sm" aria-label="Back to conversations" routerLink="/inbox" queryParamsHandling="preserve">
@@ -7,7 +8,11 @@
       <app-avatar [name]="t.customer" [src]="t.avatarUrl" />
       <div class="flex-grow-1">
         <strong>{{ t.customer }}</strong>
-        @if (t.channel === 'FACEBOOK_MESSENGER') {
+        @if (instagram) {
+          @if (t.username) { <small>{{ '@' + t.username }}</small> }
+          <small><span class="status-badge"><i class="ti ti-brand-instagram" aria-hidden="true"></i> Instagram</span> · {{ t.receivingNumber }}</small>
+          <small>{{ label(t.stage || t.linkState) }} · {{ t.owner || 'Unassigned' }}</small>
+        } @else if (t.channel === 'FACEBOOK_MESSENGER') {
           <small><span class="status-badge"><i class="ti ti-brand-messenger" aria-hidden="true"></i> Messenger</span> · {{ t.receivingNumber }}</small>
         } @else {
           <small>{{ t.channel === 'WHATSAPP' ? 'WhatsApp' : (t.channel | titlecase) }} · {{ t.sender }}</small>
@@ -35,43 +40,65 @@
             <strong>{{ m.direction === 'INBOUND' ? t.customer : (m.external ? 'Sent outside LeadsRelay' : m.sentBy || 'Representative') }}</strong>
             <time [attr.datetime]="m.occurredAt">{{ m.occurredAt | date:'HH:mm' }}</time>
           </div>
-          @if (m.body) { <p>{{ m.body }}</p> }
-          @else if (m.contentType === 'TEXT') { <small>Empty text message</small> }
-          @for (file of m.attachments?.length ? m.attachments : [m]; track file.attachmentId || $index) {
-            @if (file.mediaState === 'AVAILABLE' && file.attachmentId) {
-              @let url = attachmentPath + file.attachmentId;
-              @if (t.channel === 'FACEBOOK_MESSENGER') {
-                @if (file.mediaType?.startsWith('image/')) {
-                  <img class="attachment" [src]="url" [alt]="file.filename || 'Messenger attachment'" loading="lazy">
-                } @else if (file.mediaType?.startsWith('audio/')) {
-                  <audio class="attachment" [src]="url" controls preload="none" aria-label="Audio message"></audio>
-                } @else if (file.mediaType?.startsWith('video/')) {
-                  <video class="attachment" [src]="url" controls preload="metadata" aria-label="Video message"></video>
+          @if (instagram && m.contentState === 'DELETED') {
+            <small>{{ placeholder('DELETED') }}</small>
+          } @else {
+            @if (m.replyToProviderMessageId) {
+              <small class="reference">Reply to {{ instagram ? preview(references().get(m.replyToProviderMessageId)) : m.replyToProviderMessageId }}</small>
+            }
+            @if (m.body) { <p>{{ m.body }}</p> }
+            @else if (!instagram && m.contentType === 'TEXT') { <small>Empty text message</small> }
+            @if (instagram && m.referenceId) {
+              <small>{{ label(m.contentType) }} · Reference {{ m.referenceId }}</small>
+            }
+            @for (file of m.attachments?.length ? m.attachments : [m]; track file.attachmentId || $index) {
+              @if (file.attachmentId && failedFiles().has(file.attachmentId)) {
+                <small>The media could not be retrieved.</small>
+              } @else if (file.mediaState === 'AVAILABLE' && file.attachmentId) {
+                @let url = attachmentPath + file.attachmentId;
+                @if (instagram || t.channel === 'FACEBOOK_MESSENGER') {
+                  @if (file.mediaType?.startsWith('image/')) {
+                    <img class="attachment" [src]="url" [alt]="file.filename || 'Image attachment'" loading="lazy" (error)="mediaFailed(file.attachmentId!)">
+                  } @else if (file.mediaType?.startsWith('audio/')) {
+                    <audio class="attachment" [src]="url" controls preload="none" aria-label="Audio message" (error)="mediaFailed(file.attachmentId!)"></audio>
+                  } @else if (file.mediaType?.startsWith('video/')) {
+                    <video class="attachment" [src]="url" controls preload="metadata" aria-label="Video message" (error)="mediaFailed(file.attachmentId!)"></video>
+                  }
                 }
+                <a class="d-block" [href]="url" download>
+                  <i class="ti ti-download" aria-hidden="true"></i> Download {{ file.filename || (m.contentType | titlecase) }}
+                </a>
+              } @else if (instagram) {
+                @if (mediaNotice(m, file); as notice) { <small>{{ notice }}</small> }
+              } @else if (file.mediaState === 'PENDING' || file.mediaState === 'FETCHING' || file.mediaState === 'RETRY_SCHEDULED') {
+                <small>Retrieving {{ file.filename || (m.contentType | titlecase) }}…</small>
+              } @else if (m.attachmentUnavailable || file.mediaState === 'UNAVAILABLE') {
+                <small>Unsupported or unavailable {{ file.filename || (m.contentType | titlecase) }}</small>
               }
-              <a class="d-block" [href]="url" download>
-                <i class="ti ti-download" aria-hidden="true"></i> Download {{ file.filename || (m.contentType | titlecase) }}
-              </a>
-            } @else if (file.mediaState === 'PENDING' || file.mediaState === 'FETCHING' || file.mediaState === 'RETRY_SCHEDULED') {
-              <small>Retrieving {{ file.filename || (m.contentType | titlecase) }}…</small>
-            } @else if (m.attachmentUnavailable || file.mediaState === 'UNAVAILABLE') {
-              <small>Unsupported or unavailable {{ file.filename || (m.contentType | titlecase) }}</small>
+            }
+            @if (m.editedAt) { <small>Edited {{ m.editedAt | date:'short' }}</small> }
+            @if (m.reaction) { <span class="status-badge" aria-label="Reaction">{{ m.reaction }}</span> }
+            @if (m.referral && referral(m.referral)) { <small>Referral · {{ referral(m.referral) }}</small> }
+            @if (instagram && reply(); as composer) {
+              @if (composer.canQuote(m) && composer.eligibility()?.freeFormAllowed) {
+                <button type="button" class="btn btn-link btn-sm p-0" [disabled]="composer.busy() || composer.ambiguous()" (click)="composer.quote(m)">Reply</button>
+              } @else if (composer.canRedraft(m)) {
+                <button type="button" class="btn btn-link btn-sm p-0" (click)="composer.redraft(m)">Review and retry</button>
+              }
             }
           }
-          @if (m.replyToProviderMessageId) { <small>Reply to {{ m.replyToProviderMessageId }}</small> }
-          @if (m.referral && referral(m.referral)) { <small>Referral · {{ referral(m.referral) }}</small> }
           @if (m.direction === 'OUTBOUND') {
             @if (m.templateName) { <small>{{ m.templateName }} ({{ m.templateLanguage }})</small> }
             @if (m.deliveryState) { <app-status-badge [status]="m.deliveryState" /> }
             @if (m.failureReason) { <small class="text-danger">{{ m.failureReason }}</small> }
-            @if (m.reviewRequired || m.deliveryState === 'UNCERTAIN') { <strong class="d-block">Check delivery with an operator before sending again.</strong> }
+            @if (m.reviewRequired || m.deliveryState === 'UNCERTAIN' || m.deliveryState === 'UNKNOWN') { <strong class="d-block">Check delivery with an operator before sending again.</strong> }
             @if (m.correlationId) { <details><summary class="small text-muted">Delivery reference</summary><small>{{ m.correlationId }}</small></details> }
           }
         </section>
       } @empty { <div class="empty">No messages yet.</div> }
     </div>
-    @if (t.channel === 'WHATSAPP' || t.channel === 'FACEBOOK_MESSENGER') {
-      <app-reply [id]="id()" [messenger]="t.channel === 'FACEBOOK_MESSENGER'" [refreshing]="loading()" (reload)="load()" />
+    @if (t.channel === 'WHATSAPP' || t.channel === 'FACEBOOK_MESSENGER' || instagram) {
+      <app-reply [id]="id()" [messages]="t.messages" [instagram]="instagram" [messenger]="t.channel === 'FACEBOOK_MESSENGER'" [refreshing]="loading()" (reload)="load()" />
     }
   </article>
   <aside [class.context-open]="contextOpen()">

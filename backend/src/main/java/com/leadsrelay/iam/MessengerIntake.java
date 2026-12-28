@@ -16,19 +16,35 @@ class MessengerIntake {
     private final InboundLeads leads;
     private final MessengerOutboundService outbound;
     private final MessengerMedia media;
+    private final InstagramMedia instagramMedia;
+    private final InstagramOutboundService instagramOutbound;
 
     MessengerIntake(JdbcTemplate db, ObjectMapper json, InboundLeads leads, MessengerOutboundService outbound,
-                    MessengerMedia media) {
+                    MessengerMedia media,InstagramMedia instagramMedia,InstagramOutboundService instagramOutbound) {
         this.db=db;
         this.json=json;
         this.leads=leads;
         this.outbound=outbound;
         this.media=media;
+        this.instagramMedia=instagramMedia;
+        this.instagramOutbound=instagramOutbound;
     }
 
     /** Called with the shared connection/participant advisory lock held. */
     void capture(UUID wid, UUID connection, String page, String psid, Kind kind, JsonNode event,
                  Instant time, Instant receipt) {
+        capture(wid,connection,page,psid,kind,event,time,receipt,PROVIDER);
+    }
+
+    void instagram(UUID wid,UUID connection,String account,String igsid,Kind kind,JsonNode event,
+                   Instant time,Instant receipt) {
+        capture(wid,connection,account,igsid,kind,event,time,receipt,InstagramWebhookService.PROVIDER);
+    }
+
+    private void capture(UUID wid, UUID connection, String page, String psid, Kind kind, JsonNode event,
+                         Instant time, Instant receipt, String provider) {
+        boolean instagram=InstagramWebhookService.PROVIDER.equals(provider);
+        String assetKey=instagram?"account_id":"page_id";
         boolean echo=kind==Kind.ECHO;
         JsonNode message=event.path("message");
         String mid=(kind==Kind.POSTBACK ? event.path("postback") : message).path("mid").asText("");
@@ -39,29 +55,29 @@ class MessengerIntake {
 
         var at=time.atOffset(ZoneOffset.UTC);
         var received=receipt.atOffset(ZoneOffset.UTC);
-        var content=content(kind,event);
-        var referral=referral(event,page,time);
-        var contact=identity(wid,connection,psid,at);
+        var content=instagram?instagramContent(kind,event):content(kind,event);
+        var referral=referral(event,page,time,instagram);
+        var contact=identity(wid,connection,psid,at,instagram);
         var existing=db.query("""
             select id,lead_id,link_state,first_touch::text,first_touch_at
             from conversation where workspace_id=? and connection_id=? and external_thread_id=? for update
             """,(r,n)->new Thread(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),
                 r.getString(4),r.getObject(5,OffsetDateTime.class)),wid,connection,psid).stream().findFirst().orElse(null);
         boolean enquiry=kind==Kind.MESSAGE || kind==Kind.POSTBACK;
-        boolean qualifies=enquiry || (kind==Kind.REFERRAL && existing!=null
+        boolean qualifies=(enquiry && (!instagram || !time.isAfter(receipt))) || (!instagram && kind==Kind.REFERRAL && existing!=null
             && "SHORTLINK".equals(referral.path("source").asText()) && "OPEN_THREAD".equals(referral.path("type").asText()));
         UUID conversation=existing==null?UUID.randomUUID():existing.id;
         // A separate referral can precede the first message or arrive late in a different batch.
         boolean touchEvent=enquiry || kind==Kind.REFERRAL;
         boolean earlier=touchEvent && (existing==null || existing.at==null || at.isBefore(existing.at)
             || (at.isEqual(existing.at) && !referral.isEmpty() && !parse(existing.touch).has("source")));
-        JsonNode touch=earlier ? referral.deepCopy().put("channel",PROVIDER).put("page_id",page)
+        JsonNode touch=earlier ? referral.deepCopy().put("channel",provider).put(assetKey,page)
             : parse(existing==null?null:existing.touch);
-        var choice=choose(wid,contact,existing,enquiry,content.body,page,touch);
+        var choice=choose(wid,contact,existing,enquiry,content.body,page,touch,provider);
         if (existing==null) db.update("""
             insert into conversation(id,workspace_id,connection_id,channel,external_thread_id,external_participant_id,contact_id)
             values(?,?,?,?,?,?,?)
-            """,conversation,wid,connection,PROVIDER,psid,psid,contact);
+            """,conversation,wid,connection,provider,psid,psid,contact);
         db.update("""
             update conversation set lead_id=?,link_state=?,link_reason=case when ? then ? else link_reason end,updated_at=clock_timestamp(),
                 latest_customer_at=greatest(latest_customer_at,?::timestamptz)
@@ -77,41 +93,51 @@ class MessengerIntake {
                 db.update("""
                     update lead set first_touch=?::jsonb,marketing_channel=?,campaign=?
                     where workspace_id=? and id=? and intake_channel=? and intake_asset_id=? and first_touch=?::jsonb
-                    """,touch.toString(),marketing,campaign,wid,choice.lead,PROVIDER,page,existing.touch);
+                    """,touch.toString(),marketing,campaign,wid,choice.lead,provider,page,existing.touch);
         }
 
         UUID id=UUID.randomUUID();
         var metadata=json.createObjectNode().put("event",kind.name());
-        if (message.has("quick_reply")) metadata.set("quick_reply",message.get("quick_reply"));
-        if (event.has("postback")) metadata.put("payload",event.path("postback").path("payload").asText());
-        if (message.has("sticker_id")) metadata.set("sticker_id",message.get("sticker_id"));
+        if (!instagram && message.has("quick_reply")) metadata.set("quick_reply",message.get("quick_reply"));
+        if (!instagram && event.has("postback")) metadata.put("payload",event.path("postback").path("payload").asText());
+        if (!instagram && message.has("sticker_id")) metadata.set("sticker_id",message.get("sticker_id"));
         db.update("""
             insert into conversation_message(id,workspace_id,conversation_id,connection_id,provider,provider_message_id,
                 direction,content_type,body,provider_occurred_at,received_at,lead_id,sender_external_id,recipient_external_id,
                 reply_to_provider_message_id,referral,provider_content,external_reply,delivery_state,unavailable_attachment)
             values(?,?,?,?,?,?,?::message_direction,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?)
-            """,id,wid,conversation,connection,PROVIDER,mid,echo?"OUTBOUND":"INBOUND",content.type,content.body,
+            """,id,wid,conversation,connection,provider,mid,echo?"OUTBOUND":"INBOUND",content.type,content.body,
             at,received,choice.review==null?choice.lead:null,echo?page:psid,echo?psid:page,
             text(message.path("reply_to").path("mid"),255),referral.isEmpty()?null:referral.toString(),
             metadata.toString(),echo,echo?"SENT":null,content.type.equals("UNSUPPORTED"));
-        media.enqueue(wid,conversation,id,connection,message);
+        if (instagram) {
+            String threadId=text(event.path("conversation").path("id"),255);
+            if (threadId!=null) db.update("""
+                update conversation set provider_conversation_id=coalesce(provider_conversation_id,?)
+                where workspace_id=? and id=?
+                """,threadId,wid,conversation);
+            instagramMedia.enqueue(wid,conversation,id,connection,message,content.type);
+        } else media.enqueue(wid,conversation,id,connection,message);
         if (echo) {
-            outbound.externalEcho(wid,connection,psid,mid);
+            if (instagram) instagramOutbound.externalEcho(wid,connection,psid,mid);
+            else outbound.externalEcho(wid,connection,psid,mid);
             return;
         }
-        if (kind==Kind.MESSAGE || kind==Kind.OPTOUT)
+        if (instagram && kind==Kind.MESSAGE)
+            instagramOutbound.inboundPreference(wid,connection,conversation,contact,id,content.body,time);
+        else if (kind==Kind.MESSAGE || kind==Kind.OPTOUT)
             outbound.inboundPreference(wid,connection,conversation,contact,id,kind==Kind.OPTOUT?"STOP":content.body,time);
         if (choice.review!=null) leads.review(wid,conversation,id,contact,choice.review,choice.reason,List.of());
         else if (enquiry && choice.lead!=null)
             db.update("""
                 insert into lead_activity(workspace_id,lead_id,event_type,actor_label,details,occurred_at)
                 values(?,?,'CUSTOMER_MESSAGE_RECEIVED','Customer',
-                    jsonb_build_object('conversationId',?::uuid,'messageId',?::uuid,'channel','FACEBOOK_MESSENGER'),?)
-                """,wid,choice.lead,conversation,id,at);
+                    jsonb_build_object('conversationId',?::uuid,'messageId',?::uuid,'channel',?::text),?)
+                """,wid,choice.lead,conversation,id,provider,at);
         if (enquiry) db.update("update integration_connection set last_inbound_at=clock_timestamp() where id=?",connection);
     }
 
-    private UUID identity(UUID wid,UUID connection,String psid,OffsetDateTime time) {
+    private UUID identity(UUID wid,UUID connection,String psid,OffsetDateTime time,boolean instagram) {
         var matched=db.query("""
             update contact_channel_identity set first_interaction_at=least(first_interaction_at,?),
                 last_interaction_at=greatest(last_interaction_at,?)
@@ -119,7 +145,7 @@ class MessengerIntake {
             """,(r,n)->r.getObject(1,UUID.class),time,time,wid,connection,psid);
         if (!matched.isEmpty()) return matched.getFirst();
         UUID contact=UUID.randomUUID();
-        String fallback="Messenger customer · "+contact.toString().substring(0,6);
+        String fallback=(instagram?"Instagram":"Messenger")+" customer · "+contact.toString().substring(0,6);
         db.update("insert into contact(id,workspace_id,display_name,channel_only) values(?,?,?,true)",contact,wid,fallback);
         db.update("""
             insert into contact_channel_identity(workspace_id,connection_id,contact_id,external_participant_id,
@@ -132,7 +158,7 @@ class MessengerIntake {
     private record Thread(UUID id, UUID lead, String state, String touch, OffsetDateTime at) {}
     private record Choice(UUID lead,String state,String review,String reason) {}
 
-    private Choice choose(UUID wid,UUID contact,Thread existing,boolean enquiry,String body,String page,JsonNode touch) {
+    private Choice choose(UUID wid,UUID contact,Thread existing,boolean enquiry,String body,String page,JsonNode touch,String provider) {
         UUID previous=existing==null?null:existing.lead;
         if (!enquiry) return new Choice(previous,existing==null?"CONTACT_ONLY":existing.state,null,null);
         var opportunities=db.query("""
@@ -145,18 +171,22 @@ class MessengerIntake {
                 "Multiple open opportunities. Select one or create a separate opportunity.");
         if (!opportunities.isEmpty()) return new Choice(previous,"AMBIGUOUS","CLOSED_OPPORTUNITY",
                 "The previous opportunity is closed. Review this enquiry before linking it.");
-        return new Choice(leads.messenger(wid,contact,null,null,body,page,touch),"LINKED",null,null);
+        return new Choice(leads.directMessage(wid,contact,null,null,body,page,touch,provider),"LINKED",null,null);
     }
 
-    private ObjectNode referral(JsonNode event,String page,Instant time) {
+    private ObjectNode referral(JsonNode event,String page,Instant time,boolean instagram) {
         var data=json.createObjectNode();
         JsonNode raw=event.path("referral");
         if (!raw.isObject()) raw=event.path("postback").path("referral");
         if (!raw.isObject()) raw=event.path("message").path("referral");
-        if (!raw.isObject() || raw.isEmpty()) return data;
+        if (instagram) {
+            String story=text(event.path("message").path("reply_to").path("story").path("id"),255);
+            if (story!=null) data.put("story_id",story);
+        }
+        if ((!raw.isObject() || raw.isEmpty()) && data.isEmpty()) return data;
         // Original metadata remains in the encrypted webhook item. Expose a safe projection only.
-        data.put("page_id",page).put("timestamp",time.toString());
-        for (String field:List.of("source","type","ref","ad_id","campaign_id","adset_id","campaign","headline")) {
+        data.put(instagram?"account_id":"page_id",page).put("timestamp",time.toString());
+        for (String field:List.of("source","type","ref","ad_id","campaign_id","adset_id","campaign","headline","flow_id","creative_id")) {
             String value=text(raw.path(field),field.equals("campaign")?200:1000);
             if (value!=null) data.put(field,value);
         }
@@ -164,11 +194,27 @@ class MessengerIntake {
         if (!data.has("adset_id") && raw.hasNonNull("ad_set_id")) data.put("adset_id",text(raw.path("ad_set_id"),255));
         String title=text(raw.path("ads_context_data").path("ad_title"),300);
         if (title!=null) data.put("headline",title);
-        if (data.has("ad_id") || "ADS".equals(data.path("source").asText())) data.put("marketing_channel","Facebook Ads");
+        if (data.has("ad_id") || "ADS".equals(data.path("source").asText())) data.put("marketing_channel",instagram?"Instagram Ads":"Facebook Ads");
         return data;
     }
 
     private record Content(String type,String body) {}
+    private Content instagramContent(Kind kind,JsonNode event) {
+        if (kind==Kind.POSTBACK) return content(kind,event);
+        if (kind==Kind.REFERRAL) return new Content("REFERRAL","Instagram referral");
+        var message=event.path("message");
+        String body=text(message.path("text"),65536);
+        String type=message.path("attachments").path(0).path("type").asText("").toUpperCase(Locale.ROOT);
+        if (message.path("is_unsupported").asBoolean()) return new Content("UNSUPPORTED","This message type is not supported.");
+        if (message.path("reply_to").path("story").isObject()) return new Content("STORY_REPLY",Objects.requireNonNullElse(body,"Story reply"));
+        if (message.has("quick_reply")) return new Content("QUICK_REPLY",Objects.requireNonNullElse(body,"Quick reply"));
+        if (message.has("sticker_id")) type="STICKER";
+        if (InstagramMedia.KINDS.contains(type)) return new Content(type,
+            Objects.requireNonNullElse(body,InstagramMedia.label(type)));
+        if (body!=null) return new Content("TEXT",body);
+        return new Content("UNSUPPORTED","This message type is not supported.");
+    }
+
     private Content content(Kind kind,JsonNode event) {
         if (kind==Kind.POSTBACK) return new Content("POSTBACK",Objects.requireNonNullElse(
             text(event.path("postback").path("title"),1000),"Button selected"));

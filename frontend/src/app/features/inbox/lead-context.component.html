@@ -1,16 +1,18 @@
 @let t = thread();
+@let direct = t.channel === 'FACEBOOK_MESSENGER' || t.channel === 'INSTAGRAM';
 <section>
   <h2>Contact</h2>
   <strong>{{ t.customer }}</strong>
-  @if (t.channel !== 'FACEBOOK_MESSENGER') { <small>{{ t.sender }}</small> }
+  @if (!direct) { <small>{{ t.sender }}</small> }
+  @if (t.channel === 'INSTAGRAM' && t.username) { <small>{{ '@' + t.username }}</small> }
   @if (context()?.lead?.contact?.email; as email) { <small>{{ email }}</small> }
   <small>Received on {{ t.receivingNumber }}</small>
   @if (t.campaign || t.marketingChannel) { <small>{{ t.marketingChannel }} {{ t.campaign }}</small> }
   @if (t.firstTouch && referral(t.firstTouch)) { <small>First touch · {{ referral(t.firstTouch) }}</small> }
-  @if (t.channel === 'FACEBOOK_MESSENGER' && t.linkState === 'AMBIGUOUS') {
+  @if (direct && t.linkState === 'AMBIGUOUS') {
     <p class="mt-2">{{ t.linkReason || 'Check this opportunity match.' }}</p>
     @if (session.can('MANAGE_SALES')) { <a routerLink="/integrations/reviews">Open review queue</a> }
-  } @else if (t.channel === 'FACEBOOK_MESSENGER' && session.can('MANAGE_SALES') && session.admin()) {
+  } @else if (direct && session.can('MANAGE_SALES') && session.admin()) {
     <button type="button" class="btn btn-link btn-sm p-0 mt-2" (click)="editing.set('link')">
       {{ t.leadId ? 'Change linked lead' : 'Link to a lead' }}
     </button>
@@ -23,7 +25,7 @@
   <section>
     <h2>Opportunity</h2>
     <p>{{ t.linkReason || 'No linked lead.' }}</p>
-    @if (t.channel !== 'FACEBOOK_MESSENGER' && session.can('MANAGE_SALES')) { <a routerLink="/integrations/reviews">Open review queue</a> }
+    @if (!direct && session.can('MANAGE_SALES')) { <a routerLink="/integrations/reviews">Open review queue</a> }
   </section>
   <section>
     <h2>Internal notes</h2>

@@ -36,6 +36,7 @@ export interface Health extends Connection {
 }
 
 export interface Failure {
+  replayable?: boolean;
   id: string;
   connectionId?: string;
   provider?: string;

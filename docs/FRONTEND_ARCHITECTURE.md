@@ -15,6 +15,7 @@ The existing Angular CLI application starts once in `frontend/src/main.ts`. The 
 | /unassigned, /assignments | Sales visibility, queue and assigned work. Eligibility and management require server checks |
 | /tasks, /follow-ups, /reminders | Sales visibility, personal work, due filters and durable reminders |
 | /inbox, /inbox/:id | Sales visibility. A child thread leaves the parent list mounted |
+| /integrations/instagram | Workspace administrators authorise, verify and disconnect Page-linked Instagram accounts and inspect channel health |
 | /integrations/messenger | Workspace administrators authorise, select, validate and disconnect Facebook Pages |
 | /integrations/whatsapp | Administrators can connect. MANAGE_SALES permits monitoring |
 | /integrations/webhooks, /integrations/reviews | MANAGE_SALES, failed events, replay and matching |

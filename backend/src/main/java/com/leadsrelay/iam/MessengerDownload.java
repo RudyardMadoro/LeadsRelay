@@ -22,8 +22,13 @@ class MessengerDownload {
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getRawUserInfo()!=null
                     || uri.getRawFragment()!=null || (uri.getPort()!=-1 && uri.getPort()!=443)) return false;
             String host=uri.getHost().toLowerCase(Locale.ROOT);
-            return host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com");
+            return host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com") || host.endsWith(".cdninstagram.com")
+                || (host.equals("lookaside.instagram.com") && uri.getPath().startsWith("/ig_messaging_cdn/"));
         } catch (IllegalArgumentException invalid) { return false; }
+    }
+
+    static class Gone extends MetaGraphClient.GraphFailure {
+        Gone() { super("Attachment expired. Ask for another copy.",false); }
     }
 
     MetaGraphClient.Media download(String url,String kind) {
@@ -36,9 +41,9 @@ class MessengerDownload {
             request.setReadTimeout(10000);
             try {
                 int status=request.getResponseCode();
+                if (status==410) throw new Gone();
                 if (status!=200) throw new MetaGraphClient.GraphFailure(
-                    status==403 || status==404 || status==410 ? "Attachment expired. Ask for another copy." :
-                    "Messenger download unavailable.",status==429 || status>=500 || status==408);
+                    "Attachment download unavailable.",status==429 || status>=500 || status==408);
                 String mime=request.getHeaderField("Content-Type");
                 if (mime==null) throw new MetaGraphClient.GraphFailure("Missing attachment type.",false);
                 mime=mime.split(";",2)[0].strip().toLowerCase(Locale.ROOT);

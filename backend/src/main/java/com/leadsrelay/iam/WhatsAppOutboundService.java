@@ -26,7 +26,11 @@ class WhatsAppOutboundService {
     private final boolean dispatchEnabled;private final int maxAttempts;private final Duration window;private final Duration templateCache;
 
     record Reply(String requestId,String kind,String text,String templateName,String language,Map<String,String> parameters,
-                 String templateVersion) {
+                 String templateVersion,UUID replyToMessageId) {
+        Reply(String requestId,String kind,String text,String templateName,String language,Map<String,String> parameters,
+              String templateVersion) {
+            this(requestId,kind,text,templateName,language,parameters,templateVersion,null);
+        }
         Reply(String requestId,String kind,String text,String templateName,String language,Map<String,String> parameters) {
             this(requestId,kind,text,templateName,language,parameters,null);
         }

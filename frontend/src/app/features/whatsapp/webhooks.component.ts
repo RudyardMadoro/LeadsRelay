@@ -3,16 +3,18 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, map } from 'rxjs';
+import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { StatusBadgeComponent } from '../../shared/components/ui';
 import { WorkDialogComponent } from '../../shared/components/work-dialog.component';
 import { Failure, Health, IntegrationApi } from './integration-api.service';
 
 // Lead Ads and Messenger can share a Page. Prefer the routed connection, and fail closed on ambiguity.
-export function canReplay(failure: Failure, matches: Health[]) {
-  return failure.state === 'QUARANTINED' && matches.length === 1 && matches[0].enabled &&
+export function canReplay(failure: Failure, matches: Health[], admin = false) {
+  return failure.replayable !== false && failure.state === 'QUARANTINED' && matches.length === 1 && matches[0].enabled &&
+    (matches[0].channel !== 'INSTAGRAM' || (admin && matches[0].webhookSubscribed && !!matches[0].verifiedAt)) &&
     (!failure.provider || matches[0].channel === failure.provider) &&
-    ['WHATSAPP_CLOUD', 'FIXTURE', 'FACEBOOK_MESSENGER'].includes(matches[0].channel);
+    ['WHATSAPP_CLOUD', 'FIXTURE', 'FACEBOOK_MESSENGER', 'INSTAGRAM'].includes(matches[0].channel);
 }
 
 @Component({
@@ -22,6 +24,7 @@ export function canReplay(failure: Failure, matches: Health[]) {
   styleUrl: './integrations.scss'
 })
 export class WebhooksComponent {
+  private readonly session = inject(SessionService);
   private readonly api = inject(IntegrationApi);
   private readonly destroyRef = inject(DestroyRef);
   readonly errorMessage = errorMessage;
@@ -31,8 +34,9 @@ export class WebhooksComponent {
         const matches = connections.filter(c => c.assetId === failure.assetId && (!failure.connectionId || c.id === failure.connectionId));
         return {
           ...failure,
-          connection: matches.length === 1 ? matches[0].name + (matches[0].channel === 'FACEBOOK_MESSENGER' ? ' · Messenger' : '') : 'Unconfirmed connection',
-          replayable: canReplay(failure, matches)
+          connection: matches.length === 1 ? matches[0].name +
+            (matches[0].channel === 'INSTAGRAM' ? ' · Instagram' : matches[0].channel === 'FACEBOOK_MESSENGER' ? ' · Messenger' : '') : 'Unconfirmed connection',
+          replayable: canReplay(failure, matches, this.session.admin())
         };
       }))
     )

@@ -10,7 +10,11 @@
           <app-status-badge [status]="thread.status || thread.linkState" />
           @if (thread.unread) { <span class="status-badge">Unread</span> }
         </div>
-        <small class="text-muted">{{thread.receivingNumber}} · {{thread.owner || 'Unassigned'}}</small>
+        @if (thread.channel === 'INSTAGRAM') {
+          <app-instagram-profile [thread]="thread" />
+        } @else {
+          <small class="text-muted">{{thread.receivingNumber}} · {{thread.owner || 'Unassigned'}}</small>
+        }
         <p class="my-1">{{thread.preview || 'No message preview available'}}</p>
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-1">
           <time class="small text-muted">{{thread.latestActivityAt || thread.latestCustomerAt | date:'medium'}}</time>

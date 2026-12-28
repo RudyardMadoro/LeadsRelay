@@ -29,7 +29,13 @@ class OutboundStore {
     }
 
     record Route(UUID conversation, UUID connection, UUID lead, UUID contact, String channel, String provider,
-                 String asset, String participant) {}
+                 String asset, String participant, String linkedPageId) {
+        Route(UUID conversation, UUID connection, UUID lead, UUID contact, String channel, String provider,
+              String asset, String participant) {
+            this(conversation,connection,lead,contact,channel,provider,asset,participant,null);
+        }
+        boolean instagram() { return "INSTAGRAM".equals(provider); }
+    }
     record Content(String kind, String body, String preview, String templateName, String language, String category,
                    Map<String,String> parameters, String templateVersion) {}
     record Attachment(String type, String filename, String mime, byte[] bytes) {}
@@ -37,28 +43,34 @@ class OutboundStore {
     // Call inside the same transaction as the channel's eligibility decision.
     Map<String,Object> enqueue(IamService.Access access, Route c, String requestId, String fingerprint,
                                Content content, Attachment media) {
+        return enqueue(access,c,requestId,fingerprint,content,media,null);
+    }
+
+    Map<String,Object> enqueue(IamService.Access access, Route c, String requestId, String fingerprint,
+                               Content content, Attachment media, String replyToMid) {
         UUID wid=access.workspaceId(),id=UUID.randomUUID(),correlation=UUID.randomUUID(),message=UUID.randomUUID();
         String kind=content.kind,templateName=content.templateName,language=content.language;
         int inserted=db.update("""
             insert into outbound_send(id,workspace_id,conversation_id,connection_id,lead_id,contact_id,rep_membership_id,
               client_request_id,request_fingerprint,correlation_id,kind,body,template_name,template_language,template_category,
-              template_parameters,rendered_preview,recipient_phone,template_fingerprint,recipient_external_id,sending_asset_id)
-            values(?,?,?,?,?,?,?,?,?,?,?::outbound_message_kind,?,?,?,?,?::jsonb,?,?,?,?,?)
+              template_parameters,rendered_preview,recipient_phone,template_fingerprint,recipient_external_id,sending_asset_id,linked_page_id)
+            values(?,?,?,?,?,?,?,?,?,?,?::outbound_message_kind,?,?,?,?,?::jsonb,?,?,?,?,?,?)
             on conflict(workspace_id,client_request_id) do nothing
             """,id,wid,c.conversation,c.connection,c.lead,c.contact,access.membershipId(),requestId,fingerprint,correlation,
                 kind,content.body,templateName,language,content.category,string(content.parameters),content.preview,
-                "WHATSAPP".equals(c.channel)?c.participant:null,content.templateVersion,c.participant,c.asset);
+                "WHATSAPP".equals(c.channel)?c.participant:null,content.templateVersion,c.participant,c.asset,c.linkedPageId);
         if(inserted==0) return existingSend(wid,requestId,access.membershipId(),fingerprint).orElseThrow(this::hidden);
         Instant now=clock.instant();
         String type=media!=null?media.type:"TEMPLATE".equals(kind)?"TEMPLATE":"TEXT";
         db.update("""
             insert into conversation_message(id,workspace_id,conversation_id,connection_id,provider,provider_message_id,direction,
               content_type,body,provider_occurred_at,received_at,rep_membership_id,delivery_state,lead_id,provider_content,
-              outbound_send_id,sender_external_id,recipient_external_id,media_state,media_filename,media_mime_type)
-            values(?,?,?,?,?,?,'OUTBOUND',?,?,?,?,?,'QUEUED',?,?::jsonb,?,?,?,?,?,?)
+              outbound_send_id,sender_external_id,recipient_external_id,media_state,media_filename,media_mime_type,
+              reply_to_provider_message_id)
+            values(?,?,?,?,?,?,'OUTBOUND',?,?,?,?,?,'QUEUED',?,?::jsonb,?,?,?,?,?,?,?)
             """,message,wid,c.conversation,c.connection,c.provider,"pending:"+id,type,content.preview,offset(now),offset(now),
                 access.membershipId(),c.lead,string(map("kind",kind,"templateName",templateName,"language",language)),id,
-                c.asset,c.participant,media==null?"NONE":"AVAILABLE",media==null?null:media.filename,media==null?null:media.mime);
+                c.asset,c.participant,media==null?"NONE":"AVAILABLE",media==null?null:media.filename,media==null?null:media.mime,replyToMid);
         if(media!=null) {
             db.update("""
                 insert into private_attachment(workspace_id,conversation_id,message_id,connection_id,media_id,

@@ -40,6 +40,7 @@ class MessengerOutboundIntegrationTests {
     @Autowired IntegrationService inbox;
     @Autowired MessengerOutboundService messenger;
     @Autowired FacebookWebhookService webhook;
+    @Autowired InstagramWebhookService instagramWebhook;
     @Autowired CredentialCipher cipher;
     @Autowired LeadService leads;
     @Autowired ObjectMapper json;
@@ -243,6 +244,199 @@ class MessengerOutboundIntegrationTests {
         verify(client,times(1)).send(anyString(),anyString(),anyString(),any(),anyString(),anyString(),isNull());
     }
 
+    @Test void instagramIsolatesSameCustomerAndMidAcrossAccountsAndScopesQuotedReplies() throws Exception {
+        Page ig=instagram(page), other=instagram(page()), sibling=instagram(page);
+        UUID thread=dm(ig), otherThread=dm(other), siblingThread=dm(sibling);
+        assertThat(thread).isNotIn(conversation,otherThread,siblingThread);
+        assertThatThrownBy(()->queue(page,otherThread,"forbidden")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->quoted(ig,thread,source(siblingThread),"wrong")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->quoted(ig,thread,source(conversation),"wrong")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->quoted(ig,thread,source(otherThread),"wrong")).isInstanceOf(ApiException.class);
+        var request=quoted(ig,thread,source(thread),"quote");
+        assertThat(quoted(ig,thread,source(thread),"quote")).containsEntry("id",request.get("id"));
+        assertThatThrownBy(()->queue(ig,thread,"quote")).hasMessageContaining("already used");
+        UUID send=(UUID)request.get("id");
+        assertThat(inbox.processOneOutbound(send)).isTrue();
+        assertThat(inbox.processOneOutbound(send)).isFalse();
+        verify(client).verifyInstagramLink("1"+ig.page,"fixture-"+ig.page,ig.page);
+        verify(client).sendInstagram("1"+ig.page,"fixture-"+ig.page,PSID,"Hello 👋",null,"mid.inbound");
+        assertThat(state(request)).isEqualTo("ACCEPTED");
+        assertThat(db.queryForMap("""
+            select s.sending_asset_id,s.linked_page_id,m.reply_to_provider_message_id
+            from outbound_send s join conversation_message m on m.outbound_send_id=s.id where s.id=?
+            """,send)).containsEntry("sending_asset_id",ig.page).containsEntry("linked_page_id","1"+ig.page)
+                .containsEntry("reply_to_provider_message_id","mid.inbound");
+        igEvent(ig,"300",now,"read",Map.of("mid","mid.answer"));
+        igEvent(other,PSID,now,"read",Map.of("mid","mid.answer"));
+        assertThat(state(request)).isEqualTo("ACCEPTED");
+        igEvent(ig,PSID,now,"message",Map.of("is_echo",true,"mid","mid.answer","text","Hello 👋"));
+        assertThat(state(request)).isEqualTo("SENT");
+        igEvent(ig,PSID,now.plusSeconds(2),"read",Map.of("mid","mid.answer"));
+        assertThat(state(request)).isEqualTo("READ");
+        assertThat(db.queryForObject("select count(*) from conversation_message where conversation_id=?",Integer.class,thread)).isEqualTo(2);
+        verifyNoMoreInteractions(client);
+    }
+
+    @Test void instagramCannotStartColdOrExtendTheWindowWithAnEchoOrRead() throws Exception {
+        Page ig=instagram(page);
+        igEvent(ig,PSID,customerAt.minusSeconds(5),"message",Map.of("mid","mid.native","is_echo",true,"text","Native"));
+        UUID thread=db.queryForObject("select id from conversation where connection_id=?",UUID.class,ig.connection);
+        assertThat(inbox.replyEligibility(ig.session,ig.wid,thread,false))
+            .containsEntry("freeFormAllowed",false).containsEntry("windowOpen",false).containsEntry("templateAllowed",false);
+        assertThatThrownBy(()->queue(ig,thread,"cold")).isInstanceOf(ApiException.class);
+        assertThat(dm(ig)).isEqualTo(thread);
+        assertThatThrownBy(()->inbox.queueReply(ig.session,ig.wid,thread,
+            new WhatsAppOutboundService.Reply("template","TEMPLATE",null,"template","en",Map.of())))
+            .isInstanceOf(ApiException.class);
+        igEvent(ig,PSID,now,"message",Map.of("mid","mid.native2","is_echo",true,"text","Native"));
+        igEvent(ig,PSID,now,"read",Map.of("mid","mid.native2"));
+        var expiry=customerAt.plus(Duration.ofHours(24));
+        when(clock.instant()).thenReturn(expiry.minusMillis(1));
+        var pending=queue(ig,thread,"boundary");
+        when(clock.instant()).thenReturn(expiry);
+        assertThat(inbox.processOneOutbound((UUID)pending.get("id"))).isFalse();
+        assertThat(state(pending)).isEqualTo("BLOCKED");
+        assertThatThrownBy(()->queue(ig,thread,"expired")).hasMessageContaining("expired");
+        igEvent(ig,PSID,now,"message",Map.of("mid","mid.new","text","Another question"));
+        assertThat(inbox.replyEligibility(ig.session,ig.wid,thread,false)).containsEntry("freeFormAllowed",true);
+        verifyNoInteractions(client);
+    }
+
+    @Test void instagramRequiresMediaGrantsAndRechecksIdentityAfterUpload() throws Exception {
+        Page ig=instagram(page);
+        UUID thread=dm(ig),target=source(thread);
+        var file=new MockMultipartFile("file","photo.png","image/png",Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        var bad=new MockMultipartFile("file","fake.png","image/png","html".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(()->messenger.queueAttachment(ig.session,ig.wid,thread,"bad",bad)).isInstanceOf(ApiException.class);
+        when(client.uploadInstagram(eq("1"+ig.page),eq("fixture-"+ig.page),any())).thenReturn("attachment");
+        var queued=messenger.queueAttachment(ig.session,ig.wid,thread,"image",file,target);
+        assertThat(inbox.processOneOutbound((UUID)queued.get("id"))).isTrue();
+        verify(client).sendInstagram("1"+ig.page,"fixture-"+ig.page,PSID,"photo.png","attachment","mid.inbound");
+        var waiting=messenger.queueAttachment(ig.session,ig.wid,thread,"second",file);
+        when(client.uploadInstagram(anyString(),anyString(),any())).thenAnswer(i->{
+            db.update("update integration_connection set required_permissions=? where id=?",
+                InstagramAccountClient.REQUIRED.toArray(String[]::new),ig.connection);
+            return "second";
+        });
+        assertThat(inbox.processOneOutbound((UUID)waiting.get("id"))).isFalse();
+        assertThat(state(waiting)).isEqualTo("BLOCKED");
+        assertThat(inbox.replyEligibility(ig.session,ig.wid,thread,false)).containsEntry("attachmentAllowed",false)
+            .containsEntry("freeFormAllowed",true);
+        assertThatThrownBy(()->messenger.queueAttachment(ig.session,ig.wid,thread,"revoked",file)).isInstanceOf(ApiException.class);
+        verify(client,never()).sendInstagram(any(),any(),any(),any(),eq("second"),any());
+    }
+
+    @Test void instagramReadAndEchoCanPrecedeAcceptanceAndUnsendRemovesTheContent() throws Exception {
+        Page ig=instagram(page);
+        UUID thread=dm(ig);
+        var sent=queue(ig,thread,"race");
+        when(client.sendInstagram(any(),any(),any(),any(),any(),any())).thenAnswer(i->{
+            igEvent(ig,PSID,now.plusSeconds(1),"read",Map.of("mid","mid.fast"));
+            igEvent(ig,PSID,now,"message",Map.of("is_echo",true,"mid","mid.fast","text","Hello 👋"));
+            return new MetaGraphClient.SendResult("mid.fast");
+        });
+        assertThat(inbox.processOneOutbound((UUID)sent.get("id"))).isTrue();
+        assertThat(state(sent)).isEqualTo("READ");
+        assertThat(db.queryForObject("select count(*) from conversation_message where conversation_id=?",Integer.class,thread)).isEqualTo(2);
+        var quoted=quoted(ig,thread,source(thread),"deleted-target");
+        igEvent(ig,PSID,now,"message",Map.of("mid","mid.inbound","is_deleted",true));
+        assertThat(inbox.processOneOutbound((UUID)quoted.get("id"))).isFalse();
+        assertThat(state(quoted)).isEqualTo("BLOCKED");
+        igEvent(ig,PSID,now.plusSeconds(2),"message",Map.of("is_echo",true,"mid","mid.fast","is_deleted",true));
+        assertThat(queue(ig,thread,"race").toString()).doesNotContain("Hello");
+    }
+
+    @Test void instagramUncertainSendIsNeverResentAndRateLimitRechecksWithdrawal() throws Exception {
+        Page ig=instagram(page);
+        UUID thread=dm(ig);
+        when(client.sendInstagram(any(),any(),any(),any(),any(),any()))
+            .thenThrow(new MessengerSendClient.Failure(MetaGraphClient.SendOutcome.UNCERTAIN,"UNCONFIRMED","Check history.",0,null))
+            .thenThrow(new MessengerSendClient.Failure(MetaGraphClient.SendOutcome.CONFIRMED_RETRYABLE,"613","Rate limited.",90,"RATE_LIMIT"));
+        var request=queue(ig,thread,"timeout");
+        assertThat(inbox.processOneOutbound((UUID)request.get("id"))).isFalse();
+        assertThat(inbox.processOneOutbound((UUID)request.get("id"))).isFalse();
+        assertThat(queue(ig,thread,"timeout")).containsEntry("state","UNCERTAIN").containsEntry("reviewRequired",true);
+        var retry=queue(ig,thread,"limited");
+        UUID id=(UUID)retry.get("id");
+        assertThat(inbox.processOneOutbound(id)).isFalse();
+        assertThat(state(retry)).isEqualTo("RETRY_SCHEDULED");
+        assertThat(db.queryForObject("select next_attempt_at>=current_timestamp+interval '80 seconds' from outbound_send where id=?",
+            Boolean.class,id)).isTrue();
+        igEvent(ig,PSID,now.minusSeconds(1),"message",Map.of("mid","mid.stop","text","STOP"));
+        db.update("update outbound_send set next_attempt_at=current_timestamp where id=?",id);
+        assertThat(inbox.processOneOutbound(id)).isFalse();
+        assertThat(state(retry)).isEqualTo("BLOCKED");
+        assertThatThrownBy(()->queue(ig,thread,"after-stop")).hasMessageContaining("opted out");
+        inbox.recordMessagingPreference(ig.session,ig.wid,thread,"OPT_IN","INSTAGRAM_ALL","Permission confirmed");
+        assertThat(inbox.replyEligibility(ig.session,ig.wid,thread,false)).containsEntry("freeFormAllowed",true);
+        verify(client,times(2)).sendInstagram(any(),any(),any(),any(),any(),any());
+    }
+
+    @Test void instagramRemotePageRelinkIsDiagnosedBeforeAnyMessageIsPosted() throws Exception {
+        Page ig=instagram(page);
+        UUID thread=dm(ig);
+        var queued=queue(ig,thread,"remote-change");
+        doThrow(new MessengerSendClient.Failure(MetaGraphClient.SendOutcome.CONFIRMED_FAILURE,"ACCOUNT_LINK",
+            "Reconnect Instagram.",0,"CONFIGURATION")).when(client).verifyInstagramLink(any(),any(),any());
+        assertThat(inbox.processOneOutbound((UUID)queued.get("id"))).isFalse();
+        assertThat(state(queued)).isEqualTo("FAILED");
+        assertThat(inbox.replyEligibility(ig.session,ig.wid,thread,false)).containsEntry("freeFormAllowed",false);
+        verify(client,never()).sendInstagram(any(),any(),any(),any(),any(),any());
+    }
+
+    @Test void instagramQueuedReplyCannotFollowAPageChangeOrASuspendedMember() throws Exception {
+        Page ig=instagram(page);
+        UUID thread=dm(ig);
+        var pending=queue(ig,thread,"page-change");
+        db.update("update integration_connection set linked_page_id=? where id=?","2"+ig.page,ig.connection);
+        assertThat(inbox.processOneOutbound((UUID)pending.get("id"))).isFalse();
+        assertThat(state(pending)).isEqualTo("BLOCKED");
+        var rep=rep();
+        UUID lead=db.queryForObject("select lead_id from conversation where id=?",UUID.class,thread);
+        leads.assignOwner(page.session,page.wid,lead,rep.membership,0);
+        var author=inbox.queueReply(rep.token,ig.wid,thread,
+            new WhatsAppOutboundService.Reply("membership","FREE_FORM","Hello",null,null,Map.of()));
+        iam.membershipState(page.session,ig.wid,rep.membership,true,"Access revoked before dispatch");
+        assertThat(inbox.processOneOutbound((UUID)author.get("id"))).isFalse();
+        assertThat(state(author)).isEqualTo("BLOCKED");
+        assertThatThrownBy(()->inbox.replyEligibility(rep.token,ig.wid,thread,false)).isInstanceOf(ApiException.class);
+        db.update("update integration_connection set token_expires_at=current_timestamp-interval '1 day' where id=?",ig.connection);
+        assertThatThrownBy(()->queue(ig,thread,"credential")).hasMessageContaining("Reconnect");
+        verifyNoInteractions(client);
+    }
+
+    private Page instagram(Page workspace) {
+        UUID connection=UUID.randomUUID();
+        String asset=Long.toUnsignedString(connection.getLeastSignificantBits());
+        var grants=new HashSet<>(InstagramAccountClient.REQUIRED);
+        grants.addAll(InstagramAccountClient.MEDIA_PERMISSIONS);
+        db.update("""
+            insert into integration_connection(id,workspace_id,provider,app_environment,environment,external_asset_id,
+                display_name,verification_state,webhook_subscribed,test_ready,verified_at,enabled,secret_ciphertext,
+                meta_app_id,required_permissions,linked_page_id)
+            values(?,?,'INSTAGRAM','primary','SANDBOX',?,'Test Instagram','VERIFIED',true,true,current_timestamp,true,?,
+                '123',?,?)
+            """,connection,workspace.wid,asset,cipher.encrypt("fixture-"+asset),grants.toArray(String[]::new),"1"+asset);
+        when(client.sendInstagram(any(),any(),any(),any(),any(),any())).thenReturn(new MetaGraphClient.SendResult("mid.answer"));
+        return new Page(workspace.wid,connection,asset,workspace.session);
+    }
+
+    private UUID dm(Page ig) throws Exception {
+        igEvent(ig,PSID,customerAt,"message",Map.of("mid","mid.inbound","text","Hello"));
+        return db.queryForObject("select id from conversation where connection_id=?",UUID.class,ig.connection);
+    }
+
+    private UUID source(UUID thread) {
+        return db.queryForObject("select id from conversation_message where conversation_id=? and provider_message_id='mid.inbound'",
+            UUID.class,thread);
+    }
+
+    private Map<String,Object> quoted(Page p,UUID thread,UUID message,String key) {
+        return inbox.queueReply(p.session,p.wid,thread,
+            new WhatsAppOutboundService.Reply(key,"FREE_FORM","Hello 👋",null,null,Map.of(),null,message));
+    }
+
     private Page page() {
         String suffix=UUID.randomUUID().toString().substring(0,8),email=suffix+"@test.local";
         var created=iam.bootstrap("test-bootstrap","Messenger "+suffix,"messenger-"+suffix,email,"Admin",PASSWORD);
@@ -276,13 +470,23 @@ class MessengerOutboundIntegrationTests {
     }
 
     private void event(Page p,String participant,Instant at,String type,Map<String,?> data) throws Exception {
+        event(p,participant,at,type,data,false);
+    }
+
+    private void igEvent(Page p,String participant,Instant at,String type,Map<String,?> data) throws Exception {
+        event(p,participant,at,type,data,true);
+    }
+
+    private void event(Page p,String participant,Instant at,String type,Map<String,?> data,boolean instagram) throws Exception {
         boolean echo=Boolean.TRUE.equals(data.get("is_echo"));
         var event=Map.of("sender",Map.of("id",echo?p.page:participant),"recipient",Map.of("id",echo?participant:p.page),
             "timestamp",at.toEpochMilli(),type,data);
-        byte[] body=json.writeValueAsBytes(Map.of("object","page","entry",List.of(Map.of("id",p.page,"messaging",List.of(event)))));
+        byte[] body=json.writeValueAsBytes(Map.of("object",instagram?"instagram":"page",
+            "entry",List.of(Map.of("id",p.page,"messaging",List.of(event)))));
         var mac=Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec("test-meta-secret".getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
-        var receipt=webhook.receive("sha256="+HexFormat.of().formatHex(mac.doFinal(body)),body);
+        String signature="sha256="+HexFormat.of().formatHex(mac.doFinal(body));
+        var receipt=instagram?instagramWebhook.receive(signature,body):webhook.receive(signature,body);
         if(receipt.accepted()==1) {
             UUID item=db.queryForObject("select id from webhook_item where receipt_id=?",UUID.class,receipt.receiptId());
             assertThat(inbox.processOne(item)).isTrue();

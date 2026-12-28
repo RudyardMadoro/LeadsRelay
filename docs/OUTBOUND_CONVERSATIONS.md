@@ -1,5 +1,7 @@
 # Starting a WhatsApp conversation
 
+For [Instagram professional messaging](PHASE_12_INSTAGRAM_MESSAGING.md), the same entry points can open a linked Instagram conversation. Eligible replies use that conversation's verified account and customer identity. WhatsApp initiation and templates remain specific to WhatsApp.
+
 ## What changed
 
 Previously the WhatsApp webhook created the identity and conversation. The reply endpoint required an existing thread and linked opportunity. The inbox sorted on customer activity alone, so a first outbound message had no useful place in the list. Consent entry also depended on an existing conversation.

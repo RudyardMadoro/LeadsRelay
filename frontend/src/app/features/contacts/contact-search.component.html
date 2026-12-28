@@ -1,6 +1,6 @@
 <label class="w-100">
   <span class="form-label">Search contacts</span>
-  <input class="form-control" type="search" [formControl]="search" placeholder="Name, company, email or phone" autocomplete="off">
+  <input class="form-control" type="search" [formControl]="search" placeholder="Name, company, email, phone or Instagram username" autocomplete="off">
 </label>
 @if (error()) { <p role="alert" class="alert alert-danger mt-3">{{error()}}</p> }
 @if (loading()) { <div role="status" class="skeleton mt-3" aria-label="Searching contacts"></div> }
@@ -17,6 +17,7 @@
         <strong>{{person.displayName}}</strong>
         @if (person.companyName) { <small>{{person.companyName}}</small> }
         <small>{{person.email}}{{person.email && person.phone ? ' · ' : ''}}{{person.phone}}</small>
+        @if (person.instagramUsername) { <small>Instagram · {{ '@' + person.instagramUsername }} (unverified)</small> }
       </span>
       <i class="ti ti-chevron-right" aria-hidden="true"></i>
     </button>

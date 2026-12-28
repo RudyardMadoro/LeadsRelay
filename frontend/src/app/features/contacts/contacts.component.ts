@@ -7,13 +7,14 @@ import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
 import { ConversationLauncherComponent } from '../inbox/conversation-launcher.component';
+import { InstagramThreadsComponent } from '../inbox/instagram-threads.component';
 import { LeadApi } from '../leads/lead-api.service';
 import { LeadContact, RelatedLead } from '../leads/lead.models';
 import { ContactSearchComponent } from './contact-search.component';
 
 @Component({
   selector: 'app-contacts',
-  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent, ConversationLauncherComponent],
+  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent, ConversationLauncherComponent, InstagramThreadsComponent],
   templateUrl: './contacts.component.html'
 })
 export class ContactsComponent {
