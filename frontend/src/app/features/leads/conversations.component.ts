@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/workspace/workspace-api';
@@ -10,7 +10,7 @@ import { stageTitle } from './lead.models';
 
 @Component({
   selector: 'app-lead-conversations',
-  imports: [RouterLink, DatePipe, StatusBadgeComponent, InstagramProfileComponent],
+  imports: [RouterLink, WorkspaceDatePipe, StatusBadgeComponent, InstagramProfileComponent],
   templateUrl: './conversations.component.html'
 })
 export class ConversationsComponent {

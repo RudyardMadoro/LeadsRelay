@@ -83,9 +83,9 @@
             <dt>Webhook</dt><dd>{{ page.webhookSubscribed ? 'Subscribed' : 'Unconfirmed' }}</dd>
             <dt>Test</dt><dd>{{ state(page) === 'VERIFIED' && page.testReady ? 'Ready' : 'Not ready' }}</dd>
             <dt>Production</dt><dd>{{ state(page) === 'VERIFIED' && page.productionReady ? 'Ready' : 'Not ready' }}</dd>
-            <dt>Last check</dt><dd>{{ (page.verifiedAt | date:'medium') || 'Never' }}</dd>
-            <dt>Last event</dt><dd>{{ (page.lastSuccessAt | date:'medium') || 'None processed' }}</dd>
-            <dt>Last reply</dt><dd>{{ (page.lastOutboundAt | date:'medium') || 'None accepted' }}</dd>
+            <dt>Last check</dt><dd>{{ (page.verifiedAt | workspaceDate:'medium') || 'Never' }}</dd>
+            <dt>Last event</dt><dd>{{ (page.lastSuccessAt | workspaceDate:'medium') || 'None processed' }}</dd>
+            <dt>Last reply</dt><dd>{{ (page.lastOutboundAt | workspaceDate:'medium') || 'None accepted' }}</dd>
           </dl>
           <div class="counts">
             <small><strong>{{ page.eventCount }}</strong>Events</small>
@@ -104,10 +104,10 @@
               <dt>App</dt><dd>{{ page.appId }} · {{ page.apiVersion }}</dd>
               <dt>Permissions</dt><dd>{{ page.permissions.join(', ') || 'None verified' }}</dd>
               <dt>Fields</dt><dd>{{ page.webhookFields.join(', ') || 'None verified' }}</dd>
-              <dt>Connected by</dt><dd>{{ page.connectedBy }} · {{ page.connectedAt | date:'medium' }}</dd>
-              <dt>Token expires</dt><dd>{{ (page.tokenExpiresAt | date:'medium') || 'Unknown' }}</dd>
-              <dt>Last receipt</dt><dd>{{ (page.lastReceiptAt | date:'medium') || 'None recorded' }}</dd>
-              <dt>Last error</dt><dd>{{ (page.lastFailureAt | date:'medium') || 'None recorded' }}</dd>
+              <dt>Connected by</dt><dd>{{ page.connectedBy }} · {{ page.connectedAt | workspaceDate:'medium' }}</dd>
+              <dt>Token expires</dt><dd>{{ (page.tokenExpiresAt | workspaceDate:'medium') || 'Unknown' }}</dd>
+              <dt>Last receipt</dt><dd>{{ (page.lastReceiptAt | workspaceDate:'medium') || 'None recorded' }}</dd>
+              <dt>Last error</dt><dd>{{ (page.lastFailureAt | workspaceDate:'medium') || 'None recorded' }}</dd>
             </dl>
           </details>
           <div class="d-flex flex-wrap gap-3">

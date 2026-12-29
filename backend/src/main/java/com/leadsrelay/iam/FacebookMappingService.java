@@ -29,8 +29,10 @@ class FacebookMappingService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final IamService iam;
+    private final LeadFields leadFields;
 
-    FacebookMappingService(JdbcTemplate db, ObjectMapper json, IamService iam) {
+    FacebookMappingService(JdbcTemplate db, ObjectMapper json, IamService iam, LeadFields leadFields) {
+        this.leadFields=leadFields;
         this.db = db;
         this.json = json;
         this.iam = iam;
@@ -89,6 +91,7 @@ class FacebookMappingService {
     @Transactional
     public Editor save(String token, UUID wid, UUID id, Configuration config, boolean activate) {
         var actor = admin(token,wid);
+        if (activate) db.queryForObject("select id from workspace where id=? for key share",UUID.class,wid);
         var form = form(wid,id,true);
         if (!bounded(config)) throw invalid("Supply a bounded form mapping configuration.");
         int previous = db.queryForObject("select coalesce(max(revision),0) from facebook_form_mapping_version where workspace_id=? and form_id=?",
@@ -170,12 +173,9 @@ class FacebookMappingService {
             throw invalid("Provide up to 255 nonblank options only for select fields.");
         options = options.stream().map(String::trim).toList();
         if (options.size() != new HashSet<>(options).size()) throw invalid("Options must be distinct.");
-        UUID id = UUID.randomUUID();
-        int count = db.update("""
-            insert into workspace_custom_field(id,workspace_id,label,field_type,options)
-            values(?,?,?,?,?::jsonb) on conflict do nothing
-            """,id,wid,input.label().trim(),input.type().name(),encode(options));
-        if (count == 0) throw conflict("A field with this label already exists.");
+        var field=leadFields.save(token,wid,new LeadFields.Field(null,0,"field_"+UUID.randomUUID().toString().replace("-",""),
+            input.label(),"",input.type(),options,null,false,0,false,List.of(),List.of(),null,null,null));
+        UUID id=field.id();
         iam.audit(wid,actor.user().id(),"CUSTOM_FIELD_CREATED","workspace_custom_field",id,Map.of("type",input.type()),null);
         return new CustomField(id,input.label().trim(),input.type(),options);
     }

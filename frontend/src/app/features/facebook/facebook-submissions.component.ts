@@ -1,10 +1,11 @@
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import {CommonModule} from '@angular/common';
 import {Component, EventEmitter, Input, OnChanges, Output} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {FacebookFilters, FacebookView, NamedId, PageResult, Submission, SubmissionDetail} from './facebook-api';
 import {FacebookAnswersComponent} from './facebook-source.component';
 
-@Component({selector:'app-facebook-submissions',standalone:true,imports:[CommonModule,FormsModule,FacebookAnswersComponent],
+@Component({selector:'app-facebook-submissions',standalone:true,imports:[WorkspaceDatePipe,CommonModule,FormsModule,FacebookAnswersComponent],
   templateUrl:'./facebook-submissions.component.html',styleUrl:'./facebook.component.css'})
 export class FacebookSubmissionsComponent extends FacebookView implements OnChanges {
   @Input() reviewOnly = false;

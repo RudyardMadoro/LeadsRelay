@@ -214,6 +214,8 @@ describe('Shared inbox', () => {
       const detail = leads + lead.id;
       const activity = detail + '/activity?page=0&size=10';
       const empty = {items: [], total: 0, page: 0, size: 10};
+      http.expectOne('/api/workspaces/west/settings/lead-schema')
+        .flush({services:[lead.service],fields:[],pipelines:[],defaultPipelineId:'sales'});
       http.expectOne(detail).flush(lead);
       http.expectOne(activity).flush(empty);
       route.detectChanges();

@@ -3,7 +3,7 @@ import { LeadApi, LeadFilters } from './lead-api.service';
 import { Lead, localDate } from './lead.models';
 
 export const blankFilters = {
-  search: '', status: '', serviceId: '', intakeSource: '', campaign: '', assignedToMe: '',
+  pipelineId: '', stageId: '', customFieldId: '', customValue: '', search: '', status: '', serviceId: '', intakeSource: '', campaign: '', assignedToMe: '',
   pageId: '', formId: '', submittedFrom: '', submittedTo: '',
   createdFrom: '', createdTo: '', representative: '', sort: ''
 };
@@ -16,6 +16,7 @@ export function needsLocalProjection(f: ListCriteria) {
 
 export function requestFilters(f: ListCriteria): LeadFilters {
   return {
+    pipelineId:f.pipelineId,stageId:f.stageId,customFieldId:f.customFieldId,customValue:f.customValue,
     search: f.search, status: f.status, serviceId: f.serviceId, intakeSource: f.intakeSource,
     campaign: f.campaign, assignedToMe: f.assignedToMe === 'true',
     pageId: f.pageId, formId: f.formId, submittedFrom: f.submittedFrom, submittedTo: f.submittedTo
@@ -36,14 +37,15 @@ export function fullProjection(api: LeadApi, f: ListCriteria) {
       }, [] as Lead[])
     );
   }
-  return api.pipeline({search: f.search, serviceId: f.serviceId, intakeSource: f.intakeSource, campaign: f.campaign})
+  return api.pipeline({pipelineId:f.pipelineId, stageId:f.stageId,customFieldId:f.customFieldId,customValue:f.customValue,
+    search: f.search, serviceId: f.serviceId, intakeSource: f.intakeSource, campaign: f.campaign})
     .pipe(map(result => result.stages.filter(stage => !f.status || stage.id === f.status).flatMap(stage => stage.items)));
 }
 
-export function project(leads: Lead[], f: ListCriteria, page: number) {
+export function project(leads: Lead[], f: ListCriteria, page: number, timeZone?: string) {
   const representative = f.representative.trim().toLocaleLowerCase();
   const filtered = leads.filter(lead => {
-    const date = localDate(new Date(lead.createdAt));
+    const date = localDate(new Date(lead.createdAt), timeZone);
     if ((f.createdFrom && date < f.createdFrom) || (f.createdTo && date > f.createdTo)) return false;
     return !representative || [lead.primaryOwner, ...lead.collaborators].some(rep =>
       rep?.displayName.toLocaleLowerCase().includes(representative));

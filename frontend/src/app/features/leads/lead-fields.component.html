@@ -1,0 +1,37 @@
+@for (f of fields(); track f.id) {
+  <label>{{f.label}}{{required(f,stage()) ? ' *' : ''}}
+    @switch (f.type) {
+      @case ('LONG_TEXT') {
+        <textarea class="form-control" rows="3" [maxlength]="limit(f)" [(ngModel)]="values()[f.id]"></textarea>
+      }
+      @case ('BOOLEAN') {
+        <select class="form-select" [(ngModel)]="values()[f.id]">
+          <option [ngValue]="null">Choose…</option><option [ngValue]="true">Yes</option><option [ngValue]="false">No</option>
+        </select>
+      }
+      @case ('SINGLE_SELECT') {
+        <select class="form-select" [(ngModel)]="values()[f.id]">
+          <option [ngValue]="null">Choose…</option>
+          @for (option of f.options; track option) { <option [value]="option">{{option}}</option> }
+        </select>
+      }
+      @case ('MULTI_SELECT') {
+        <select multiple class="form-select" [(ngModel)]="values()[f.id]">
+          @for (option of f.options; track option) { <option [value]="option">{{option}}</option> }
+        </select>
+        <small>Select one or more options.</small>
+      }
+      @case ('DATE') { <input type="date" class="form-control" [(ngModel)]="values()[f.id]"> }
+      @default {
+        @if (['NUMBER','DECIMAL','CURRENCY'].includes(f.type)) {
+          <input type="number" step="any" class="form-control" [attr.min]="f.min" [attr.max]="f.max" [(ngModel)]="values()[f.id]">
+        } @else {
+          <input [type]="f.type === 'EMAIL' ? 'email' : f.type === 'PHONE' ? 'tel' : 'text'"
+            class="form-control" [maxlength]="limit(f)" [(ngModel)]="values()[f.id]">
+        }
+      }
+    }
+    @if (f.description) { <small>{{f.description}}</small> }
+    @if (attempted() && error(f,values()[f.id],stage()); as issue) { <small class="text-danger">{{issue}}</small> }
+  </label>
+}

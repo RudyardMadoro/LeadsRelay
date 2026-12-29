@@ -6,6 +6,7 @@ import { firstValueFrom, Subject } from 'rxjs';
 export interface Membership {
   workspaceId: string;
   workspaceName: string;
+  timezone?: string;
   role: string;
   status: string;
   permissions: string[];
@@ -35,6 +36,12 @@ export class SessionService {
 
   can(permission: string): boolean {
     return !!this.membership()?.permissions.includes(permission);
+  }
+
+  updateWorkspace(workspaceName: string, timezone: string) {
+    const current = this.workspaceId();
+    this.identity.update(me => me && {...me, memberships: me.memberships.map(m =>
+      m.workspaceId === current ? {...m, workspaceName, timezone} : m)});
   }
 
   async restore() {

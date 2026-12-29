@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -19,7 +19,7 @@ export function canReplay(failure: Failure, matches: Health[], admin = false) {
 
 @Component({
   selector: 'app-webhooks',
-  imports: [DatePipe, ReactiveFormsModule, StatusBadgeComponent, WorkDialogComponent],
+  imports: [WorkspaceDatePipe, ReactiveFormsModule, StatusBadgeComponent, WorkDialogComponent],
   templateUrl: './webhooks.component.html',
   styleUrl: './integrations.scss'
 })

@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../../shared/utilities/workspace-date.pipe';
 import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -17,7 +17,7 @@ import { TemplateComposerComponent, TemplateDraft } from './template-composer.co
 
 @Component({
   selector: 'app-start-conversation-dialog',
-  imports: [DatePipe, RouterLink, ReactiveFormsModule, AvatarComponent, WorkDialogComponent, ConsentFormComponent,
+  imports: [WorkspaceDatePipe, RouterLink, ReactiveFormsModule, AvatarComponent, WorkDialogComponent, ConsentFormComponent,
     RecipientSearchComponent, TemplateComposerComponent, InstagramThreadsComponent],
   templateUrl: './start-conversation-dialog.component.html',
   styleUrl: './start-conversation-dialog.component.scss'

@@ -4,10 +4,17 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { WorkDialogComponent } from '../../shared/components/work-dialog.component';
+import { PipelineDefinition } from './lead-schema';
 import { LeadApi } from './lead-api.service';
 import { Lead, nextStages, stageTitle, terminal, WorkflowChange } from './lead.models';
 
-export function destinations(status: string) {
+export function destinations(status: string, pipeline?: PipelineDefinition, stageId?: string) {
+  if (pipeline && stageId) {
+    if (pipeline.archived) return [];
+    if (terminal(status)) return ['REOPEN'];
+    const current = pipeline.stages.find(s => s.id === stageId);
+    return pipeline.stages.filter(s => !s.archived && current?.allowedTransitions.includes(s.id)).map(s => s.id);
+  }
   return terminal(status) ? ['REOPEN'] : [...(nextStages[status] ?? []), 'WON', 'LOST'];
 }
 
@@ -21,6 +28,8 @@ export class TransitionComponent implements OnInit {
   private readonly destroy = inject(DestroyRef);
   readonly lead = input.required<Lead>();
   readonly target = input('');
+  readonly pipeline = input<PipelineDefinition>();
+  readonly config = signal<PipelineDefinition | undefined>(undefined);
   readonly saved = output<Lead>();
   readonly dismissed = output<void>();
   readonly refresh = output<void>();
@@ -33,7 +42,27 @@ export class TransitionComponent implements OnInit {
 
   ngOnInit() {
     const lead = this.lead();
-    this.choices = destinations(lead.status);
+    if (lead.pipelineId && !this.pipeline()) {
+      this.busy.set(true);
+      this.api.schema().pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: schema => {
+          this.busy.set(false);
+          this.configure(schema.pipelines.find(p => p.id === lead.pipelineId));
+        },
+        error: err => {
+          this.busy.set(false);
+          this.stale.set(true);
+          this.error.set(errorMessage(err));
+        }
+      });
+    } else this.configure(this.pipeline());
+  }
+
+  configure(pipeline?: PipelineDefinition) {
+    const lead = this.lead();
+    this.config.set(pipeline);
+    this.choices = lead.pipelineId && !pipeline ? [] : destinations(lead.status, pipeline, lead.stageId);
+    if (!this.choices.length) this.error.set('No transitions available. Check the pipeline configuration.');
     this.form.reset({
       qualification: lead.qualificationSummary || '',
       destination: this.target() || (this.choices.length === 1 ? this.choices[0] : '')
@@ -41,8 +70,10 @@ export class TransitionComponent implements OnInit {
   }
 
   get destination() { return this.form.controls.destination.value; }
-  get needsReason() { return this.destination === 'LOST' || this.destination === 'REOPEN'; }
-  get needsQualification() { return ['QUALIFIED','PROPOSAL_SENT','WON'].includes(this.destination); }
+  stage(id: string) { return this.config()?.stages.find(s => s.id === id); }
+  get category() { return this.stage(this.destination)?.category || this.destination; }
+  get needsReason() { return this.category === 'LOST' || this.category === 'REOPEN'; }
+  get needsQualification() { return this.stage(this.destination)?.qualificationRequired ?? ['QUALIFIED','PROPOSAL_SENT','WON'].includes(this.destination); }
 
   submit() {
     if (this.busy() || this.stale()) return;
@@ -61,8 +92,9 @@ export class TransitionComponent implements OnInit {
     }
     const qualificationSummary = qualification.trim();
     const change: WorkflowChange = this.needsReason
-      ? {action: destination === 'REOPEN' ? 'reopen' : 'lost', reason: reason.trim()}
-      : destination === 'WON' ? {action: 'won', qualificationSummary}
+      ? {action: this.category === 'REOPEN' ? 'reopen' : 'lost', reason: reason.trim(),
+          ...(this.config() && qualificationSummary ? {qualificationSummary} : {})}
+      : this.category === 'WON' ? {action: 'won', qualificationSummary}
         : {action: 'stage', stage: destination, qualificationSummary};
     this.busy.set(true);
     this.error.set('');

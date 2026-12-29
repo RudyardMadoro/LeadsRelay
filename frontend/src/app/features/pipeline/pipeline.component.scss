@@ -21,9 +21,11 @@ h2 {
 .PROPOSAL_SENT h2::before { background:var(--warning); }
 .WON h2::before { background:var(--success); }
 .LOST h2::before { background:var(--danger); }
+.board section h2::before {background:var(--stage-colour,var(--accent))}
 article {
   padding:.9rem; gap:.25rem;
-  & + article { margin-top:.6rem; }
+  & + .board section h2::before {background:var(--stage-colour,var(--accent))}
+article { margin-top:.6rem; }
   &[draggable=true] {cursor:grab;}
   &:hover { border-color:var(--primary); }
 }

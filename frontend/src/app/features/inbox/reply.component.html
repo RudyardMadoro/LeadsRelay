@@ -15,10 +15,10 @@
       @if (e.dispatchPaused) { Outbound dispatch is paused by the operator }
       @else if (e.optedOut) { This contact has opted out of {{ instagram() ? 'Instagram replies on this account' : messenger() ? 'Messenger replies on this Page' : 'WhatsApp messages' }} }
       @else if (direct()) {
-        @if (e.freeFormAllowed) { You can reply until {{ e.windowExpiresAt | date:'short' }} }
+        @if (e.freeFormAllowed) { You can reply until {{ e.windowExpiresAt | workspaceDate:'short' }} }
         @else { {{ e.reasons[0] || channel() + ' replies are unavailable.' }} }
       }
-      @else if (e.windowOpen) { Free-form window closes {{ e.windowExpiresAt | date:'short' }} }
+      @else if (e.windowOpen) { Free-form window closes {{ e.windowExpiresAt | workspaceDate:'short' }} }
       @else { Service window closed · Approved template required }
     </small>
     <button type="button" class="btn btn-sm btn-light" (click)="check(true)" [disabled]="busy()" title="Refresh reply rules" aria-label="Refresh reply rules">
@@ -28,7 +28,7 @@
   <details>
     <summary>Sending from {{ e.sendingNumber }} · Reply rules &amp; consent</summary>
     @if (direct()) { <small>Replies require a qualifying customer interaction in the last 24 hours.</small> }
-    @else if (e.windowOpen) { <small>Service window open until {{ e.windowExpiresAt | date:'medium' }}</small> }
+    @else if (e.windowOpen) { <small>Service window open until {{ e.windowExpiresAt | workspaceDate:'medium' }}</small> }
     @else { <small>Outside the customer-service window. Only eligible approved templates can be sent.</small> }
     <ul class="ps-3">
       @for (reason of e.reasons; track reason) { <li>{{ reason }}</li> }

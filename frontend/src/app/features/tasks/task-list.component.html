@@ -34,9 +34,9 @@
         <button class="btn btn-sm btn-link text-danger" [disabled]="saving()" (click)="cancel.set(task)">Cancel</button>
       </div>
     } @else if (task.completedAt) {
-      <small>Completed by {{ task.completedByLabel }} · {{ task.completedAt | date:'medium' }}</small>
+      <small>Completed by {{ task.completedByLabel }} · {{ task.completedAt | workspaceDate:'medium' }}</small>
     } @else {
-      <small>Cancelled {{ task.cancelledAt | date:'medium' }}</small>
+      <small>Cancelled {{ task.cancelledAt | workspaceDate:'medium' }}</small>
     }
   </article>
 } @empty {

@@ -53,9 +53,19 @@ public class IntegrationService {
   }));}catch(ApiException e){throw e;}catch(Exception e){log.error("webhook.persistence_failed provider=FIXTURE type={}",e.getClass().getSimpleName());throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"DURABLE_STORAGE_FAILED","Webhook could not be stored; retry delivery");}
  }
 
+ // Paused channels keep the signed, deduplicated item pending. Delivery, consent,
+ // deletion and read events still reconcile messages sent before the pause.
+ private static final String CHANNEL_ACTIVE="""
+    and (provider='FIXTURE' or
+        (provider='WHATSAPP_CLOUD' and item_payload->>'kind'='STATUS') or
+        (provider in ('INSTAGRAM','FACEBOOK_MESSENGER') and item_payload->>'type' not in ('MESSAGE','POSTBACK','REFERRAL')) or
+        exists(select from workspace w where w.id=webhook_item.workspace_id and
+            (case when webhook_item.provider='WHATSAPP_CLOUD' then 'WHATSAPP' else webhook_item.provider end)=any(w.enabled_channels)))
+    """;
+
  public int processDue(){
   db.update("update webhook_item set state='RETRY_SCHEDULED',next_attempt_at=current_timestamp,failure_reason='Recovered interrupted processing' where state='PROCESSING' and processing_started_at<current_timestamp-interval '5 minutes'");
-  var ids=db.query("select id from webhook_item where state in('PENDING','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp order by created_at,id limit 50",(r,n)->r.getObject(1,UUID.class));
+  var ids=db.query("select id from webhook_item where state in('PENDING','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp "+CHANNEL_ACTIVE+" order by created_at,id limit 50",(r,n)->r.getObject(1,UUID.class));
   int completed=0; for(UUID id:ids)if(processOne(id))completed++; return completed;
  }
 
@@ -87,8 +97,8 @@ public class IntegrationService {
  private Item claim(UUID id) {
   return db.query("""
     select workspace_id,connection_id,item_payload::text,attempt_count,provider from webhook_item
-    where id=? and state in('PENDING','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp for update skip locked
-    """,(r,n)->new Item(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getInt(4)+1,r.getString(5)),id)
+    where id=? and state in('PENDING','RETRY_SCHEDULED') and next_attempt_at<=current_timestamp
+    """+CHANNEL_ACTIVE+" for update skip locked",(r,n)->new Item(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getInt(4)+1,r.getString(5)),id)
     .stream().findFirst().orElse(null);
  }
 

@@ -21,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class IamService {
     public static final String COOKIE = "LR_SESSION";
     private static final Set<String> ROLES = Set.of("WORKSPACE_ADMIN","SALES_MANAGER","SALES_REPRESENTATIVE","REPORTING_VIEWER");
-    private static final Set<String> DELEGATIONS = Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","EXPORT_DATA");
+    private static final Set<String> DELEGATIONS = Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","EXPORT_DATA",
+        "VIEW_SETTINGS","MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES","MANAGE_ROUTING",
+        "PREVIEW_ROUTING","MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY");
     private final JdbcTemplate db; private final PasswordEncoder passwords; private final ObjectMapper json;
     private final SecureRandom random = new SecureRandom(); private final String bootstrapSecret; private final long sessionHours; private final long inviteHours;
     IamService(JdbcTemplate db, PasswordEncoder passwords, ObjectMapper json,
@@ -66,13 +68,15 @@ public class IamService {
         var result=db.query("select u.id,u.email,u.display_name from user_session s join app_user u on u.id=s.user_id where s.token_hash=? and s.revoked_at is null and s.expires_at>current_timestamp",
             (rs,n)->new Identity(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3)),hash(raw));
         if(result.isEmpty()) throw unauthenticated();
-        db.update("update user_session set last_seen_at=current_timestamp where token_hash=?",hash(raw)); return result.getFirst();
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+            db.update("update user_session set last_seen_at=current_timestamp where token_hash=?",hash(raw));
+        return result.getFirst();
     }
 
     public Map<String,Object> me(String raw) {
         Identity u=identity(raw);
-        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id) from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
-            (rs,n)->Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7)),u.id());
+        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id),w.timezone from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
+            (rs,n)->Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7),"timezone",rs.getString(8)),u.id());
         UUID active=db.queryForObject("select active_workspace_id from user_session where token_hash=?",UUID.class,hash(raw));
         return Map.of("user",Map.of("id",u.id(),"email",u.email(),"displayName",u.name()),"activeWorkspaceId",active==null?"":active,"memberships",memberships);
     }
@@ -107,8 +111,46 @@ public class IamService {
         audit(wid,a.user.id(),"TEAM_CREATED","team",id,Map.of("name",name),null); return Map.of("id",id,"name",name);
     }
     @Transactional public void renameTeam(String raw,UUID wid,UUID id,String name) { Access a=require(raw,wid,"MANAGE_TEAMS"); int n=db.update("update team set name=?,updated_at=current_timestamp where workspace_id=? and id=? and archived_at is null",name.trim(),wid,id); if(n==0)throw hidden(); audit(wid,a.user.id(),"TEAM_RENAMED","team",id,Map.of("name",name),null); }
-    @Transactional public void archiveTeam(String raw,UUID wid,UUID id,String reason) { Access a=require(raw,wid,"MANAGE_TEAMS"); int n=db.update("update team set archived_at=current_timestamp,updated_at=current_timestamp where workspace_id=? and id=? and archived_at is null",wid,id); if(n==0)throw hidden(); db.update("update lead set queue_team_id=null,unassigned_reason='Queue team was archived',updated_at=current_timestamp,version=version+1 where workspace_id=? and queue_team_id=? and unassigned_since is not null",wid,id); audit(wid,a.user.id(),"TEAM_ARCHIVED","team",id,Map.of("archived",true),reason); }
-    public List<Map<String,Object>> teams(String raw,UUID wid){require(raw,wid,"MANAGE_TEAMS"); return db.query("select id,name,archived_at from team where workspace_id=? order by archived_at nulls first,name",(rs,n)->{var m=new LinkedHashMap<String,Object>();m.put("id",rs.getObject(1,UUID.class));m.put("name",rs.getString(2));m.put("archivedAt",rs.getObject(3));return m;},wid);}
+    @Transactional public void archiveTeam(String raw,UUID wid,UUID id,String reason) { Access a=require(raw,wid,"MANAGE_TEAMS");
+        lockWorkspace(wid);
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select from workspace where id=? and ? in (intake_team_id,fallback_team_id))
+                or exists(select from service_team where workspace_id=? and team_id=?)
+                or exists(select from escalation_policy where workspace_id=? and team_id=? and enabled)
+            """,Boolean.class,wid,id,wid,id,wid,id)))
+            throw conflict("Remove this team from default queues, service eligibility and escalation policies before archiving.");
+        int n=db.update("update team set archived_at=current_timestamp,updated_at=current_timestamp where workspace_id=? and id=? and archived_at is null",wid,id); if(n==0)throw hidden(); db.update("update lead set queue_team_id=null,unassigned_reason='Queue team was archived',updated_at=current_timestamp,version=version+1 where workspace_id=? and queue_team_id=? and unassigned_since is not null",wid,id); audit(wid,a.user.id(),"TEAM_ARCHIVED","team",id,Map.of("archived",true),reason); }
+    public List<Map<String,Object>> teams(String raw,UUID wid) {
+        Access actor=require(raw,wid,"MANAGE_TEAMS");
+        boolean roster=actor.permissions.contains("MANAGE_USERS");
+        return db.query("""
+            select id,name,archived_at,
+              array(select tm.membership_id from team_member tm where tm.workspace_id=t.workspace_id and tm.team_id=t.id),
+              array(select mt.manager_membership_id from manager_team mt where mt.workspace_id=t.workspace_id and mt.team_id=t.id)
+            from team t where workspace_id=? order by archived_at nulls first,name
+            """,(rs,n)->{
+                var m=new LinkedHashMap<String,Object>();
+                m.put("id",rs.getObject(1,UUID.class));
+                m.put("name",rs.getString(2));
+                m.put("archivedAt",rs.getObject(3));
+                if(roster) {
+                    m.put("memberIds",rs.getArray(4).getArray());
+                    m.put("managerIds",rs.getArray(5).getArray());
+                }
+                return m;
+            },wid);
+    }
+
+    @Transactional public void removeTeamMember(String raw,UUID wid,UUID team,UUID member,boolean manager) {
+        Access a=require(raw,wid,"MANAGE_TEAMS");
+        lockWorkspace(wid);
+        String sql=manager
+            ? "delete from manager_team where workspace_id=? and team_id=? and manager_membership_id=?"
+            : "delete from team_member where workspace_id=? and team_id=? and membership_id=?";
+        if(db.update(sql,wid,team,member)!=1) throw hidden();
+        audit(wid,a.user.id(),manager?"MANAGER_TEAM_REMOVED":"TEAM_MEMBER_REMOVED",
+            manager?"manager_team":"team_member",team,Map.of("membershipId",member),null);
+    }
 
     @Transactional public void assignTeam(String raw,UUID wid,UUID team,UUID membership,boolean manager) { Access a=require(raw,wid,"MANAGE_TEAMS"); if(db.queryForObject("select count(*) from team where workspace_id=? and id=? and archived_at is null",Integer.class,wid,team)!=1)throw hidden(); String table=manager?"manager_team":"team_member"; String role=db.query("select role::text from workspace_membership where workspace_id=? and id=? and status='ACTIVE'",(rs,n)->rs.getString(1),wid,membership).stream().findFirst().orElseThrow(this::hidden);if(manager&&!role.equals("SALES_MANAGER"))throw bad("Managed teams require an active sales manager"); try{db.update("insert into "+table+"(workspace_id,team_id,"+(manager?"manager_membership_id":"membership_id")+") values(?,?,?) on conflict do nothing",wid,team,membership);}catch(DataIntegrityViolationException e){throw hidden();} audit(wid,a.user.id(),manager?"MANAGER_TEAM_ASSIGNED":"TEAM_MEMBER_ASSIGNED",manager?"manager_team":"team_member",team,Map.of("membershipId",membership),null); }
 
@@ -151,7 +193,21 @@ public class IamService {
 
     private void validateGrant(Access a,String role,Set<String> perms){if(!ROLES.contains(role)||!DELEGATIONS.containsAll(perms))throw bad("Unknown role or permission");if(!a.role.equals("WORKSPACE_ADMIN")){if(role.equals("WORKSPACE_ADMIN")||!a.permissions.containsAll(perms))throw forbidden();}}
     private void validateTeams(UUID wid,List<UUID> ids){for(UUID id:ids)if(db.queryForObject("select count(*) from team where workspace_id=? and id=? and archived_at is null",Integer.class,wid,id)!=1)throw hidden();}
-    private Set<String> effective(String role,Set<String> delegated){Set<String> p=new TreeSet<>(delegated);switch(role){case"WORKSPACE_ADMIN"->p.addAll(Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT"));case"SALES_MANAGER"->p.addAll(Set.of("VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS"));case"SALES_REPRESENTATIVE"->p.add("VIEW_SALES_DATA");case"REPORTING_VIEWER"->p.add("VIEW_REPORTS");default->{}}return p;}
+    private Set<String> effective(String role, Set<String> delegated) {
+        Set<String> p = new TreeSet<>(delegated);
+        switch (role) {
+            case "WORKSPACE_ADMIN" -> p.addAll(Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT",
+                "VIEW_SETTINGS","MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES","MANAGE_ROUTING",
+                "PREVIEW_ROUTING","MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY"));
+            case "SALES_MANAGER" -> p.addAll(Set.of("VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","VIEW_SETTINGS",
+                "MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY"));
+            case "SALES_REPRESENTATIVE" -> p.addAll(Set.of("VIEW_SALES_DATA","VIEW_ROUTING_HISTORY"));
+            case "REPORTING_VIEWER" -> p.add("VIEW_REPORTS");
+        }
+        if (!Collections.disjoint(p,Set.of("MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES",
+                "MANAGE_ROUTING","PREVIEW_ROUTING","MANAGE_AVAILABILITY"))) p.add("VIEW_SETTINGS");
+        return p;
+    }
     private Set<String> array(java.sql.Array a)throws java.sql.SQLException{return a==null?Set.of():new TreeSet<>(Arrays.asList((String[])a.getArray()));}
     void audit(UUID w,UUID actor,String action,String type,UUID entity,Object fields,String reason){try{db.update("insert into audit_event(workspace_id,actor_user_id,action,entity_type,entity_id,changed_fields,reason) values(?,?,?,?,?,?::jsonb,?)",w,actor,action,type,entity,json.writeValueAsString(fields),reason);}catch(JsonProcessingException e){throw new IllegalStateException(e);}}
     private String normalizeEmail(String e){return Objects.toString(e,"").trim().toLowerCase(Locale.ROOT);}

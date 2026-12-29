@@ -1,0 +1,83 @@
+<section class="card">
+  <header class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h2>{{draft ? draft.id ? 'Edit custom field' : 'New custom field' : 'Custom fields'}}</h2>
+    @if (!draft) { <button class="btn btn-primary" (click)="add()" [disabled]="!data() || busy()">Add field</button> }
+  </header>
+  <div class="card-body">
+    <app-editor-feedback [editor]="this" />
+    @if (draft; as f) {
+      <fieldset class="row g-3" [disabled]="busy()">
+        <label class="col-md-6">Display label<input class="form-control" [(ngModel)]="f.label" required maxlength="160"></label>
+        <label class="col-md-6">Stable key<input class="form-control" [readonly]="!!f.id" [(ngModel)]="f.key" required maxlength="80">
+          <small>Start with a letter. Use letters, numbers, hyphens or underscores. Fixed after saving.</small>
+        </label>
+        <label class="col-12">Help text<textarea class="form-control" [(ngModel)]="f.description" maxlength="1000"></textarea></label>
+        <label class="col-md-6">Field type
+          <select class="form-select" [(ngModel)]="f.type" (ngModelChange)="resetType(f)">
+            @for (key of typeKeys; track key) { <option [value]="key">{{types[key]}}</option> }
+          </select>
+        </label>
+        <label class="col-md-6">Display order<input class="form-control" type="number" min="0" [(ngModel)]="f.displayOrder"></label>
+        @if (select(f)) {
+          <label class="col-12">Choices, one per line
+            <textarea class="form-control" [ngModel]="f.options.join('\n')" (ngModelChange)="f.options=$event.split('\n')"></textarea>
+          </label>
+        }
+        @if (numeric(f)) {
+          <label class="col-md-6">Minimum<input type="number" class="form-control" [(ngModel)]="f.min"></label>
+          <label class="col-md-6">Maximum<input type="number" class="form-control" [(ngModel)]="f.max"></label>
+        } @else if (text(f)) {
+          <label class="col-md-6">Character limit<input type="number" class="form-control" min="1" max="10000" [(ngModel)]="f.maxLength"></label>
+        }
+        <div class="col-md-6">
+          <label for="field-default">Default value</label>
+          @if (numeric(f)) {
+            <input id="field-default" type="number" class="form-control" [(ngModel)]="f.defaultValue">
+          } @else if (f.type === 'BOOLEAN') {
+            <select id="field-default" class="form-select" [(ngModel)]="f.defaultValue">
+              <option [ngValue]="null">No default</option><option [ngValue]="true">Yes</option><option [ngValue]="false">No</option>
+            </select>
+          } @else if (f.type === 'MULTI_SELECT') {
+            <select id="field-default" class="form-select" multiple [(ngModel)]="f.defaultValue">
+              @for (option of f.options; track $index) { <option [value]="option.trim()">{{option}}</option> }
+            </select>
+          } @else if (f.type === 'SINGLE_SELECT') {
+            <select id="field-default" class="form-select" [(ngModel)]="f.defaultValue">
+              <option [ngValue]="null">No default</option>
+              @for (option of f.options; track $index) { <option [value]="option.trim()">{{option}}</option> }
+            </select>
+          } @else if (f.type === 'LONG_TEXT') {
+            <textarea id="field-default" class="form-control" [(ngModel)]="f.defaultValue"></textarea>
+          } @else {
+            <input id="field-default" [type]="f.type === 'DATE' ? 'date' : 'text'" class="form-control" [(ngModel)]="f.defaultValue">
+          }
+        </div>
+        <div class="col-12 d-flex gap-3">
+          <label><input type="checkbox" class="form-check-input me-1" [(ngModel)]="f.required"> Required</label>
+          <label><input type="checkbox" class="form-check-input me-1" [(ngModel)]="f.archived"> Archived</label>
+        </div>
+        <app-multiple-options class="col-md-6" label="Applicable services" [options]="data()!.services" [(ids)]="f.serviceIds"
+          [placeholder]="f.serviceIds.length ? 'Add service…' : 'All services'"/>
+        <app-multiple-options class="col-md-6" label="Applicable stages" [options]="stages()" [(ids)]="f.stageIds"
+          [placeholder]="f.stageIds.length ? 'Add stage…' : 'All stages'"/>
+        <div class="col-12 d-flex flex-wrap gap-2">
+          <button class="btn btn-primary" (click)="save(f)">Save field</button>
+          <button class="btn btn-outline-secondary" (click)="cancel()">Cancel</button>
+        </div>
+      </fieldset>
+    } @else if (data(); as schema) {
+      <p>Collect extra information during intake or require it at specific stages. Archived values remain in the lead history.</p>
+      <div class="table-responsive"><table class="table align-middle">
+        <thead><tr><th>Label</th><th>Type</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          @for (f of schema.fields; track f.id) {
+            <tr><td>{{f.label}}<small class="text-muted d-block">{{f.description}}</small></td><td>{{types[f.type]}}</td>
+              <td>{{f.archived ? 'Archived' : f.required ? 'Required' : 'Optional'}}</td>
+              <td><button class="btn btn-sm btn-outline-primary" (click)="edit(f)">Edit</button></td>
+            </tr>
+          } @empty { <tr><td colspan="4">Add your first lead field to get started.</td></tr> }
+        </tbody>
+      </table></div>
+    }
+  </div>
+</section>

@@ -10,10 +10,12 @@ export function eventText(event: Pick<LeadEvent, 'eventType' | 'details'>, peopl
   const person = name(d.membershipId);
   const reason = d.reason ? ': ' + d.reason : '';
   switch (event.eventType) {
+    case 'ROUTING_DECISION': return (d.summary || 'Routing evaluated') + reason;
+    case 'LEAD_FIELDS_UPDATED': return 'Updated lead fields';
     case 'FACEBOOK_FORM_SUBMITTED':
       return (d.summary || ('Facebook Instant Form submission' + (d.formName ? ' · ' + d.formName : ''))) +
         (d.campaign && d.campaign !== 'Unknown' ? ' · ' + d.campaign : '');
-    case 'LEAD_CREATED': return instagram ? 'Instagram lead created' : d.stage ? 'Created lead in ' + stageTitle(d.stage) : 'Lead created';
+    case 'LEAD_CREATED': return instagram ? 'Instagram lead created' : d.stageName || d.stage ? 'Created lead in ' + (d.stageName || stageTitle(d.stage)) : 'Lead created';
     case 'CONVERSATION_INITIATED': return 'Started a WhatsApp conversation';
     case 'CONVERSATION_LINKED': return (instagram ? 'Linked Instagram conversation to this lead' : 'Linked conversation to this lead') + reason;
     case 'OUTBOUND_MESSAGE_QUEUED':
@@ -25,11 +27,11 @@ export function eventText(event: Pick<LeadEvent, 'eventType' | 'details'>, peopl
         (d.scope === 'WHATSAPP_MARKETING' ? ' for WhatsApp marketing' :
           d.scope === 'WHATSAPP_UTILITY' ? ' for WhatsApp utility messages' : ' for ' + channel + ' messages');
     case 'STAGE_CHANGED':
-      return 'Moved' + (d.previousStage ? ' from ' + stageTitle(d.previousStage) : '') +
-        ' to ' + stageTitle(d.newStage || d.status);
-    case 'LEAD_WON': return 'Marked lead Won';
-    case 'LEAD_LOST': return 'Marked lead Lost' + reason;
-    case 'LEAD_REOPENED': return 'Reopened to ' + stageTitle(d.newStage) + reason;
+      return 'Moved' + (d.previousStage ? ' from ' + (d.previousStageName || stageTitle(d.previousStage)) : '') +
+        ' to ' + (d.newStageName || stageTitle(d.newStage || d.status)) + reason;
+    case 'LEAD_WON': return 'Marked lead ' + (d.newStageName || 'Won');
+    case 'LEAD_LOST': return 'Marked lead ' + (d.newStageName || 'Lost') + reason;
+    case 'LEAD_REOPENED': return 'Reopened to ' + (d.newStageName || stageTitle(d.newStage)) + reason;
     case 'OWNER_ASSIGNED': return 'Assigned owner' + (target ? ' · ' + target : '') + reason;
     case 'OWNER_TRANSFERRED':
       return 'Transferred ownership' + (previous ? ' from ' + previous : '') + (target ? ' to ' + target : '') +

@@ -33,7 +33,7 @@
               @for (item of related(); track item.id) {
                 <div class="py-2 border-top">
                   <a [routerLink]="['/leads', item.id]">{{item.title}}</a>
-                  <small>{{item.serviceName}} · {{item.createdAt | date:'mediumDate'}}</small>
+                  <small>{{item.serviceName}} · {{item.createdAt | workspaceDate:'mediumDate'}}</small>
                 </div>
               }
             </div>
@@ -46,6 +46,9 @@
               @if (contact.controls.email.touched && contact.controls.email.invalid) { <small class="text-danger">Enter a valid email.</small> }
             </label>
             <label>Phone<input class="form-control" type="tel" formControlName="phone" maxlength="100"></label>
+            <label>City<input class="form-control" formControlName="city" maxlength="200"></label>
+            <label>Region<input class="form-control" formControlName="region" maxlength="200"></label>
+            <label>Country<input class="form-control" formControlName="country" maxlength="200"></label>
             <label class="wide">Instagram username
               <input class="form-control" formControlName="instagramUsername" maxlength="31" autocapitalize="none" spellcheck="false">
               @if (contact.controls.instagramUsername.touched && contact.controls.instagramUsername.invalid) {
@@ -100,6 +103,18 @@
               @if (canManage) { <a routerLink="/services">Manage services</a> }
               @else { Ask a sales manager to add one. }
             </p>
+          }
+          @if (schema(); as config) {
+            <label class="wide">Pipeline
+              <select class="form-select" formControlName="pipelineId">
+                @for (pipeline of config.pipelines; track pipeline.id) {
+                  @if (!pipeline.archived) { <option [value]="pipeline.id">{{pipeline.name}}</option> }
+                }
+              </select>
+            </label>
+            @if (canManage) { <app-owner-picker class="wide" [serviceId]="form.controls.serviceId.value" /> }
+            <app-lead-fields class="wide" [schema]="config" [pipelineId]="form.controls.pipelineId.value"
+              [serviceId]="form.controls.serviceId.value" />
           }
           <label class="wide">Enquiry summary<textarea class="form-control" rows="4" formControlName="summary" maxlength="10000"></textarea></label>
           <label>Marketing channel<input class="form-control" formControlName="marketingChannel" maxlength="100"></label>

@@ -31,7 +31,7 @@ export class TeamsComponent {
     stream: () => this.api.members()
   });
   readonly options = computed(() => (this.people.value() ?? []).filter(person =>
-    person.status === 'ACTIVE' && (!this.manager() || person.role === 'SALES_MANAGER')
+    (this.assigned(this.selected(), person.membershipId) || (person.status === 'ACTIVE' && (!this.manager() || person.role === 'SALES_MANAGER')))
     && (person.displayName + ' ' + person.email).toLowerCase().includes(this.search())));
 
   open(mode: 'create'|'rename'|'archive'|'assign', team: Team | null = null) {
@@ -53,8 +53,17 @@ export class TeamsComponent {
     this.action.run(this.api.archive(team,reason), 'Team archived.', () => this.refresh());
   }
 
+  assigned(team: Team | null, id: string) {
+    return (this.manager() ? team?.managerIds : team?.memberIds)?.includes(id) ?? false;
+  }
+
+  remove(team: Team, id: string) {
+    if (!confirm('Remove this team assignment? Existing lead and task assignments will remain in place.')) return;
+    this.action.run(this.api.removeFromTeam(team,id,this.manager()), 'Team assignment removed.', () => this.refresh());
+  }
+
   assign(team: Team, id: string) {
-    this.action.run(this.api.assign(team,id,this.manager()), 'Team assignment saved.', () => this.mode.set(null));
+    this.action.run(this.api.assign(team,id,this.manager()), 'Team assignment saved.', () => this.refresh());
   }
 
   private refresh() {

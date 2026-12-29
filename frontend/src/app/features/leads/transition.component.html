@@ -1,24 +1,32 @@
-<app-work-dialog [heading]="choices.length === 1 ? 'Reopen lead' : 'Change stage'" [busy]="busy()" (dismissed)="dismissed.emit()">
-  <p><strong>{{lead().title}}</strong><span class="text-muted"> · {{title(lead().status)}}</span></p>
+<app-work-dialog [heading]="choices[0] === 'REOPEN' ? 'Reopen lead' : 'Change stage'" [busy]="busy()" (dismissed)="dismissed.emit()">
+  <p><strong>{{lead().title}}</strong><span class="text-muted"> · {{lead().stageName || title(lead().status)}}</span></p>
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset [disabled]="busy() || stale()">
-      @if (choices.length === 1) {
+      @if (choices[0] === 'REOPEN') {
         <p>Reopening restores the previous open stage.</p>
       } @else {
         <label class="d-block mb-3">New stage or outcome
           <select class="form-select mt-1" formControlName="destination" required>
             <option value="">Choose a stage</option>
             @for (stage of choices; track stage) {
-              <option [value]="stage">{{stage === 'WON' || stage === 'LOST' ? 'Mark ' : ''}}{{title(stage)}}</option>
+              <option [value]="stage">{{stage === 'WON' || stage === 'LOST' ? 'Mark ' : ''}}{{this.stage(stage)?.name || title(stage)}}</option>
             }
           </select>
         </label>
       }
       @if (needsReason) {
-        <label class="d-block">{{destination === 'LOST' ? 'Loss reason' : 'Reopening reason'}}
-          <textarea class="form-control mt-1" rows="4" formControlName="reason" required maxlength="10000"></textarea>
+        <label class="d-block">{{category === 'LOST' ? 'Loss reason' : 'Reopening reason'}}
+          @if (category === 'LOST' && config()?.lostReasons?.length) {
+            <select class="form-select" formControlName="reason">
+              <option value="">Choose a reason</option>
+              @for (reason of config()?.lostReasons; track reason) { <option [value]="reason">{{reason}}</option> }
+            </select>
+          } @else {
+            <textarea class="form-control mt-1" rows="4" formControlName="reason" required maxlength="10000"></textarea>
+          }
         </label>
-      } @else if (destination) {
+      }
+      @if (destination && (!needsReason || needsQualification || category === 'REOPEN')) {
         <label class="d-block">Qualification summary {{needsQualification ? '' : '(optional)'}}
           <textarea class="form-control mt-1" rows="4" formControlName="qualification" [required]="needsQualification" maxlength="10000"></textarea>
         </label>

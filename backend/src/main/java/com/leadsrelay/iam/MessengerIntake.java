@@ -169,6 +169,8 @@ class MessengerIntake {
         if (open.size()==1) return new Choice(open.getFirst(),"LINKED",null,null);
         if (open.size()>1) return new Choice(previous,"AMBIGUOUS","OPPORTUNITY_AMBIGUITY",
                 "Multiple open opportunities. Select one or create a separate opportunity.");
+        if (previous!=null && opportunities.stream().anyMatch(o->o.getKey().equals(previous))
+                && !leads.reviewClosed(wid,previous)) return new Choice(previous,"LINKED",null,null);
         if (!opportunities.isEmpty()) return new Choice(previous,"AMBIGUOUS","CLOSED_OPPORTUNITY",
                 "The previous opportunity is closed. Review this enquiry before linking it.");
         return new Choice(leads.directMessage(wid,contact,null,null,body,page,touch,provider),"LINKED",null,null);

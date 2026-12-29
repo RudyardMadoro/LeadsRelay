@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -8,7 +8,7 @@ import { Reminder, RemindersService } from './reminders.service';
 
 @Component({
   selector: 'app-reminders',
-  imports: [DatePipe, StatusBadgeComponent],
+  imports: [WorkspaceDatePipe, StatusBadgeComponent],
   templateUrl: './reminders.component.html',
   styleUrl: './reminders.component.scss'
 })
@@ -27,7 +27,7 @@ export class RemindersComponent {
 
   open(item: Reminder) {
     if (this.reading()) return;
-    const go = (id: string) => this.router.navigate(['/leads', id], {fragment: 'tasks'});
+    const go = (id: string) => this.router.navigate(['/leads', id], item.taskId ? {fragment: 'tasks'} : {});
     if (item.readAt) {
       void go(item.leadId);
       return;

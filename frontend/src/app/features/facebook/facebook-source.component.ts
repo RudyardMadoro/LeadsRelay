@@ -1,8 +1,9 @@
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import {CommonModule} from '@angular/common';
 import {Component, Input, OnChanges} from '@angular/core';
 import {FacebookView, SubmissionDetail, displayLabel, displayValue} from './facebook-api';
 
-@Component({selector:'app-facebook-answers', standalone:true, imports:[CommonModule],styleUrl:'./facebook.component.css',
+@Component({selector:'app-facebook-answers', standalone:true, imports:[WorkspaceDatePipe,CommonModule],styleUrl:'./facebook.component.css',
   templateUrl: './facebook-answers.component.html'})
 export class FacebookAnswersComponent {
   @Input({required:true}) detail!: SubmissionDetail;
@@ -12,7 +13,7 @@ export class FacebookAnswersComponent {
   entries(obj?: Record<string,unknown>) { return Object.entries(obj ?? {}); }
 }
 
-@Component({selector:'app-facebook-source', standalone:true, imports:[CommonModule,FacebookAnswersComponent],styleUrl:'./facebook.component.css',
+@Component({selector:'app-facebook-source', standalone:true, imports:[WorkspaceDatePipe,CommonModule,FacebookAnswersComponent],styleUrl:'./facebook.component.css',
   templateUrl: './facebook-source.component.html'})
 export class FacebookSourceComponent extends FacebookView implements OnChanges {
   @Input({required:true}) leadId = '';

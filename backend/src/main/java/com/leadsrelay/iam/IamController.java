@@ -44,6 +44,12 @@ public class IamController {
     @PostMapping("/workspaces/{wid}/teams") @ResponseStatus(HttpStatus.CREATED) Object createTeam(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody TeamInput b){return iam.createTeam(token(r),wid,b.name);}
     @PatchMapping("/workspaces/{wid}/teams/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) void renameTeam(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody TeamInput b){iam.renameTeam(token(r),wid,id,b.name);}
     @DeleteMapping("/workspaces/{wid}/teams/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) void archiveTeam(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@RequestBody(required=false) Reason b){iam.archiveTeam(token(r),wid,id,b==null?null:b.reason);}
+    @DeleteMapping("/workspaces/{wid}/teams/{id}/assignments/{member}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void removeTeamMember(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,
+                          @PathVariable UUID member,@RequestParam(defaultValue="false") boolean manager) {
+        iam.removeTeamMember(token(r),wid,id,member,manager);
+    }
     @PostMapping("/workspaces/{wid}/teams/{id}/assignments") @ResponseStatus(HttpStatus.NO_CONTENT) void assignTeam(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody Assignment b){iam.assignTeam(token(r),wid,id,b.membershipId,b.manager);}
 
     @PostMapping("/workspaces/{wid}/invitations") @ResponseStatus(HttpStatus.CREATED) Object invite(HttpServletRequest r,@PathVariable UUID wid,@Valid @RequestBody Invite b){return iam.invite(token(r),wid,b.email,b.role,b.permissions,b.teamIds);}

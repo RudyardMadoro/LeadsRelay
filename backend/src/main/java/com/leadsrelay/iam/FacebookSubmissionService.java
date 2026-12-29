@@ -23,10 +23,12 @@ class FacebookSubmissionService {
     private final CredentialCipher cipher;
     private final MeterRegistry metrics;
     private final int rawRetentionDays;
+    private final InboundLeads inbound;
 
-    FacebookSubmissionService(JdbcTemplate db,ObjectMapper json,IamService iam,LeadService leads,LeadAccessPolicy access,
+    FacebookSubmissionService(InboundLeads inbound,JdbcTemplate db,ObjectMapper json,IamService iam,LeadService leads,LeadAccessPolicy access,
             FacebookMappingService mappings,CredentialCipher cipher,MeterRegistry metrics,
             @Value("${app.facebook-raw-retention-days:30}") int rawRetentionDays) {
+        this.inbound=inbound;
         this.db=db; this.json=json; this.iam=iam; this.leads=leads; this.access=access;
         this.mappings=mappings; this.cipher=cipher; this.metrics=metrics;
         this.rawRetentionDays=Math.max(0,rawRetentionDays);
@@ -213,6 +215,7 @@ class FacebookSubmissionService {
             """,contact,lead,wid,id);
         iam.audit(wid,actor,createdContact?"CONTACT_CREATED":"CONTACT_LINKED","contact",contact,Map.of("submissionId",id),null);
         iam.audit(wid,actor,createdLead?"LEAD_CREATED":"LEAD_LINKED","lead",lead,Map.of("submissionId",id),null);
+        if (createdLead) inbound.finish(wid,lead,id.toString());
         event(wid,id,actor,"MAPPED","COMPLETED",null);
         metrics.counter("leadsrelay.facebook.opportunities","result",createdLead?"created":"linked").increment();
         latency(id,"processing","processed_at-received_at");

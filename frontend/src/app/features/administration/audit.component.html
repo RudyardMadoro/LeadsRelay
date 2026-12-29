@@ -11,7 +11,7 @@
         <tbody>
           @for (row of rows.slice(0,50); track row.id) {
             <tr>
-              <td>{{row.occurredAt | date:'medium'}}</td><td>{{label(row.action)}}</td>
+              <td>{{row.occurredAt | workspaceDate:'medium'}}</td><td>{{label(row.action)}}</td>
               <td>{{actor(row.actorUserId)}}</td><td>{{label(row.entityType)}}</td><td>{{row.reason || '—'}}</td>
             </tr>
           } @empty { <tr><td class="empty" colspan="5">No audit entries found.</td></tr> }

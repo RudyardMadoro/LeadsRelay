@@ -16,6 +16,7 @@ import { destinations, TransitionComponent } from './transition.component';
 describe('Sales leads', () => {
   const base = '/api/workspaces/west/';
   const service = {id: 'support', name: 'Support', active: true};
+  const schema = {services:[service, {id:'old',name:'Retired',active:false}],pipelines:[],fields:[],defaultPipelineId:'default'};
   const contact = {id: 'pat', displayName: 'Pat Sample', email: 'pat@example.test', phone: null, companyName: null};
   const lead = {
     id: 'assigned', title: 'Service enquiry', status: 'NEW', version: 7, service, contact, collaborators: [],
@@ -46,7 +47,7 @@ describe('Sales leads', () => {
     beforeEach(async () => {
       harness = await RouterTestingHarness.create();
       list = await harness.navigateByUrl('/leads', LeadsComponent);
-      http.expectOne(base + 'services?includeInactive=true').flush([service]);
+      http.expectOne(base + 'settings/lead-schema').flush(schema);
     });
 
     it('filters by Facebook Page, Instant Form and submission date and preserves filters on detail links', fakeAsync(() => {
@@ -87,6 +88,7 @@ describe('Sales leads', () => {
 
   it('renders current values alongside original Facebook answers and readable activity descriptions', async () => {
     const harness = await RouterTestingHarness.create('/leads/assigned');
+    http.expectOne(base + 'settings/lead-schema').flush(schema);
     const url = base + 'leads/assigned';
     http.expectOne(url).flush({...lead, estimatedBudget: 1250,
       customFields: [{id: 'field', label: 'Priority choices', type: 'MULTI_SELECT', value: ['Planning', 'Installation']}]});
@@ -122,7 +124,7 @@ describe('Sales leads', () => {
 
   function intake() {
     const fixture = TestBed.createComponent(CreateLeadComponent);
-    http.expectOne(base + 'services').flush([service, {id: 'old', name: 'Retired', active: false}]);
+    http.expectOne(base + 'settings/lead-schema').flush(schema);
     fixture.detectChanges();
     fixture.componentInstance.form.patchValue({title: '  Service enquiry ', serviceId: service.id});
     fixture.componentInstance.contact.patchValue({displayName: ' Pat Sample ', email: contact.email});

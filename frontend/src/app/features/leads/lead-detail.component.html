@@ -10,7 +10,7 @@
     <div>
       <a routerLink="/leads" queryParamsHandling="preserve" class="small d-inline-block mb-2"><i class="ti ti-arrow-left" aria-hidden="true"></i> All leads</a>
       <div class="d-flex flex-wrap gap-2 align-items-center">
-        <h1>{{current.title}}</h1><app-status-badge [status]="current.status" />
+        <h1>{{current.title}}</h1><app-status-badge [status]="current.status" [display]="current.stageName" />
       </div>
       <p>{{current.contact.displayName}} · {{current.primaryOwner?.displayName || 'Unassigned'}}</p>
     </div>
@@ -21,10 +21,17 @@
       <button type="button" class="btn btn-outline-secondary" (click)="focus('notes')">Notes</button>
       <button type="button" class="btn btn-outline-secondary" (click)="focus('tasks')">Tasks</button>
       <button type="button" class="btn btn-outline-secondary" (click)="focus('ownership')">Ownership</button>
-      <button type="button" class="btn btn-primary" (click)="editing.set(true)">{{terminal(current.status) ? 'Reopen lead' : 'Change stage'}}</button>
+      @if (session.can('REROUTE_LEADS') && session.can('MANAGE_SALES') && !terminal(current.status)) {
+        <button type="button" class="btn btn-outline-secondary" (click)="open('reroute')">Reroute</button>
+      }
+      <button type="button" class="btn btn-primary" (click)="editing.set(true)" >{{terminal(current.status) ? 'Reopen lead' : 'Change stage'}}</button>
     </div>
   </div>
   @if (notice()) { <div class="alert alert-success" role="status">{{notice()}}</div> }
+  @if (current.reviewRequired) {
+    <div role="alert" class="alert alert-warning">Review required · {{current.missingFields?.join(', ')}}</div>
+  }
+  @if (schemaError()) { <div class="alert alert-danger" role="alert">{{schemaError()}}</div> }
   <div class="detail-grid">
     <div class="details">
       <section class="card card-body">
@@ -42,16 +49,17 @@
         <hr>
         <h2>Lead information</h2>
         <dl class="mb-0">
+          @if (pipeline(); as p) { <dt>Pipeline</dt><dd>{{p.name}}</dd> }
           <dt>Service</dt><dd>{{current.service.name}}{{current.service.active ? '' : ' (inactive)'}}</dd>
           @let source = channel(current);
           <dt>Intake source</dt><dd><i [class]="'ti ti-' + source.icon" aria-hidden="true"></i> {{source.name}}</dd>
           <dt>Marketing channel</dt><dd>{{current.marketingChannel || 'Unknown'}}</dd>
           @if (current.campaign) { <dt>Campaign</dt><dd>{{current.campaign}}</dd> }
-          <dt>Created</dt><dd>{{current.createdAt | date:'medium'}}</dd>
+          <dt>Created</dt><dd>{{current.createdAt | workspaceDate:'medium'}}</dd>
           @if (current.summary) { <dt>Enquiry summary</dt><dd>{{current.summary}}</dd> }
           <dt>Qualification</dt><dd>{{current.qualificationSummary || 'Not recorded'}}</dd>
           @if (current.closedAt) {
-            <dt>Closed</dt><dd>{{current.closedAt | date:'medium'}}</dd>
+            <dt>Closed</dt><dd>{{current.closedAt | workspaceDate:'medium'}}</dd>
             @if (current.lossReason) { <dt>Loss reason</dt><dd>{{current.lossReason}}</dd> }
           }
         </dl>
@@ -62,6 +70,9 @@
             @if (hasBudget) { <dt>Estimated budget</dt><dd>{{current.estimatedBudget}}</dd> }
             @for (field of current.customFields; track field.id) { <dt>{{field.label}}</dt><dd>{{displayValue(field.value)}}</dd> }
           </dl>
+        }
+        @if (schema()?.fields?.length) {
+          <button type="button" class="btn btn-sm btn-outline-primary mt-3" (click)="open('fields')">Edit lead fields</button>
         }
         <app-facebook-source [workspace]="workspaceId()" [leadId]="current.id" />
       </section>
@@ -84,7 +95,7 @@
                 @if (event.details.conversationId) {
                   <a class="d-block" [routerLink]="['/inbox',event.details.conversationId]">Open conversation</a>
                 }
-                <small>{{event.actorLabel}} · {{event.occurredAt | date:'medium'}}</small>
+                <small>{{event.actorLabel}} · {{event.occurredAt | workspaceDate:'medium'}}</small>
               </li>
             } @empty { <li class="text-muted">No activity recorded yet.</li> }
           </ol>
@@ -101,8 +112,29 @@
     </div>
     <app-lead-work [lead]="current" (ownershipChanged)="update($event)" (activityChanged)="showPage()" />
   </div>
+  @if (dialog() === 'fields' && schema(); as config) {
+    <app-work-dialog heading="Edit lead fields" [busy]="saving()" (dismissed)="dialog.set(null)">
+      <app-lead-fields #editor [schema]="config" [lead]="current" [pipelineId]="current.pipelineId || config.defaultPipelineId"
+        [serviceId]="current.service.id" />
+      @if (!editor.fields().length) { <p>No active fields apply to this service.</p> }
+      @if (saveError()) { <p class="alert alert-danger mt-3" role="alert">{{saveError()}}</p> }
+      <button class="btn btn-primary mt-3" [disabled]="saving() || !editor.fields().length" (click)="saveFields(editor)">Save fields</button>
+    </app-work-dialog>
+  }
+  @if (dialog() === 'reroute') {
+    <app-work-dialog heading="Reroute lead" [busy]="saving()" (dismissed)="dialog.set(null)">
+      <p>Apply the current rules to {{current.title}}. This can change the primary owner or queue. Outstanding tasks keep their existing owners.</p>
+      <label class="d-block mb-3">Reason<textarea class="form-control" [(ngModel)]="reason" maxlength="500" required></textarea></label>
+      <label><input type="checkbox" [(ngModel)]="confirmed"> I confirm this lead should be rerouted.</label>
+      @if (saveError()) { <p class="alert alert-danger mt-3" role="alert">{{saveError()}}</p> }
+      <div class="mt-3 d-flex gap-2 justify-content-end">
+        <button class="btn btn-outline-secondary" [disabled]="saving()" (click)="dialog.set(null)">Cancel</button>
+        <button class="btn btn-primary" [disabled]="saving() || !confirmed || !reason.trim()" (click)="reroute()">Reroute lead</button>
+      </div>
+    </app-work-dialog>
+  }
   @if (editing()) {
-    <app-transition [lead]="current" (saved)="update($event)" (refresh)="reload()" (dismissed)="editing.set(false)" />
+    <app-transition [lead]="current" [pipeline]="pipeline()" (saved)="update($event)" (refresh)="reload()" (dismissed)="editing.set(false)" />
   }
 }
 <app-conversation-launcher (phoneChanged)="updatePhone($event)" (preferenceChanged)="showPage()" (linked)="refreshConversations()" />

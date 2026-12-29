@@ -1,3 +1,4 @@
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import {CommonModule} from '@angular/common';
 import {Component, EventEmitter, Input, OnChanges, Output, ViewChild} from '@angular/core';
 import {FormsModule} from '@angular/forms';
@@ -9,7 +10,7 @@ interface Summary { connectedPageCount:number; activeFormCount:number; pendingRe
 type Section = 'Overview'|'Pages and forms'|'Submission history'|'Review queue';
 const integration = 'integrations/facebook';
 
-@Component({selector:'app-facebook-integrations',standalone:true,imports:[CommonModule,FormsModule,FacebookMappingComponent,FacebookSubmissionsComponent],
+@Component({selector:'app-facebook-integrations',standalone:true,imports:[WorkspaceDatePipe,CommonModule,FormsModule,FacebookMappingComponent,FacebookSubmissionsComponent],
   templateUrl:'./facebook-integrations.component.html', styleUrl:'./facebook.component.css'})
 export class FacebookIntegrationsComponent extends FacebookView implements OnChanges {
   @Input() canConfigure = false;

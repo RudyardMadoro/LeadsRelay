@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -11,7 +11,7 @@ import { Candidate, IntegrationApi, Resolution, Review } from './integration-api
 
 @Component({
   selector: 'app-reviews',
-  imports: [AvatarComponent, DatePipe, ReactiveFormsModule, StatusBadgeComponent, WorkDialogComponent],
+  imports: [AvatarComponent, WorkspaceDatePipe, ReactiveFormsModule, StatusBadgeComponent, WorkDialogComponent],
   templateUrl: './reviews.component.html',
   styleUrl: './integrations.scss'
 })

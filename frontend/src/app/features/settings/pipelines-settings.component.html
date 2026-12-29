@@ -1,0 +1,96 @@
+<section class="card">
+  <header class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+    <h2>{{draft ? draft.id ? 'Edit pipeline' : 'New pipeline' : 'Sales pipelines'}}</h2>
+    @if (!draft) { <button class="btn btn-primary" [disabled]="!data() || busy()" (click)="start()">New pipeline</button> }
+  </header>
+  <div class="card-body">
+    <app-editor-feedback [editor]="this" />
+    @if (draft; as d) {
+      <fieldset [disabled]="busy()" class="d-grid gap-3">
+        <div class="row g-3">
+          <label class="col-md-6">Pipeline name<input class="form-control" [(ngModel)]="d.name" required maxlength="160"></label>
+          <label class="col-md-6">New messages on closed leads
+            <select class="form-select" [(ngModel)]="d.reopenPolicy">
+              <option value="INHERIT">Use workspace policy</option><option value="REVIEW">Send to review</option>
+              <option value="REOPEN">Reopen automatically</option><option value="KEEP_CLOSED">Keep closed</option>
+            </select>
+          </label>
+          <label class="col-12">Lost reasons, one per line
+            <textarea class="form-control" [ngModel]="d.lostReasons.join('\n')" (ngModelChange)="d.lostReasons=$event.split('\n')"
+              placeholder="Leave empty to accept a written reason"></textarea>
+          </label>
+        </div>
+        <label><input class="form-check-input me-1" type="checkbox" [(ngModel)]="d.archived"
+          [disabled]="data()!.defaultPipelineId === d.id"> Archive pipeline</label>
+        <div>
+          <h3 class="h5">Stages and transitions</h3>
+          <small>Drag stages or use the arrows to reorder them. Expand a stage to choose allowed moves. Keep one New, Won and Lost stage and a path from New through every stage to an outcome.</small>
+        </div>
+        @for (s of d.stages; track s.id; let i = $index) {
+          <div class="stage-row" [style.border-inline-start-color]="s.colour" [attr.draggable]="expanded !== s.id"
+            (dragstart)="dragged=i" (dragover)="$event.preventDefault()" (drop)="move(dragged,i)" (dragend)="dragged=-1">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <button type="button" class="btn stage-name" [attr.aria-expanded]="expanded === s.id" (click)="expanded = expanded === s.id ? '' : s.id">
+                {{i+1}} · {{s.name || 'Untitled stage'}} {{s.archived ? '(Archived)' : ''}}
+                <small class="d-block text-muted">{{label(s.category)}} · {{s.allowedTransitions.length}} allowed moves · {{s.requiredFieldIds.length}} required fields</small>
+              </button>
+              <button class="btn btn-sm btn-outline-secondary" [attr.aria-label]="'Move '+s.name+' up'" [disabled]="$first" (click)="move(i,i-1)">↑</button>
+              <button class="btn btn-sm btn-outline-secondary" [attr.aria-label]="'Move '+s.name+' down'" [disabled]="$last" (click)="move(i,i+1)">↓</button>
+            </div>
+            @if (expanded === s.id) {
+              <div class="row g-3 pt-2">
+                <label class="col-lg-5">Stage name<input class="form-control" maxlength="160" [(ngModel)]="s.name"></label>
+                <label class="col-lg-5">Reporting category
+                  <select class="form-select" [(ngModel)]="s.category" [disabled]="!!existing(s)" (ngModelChange)="closed($event) && (s.allowedTransitions=[])">
+                    @for (category of categories; track category) { <option [value]="category">{{label(category)}}</option> }
+                  </select>
+                </label>
+                <label class="col-lg-2">Colour<input type="color" class="form-control p-1" [(ngModel)]="s.colour"></label>
+                @if (!s.archived) {
+                  @if (!closed(s.category)) {
+                    <app-multiple-options class="col-md-6" label="Allowed next stages" [options]="targets(s)" [(ids)]="s.allowedTransitions" />
+                  }
+                  <app-multiple-options class="col-md-6" label="Required fields" [options]="fields()" [(ids)]="s.requiredFieldIds" />
+                  @if (s.category !== 'NEW') {
+                    <label class="col-12"><input type="checkbox" class="form-check-input me-1" [(ngModel)]="s.qualificationRequired"> Require a qualification summary</label>
+                  }
+                }
+                <label class="col-12"><input type="checkbox" class="form-check-input me-1" [(ngModel)]="s.archived" (ngModelChange)="archive(s)"> Archive stage</label>
+                @if (s.archived && existing(s)?.archived === false) {
+                  <label class="col-12">Move active leads to
+                    <select class="form-select" [(ngModel)]="d.mappings![s.id]">
+                      <option [ngValue]="undefined">No active leads</option>
+                      @for (stage of remapOptions(s); track stage.id) { <option [value]="stage.id">{{stage.name}}</option> }
+                    </select>
+                    <small>Retiring a stage removes links to it. Update the preceding stages to reflect the new path.</small>
+                  </label>
+                }
+              </div>
+            }
+          </div>
+        }
+        <button class="btn btn-outline-primary" (click)="addStage()">Add stage</button>
+        <div class="action-bar d-flex gap-2 flex-wrap">
+          <button class="btn btn-primary" (click)="save(d)">Save pipeline</button>
+          <button class="btn btn-outline-secondary" (click)="cancel()">Cancel</button>
+        </div>
+      </fieldset>
+    } @else if (data(); as schema) {
+      <p>Choose the workspace default in General. Individual services can use a different pipeline.</p>
+      @for (pipeline of schema.pipelines; track pipeline.id) {
+        <div class="border-top py-3">
+          <h3 class="h6">{{pipeline.name}} {{pipeline.id === schema.defaultPipelineId ? '· Default' : pipeline.archived ? '· Archived' : ''}}</h3>
+          <div class="d-flex flex-wrap gap-3 mb-3">
+            @for (stage of pipeline.stages; track stage.id) {
+              @if (!stage.archived) { <span><span aria-hidden="true" [style.color]="stage.colour">●</span> {{stage.name}}</span> }
+            }
+          </div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-primary" (click)="start(pipeline)">Edit</button>
+            <button class="btn btn-sm btn-outline-secondary" (click)="start(pipeline,true)">Duplicate</button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</section>

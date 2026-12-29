@@ -33,7 +33,7 @@
         @if (related(); as items) {
           @for (item of items; track item.id) {
             <a [routerLink]="['/leads', item.id]" class="d-block py-3 border-top">{{item.title}}
-              <small class="d-block text-muted">{{item.serviceName}} · {{item.createdAt | date:'mediumDate'}}</small>
+              <small class="d-block text-muted">{{item.serviceName}} · {{item.createdAt | workspaceDate:'mediumDate'}}</small>
             </a>
           } @empty { <p class="empty">No visible opportunities.</p> }
         } @else if (error()) {

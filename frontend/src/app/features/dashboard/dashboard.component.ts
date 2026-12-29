@@ -1,9 +1,11 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
+import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
+import { SessionService } from '../../core/authentication/session.service';
 import { WorkspaceApi, errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent, StatusBadgeComponent } from '../../shared/components/ui';
 import { LeadApi } from '../leads/lead-api.service';
@@ -39,7 +41,7 @@ function widget<T>(request: () => Observable<T>) {
 
 @Component({
   selector: 'app-dashboard',
-  imports: [DatePipe, DecimalPipe, RouterLink, FormsModule, AvatarComponent, StatusBadgeComponent],
+  imports: [WorkspaceDatePipe, DecimalPipe, RouterLink, FormsModule, AvatarComponent, StatusBadgeComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss'
 })
@@ -57,7 +59,7 @@ export class DashboardComponent {
       {label: 'Upcoming follow-ups', late: false, items: open.filter(t => !t.overdue && isFollowUp(t))}
     ];
   })));
-  readonly timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  readonly timeZone = inject(SessionService).membership?.()?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   readonly dueLabel = dueLabel;
   readonly period = signal('30');
   readonly range = signal(dateRange(this.period(), new Date()));
@@ -66,10 +68,10 @@ export class DashboardComponent {
   readonly all = computed(() => this.stages().flatMap(stage => stage.items));
   readonly recent = computed(() => [...this.all()].sort((a,b) => Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,5));
   readonly owners = computed(() => ownerTotals(this.all()));
-  readonly trend = computed(() => acquisition(this.all(), this.range().start, this.range().end));
+  readonly trend = computed(() => acquisition(this.all(), this.range().start, this.range().end, this.timeZone));
   readonly metrics = computed(() => {
     const leads = this.pipeline.data();
-    const count = (stage: string) => leads ? this.stages().find(s => s.id === stage)?.count ?? 0 : null;
+    const count = (stage: string) => leads ? this.stages().filter(s => s.id === stage).reduce((n,s) => n + s.count,0) : null;
     return [
       {label: 'Total leads', amount: leads ? this.all().length : null, icon: 'users', path: '/leads', status: '', color: 'primary'},
       {label: 'New leads', amount: count('NEW'), icon: 'user-plus', path: '/leads', status: 'NEW', color: 'teal'},
@@ -78,7 +80,7 @@ export class DashboardComponent {
     ];
   });
   readonly distribution = computed(() => this.stages().map(stage => ({
-    id: stage.id, label: stageTitle(stage.id), count: stage.count,
+    id: stage.id, stageId:stage.stageId, pipelineId:stage.pipelineId, label: stage.name || stageTitle(stage.id), count: stage.count,
     pct: 100 * stage.count / (this.all().length || 1), terminal: terminal(stage.id)
   })));
 

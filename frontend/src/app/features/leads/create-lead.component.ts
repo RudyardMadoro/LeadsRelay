@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -9,12 +9,15 @@ import { errorMessage } from '../../core/workspace/workspace-api';
 import { requestId } from '../../shared/utilities/request-id';
 import { ContactSearchComponent } from '../contacts/contact-search.component';
 import { ConsentFormComponent } from '../inbox/start/consent-form.component';
+import { LeadSchema } from './lead-schema';
+import { LeadFieldsComponent } from './lead-fields.component';
+import { OwnerPickerComponent } from './owner-picker.component';
 import { LeadApi } from './lead-api.service';
 import { CreateLead, DuplicateContact, LeadContact, LeadServiceItem, RelatedLead } from './lead.models';
 
 @Component({
   selector: 'app-create-lead',
-  imports: [RouterLink, DatePipe, ReactiveFormsModule, ContactSearchComponent, ConsentFormComponent],
+  imports: [RouterLink, WorkspaceDatePipe, ReactiveFormsModule, ContactSearchComponent, ConsentFormComponent, LeadFieldsComponent, OwnerPickerComponent],
   templateUrl: './create-lead.component.html',
   styleUrl: './create-lead.component.scss'
 })
@@ -26,16 +29,19 @@ export class CreateLeadComponent {
   private readonly checkDuplicates = new Subject<void>();
   private readonly checkOpportunities = new Subject<void>();
   private readonly consent = viewChild(ConsentFormComponent);
+  private readonly fields = viewChild(LeadFieldsComponent);
+  private readonly owner = viewChild(OwnerPickerComponent);
+  readonly schema = signal<LeadSchema | null>(null);
   private lastAttempt?: {payload: string; key: string};
   readonly canManage = inject(SessionService).can('MANAGE_SALES');
   readonly form = this.builder.group({
     title: ['', [Validators.required, Validators.pattern(/\S/)]],
     serviceId: ['', Validators.required],
-    summary: '', marketingChannel: '', campaign: ''
+    pipelineId: '', summary: '', marketingChannel: '', campaign: ''
   });
   readonly contact = this.builder.group({
     displayName: ['', [Validators.required, Validators.pattern(/\S/)]],
-    companyName: '', email: ['', Validators.email], phone: '',
+    city: '', region: '', country: '', companyName: '', email: ['', Validators.email], phone: '',
     instagramUsername: ['', Validators.pattern(/^@?[A-Za-z0-9._]{1,30}$/)]
   });
   readonly reviewed = this.builder.control(false);
@@ -53,8 +59,17 @@ export class CreateLeadComponent {
   constructor() {
     // Supporting evidence entered for one number must not follow a change of recipient.
     this.contact.controls.phone.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.consent()?.form.reset());
-    this.api.services(false).pipe(takeUntilDestroyed()).subscribe({
-      next: items => this.services.set(items.filter(service => service.active)),
+    this.form.controls.serviceId.valueChanges.pipe(takeUntilDestroyed()).subscribe(id => {
+      const schema = this.schema();
+      const pipelineId = schema?.services.find(item => item.id === id)?.defaultPipelineId || schema?.defaultPipelineId;
+      this.form.controls.pipelineId.setValue(pipelineId ?? '');
+      this.owner()?.selected.set(null);
+    });
+    this.api.schema().pipe(takeUntilDestroyed()).subscribe({
+      next: schema => {
+        this.schema.set(schema);
+        this.services.set(schema.services.filter(service => service.active));
+      },
       error: err => this.error.set(errorMessage(err))
     });
     merge(this.contact.controls.email.valueChanges, this.contact.controls.phone.valueChanges, this.checkDuplicates).pipe(
@@ -138,6 +153,11 @@ export class CreateLeadComponent {
       this.error.set('Choose a service and enter a lead title.');
       return;
     }
+    const customValues = this.fields()?.read();
+    if (!customValues) {
+      this.error.set('Complete or correct the highlighted lead fields.');
+      return;
+    }
     const consent = this.consent()?.value();
     if (consent === false) {
       this.error.set('Please complete the WhatsApp permission details or leave the decision blank.');
@@ -149,12 +169,16 @@ export class CreateLeadComponent {
       return;
     }
     const request: CreateLead = {
-      ...values,
+      ...values, customValues,
+      ownerMembershipId:this.owner()?.selected()?.membershipId,
       ...(consent && {consent: {...consent, phone}}),
       title: values.title.trim(),
       contactId: chosen?.id ?? null,
       contact: chosen ? null : {
         displayName: contact.displayName.trim(),
+        ...(contact.city.trim() && {city:contact.city.trim()}),
+        ...(contact.country.trim() && {country:contact.country.trim()}),
+        ...(contact.region.trim() && {region:contact.region.trim()}),
         ...(instagramUsername && {instagramUsername}),
         companyName: contact.companyName.trim() || null,
         email: contact.email.trim() || null,
@@ -167,7 +191,9 @@ export class CreateLeadComponent {
     this.saving.set(true);
     this.error.set('');
     this.api.create(request, this.lastAttempt.key).pipe(takeUntilDestroyed(this.destroy)).subscribe({
-      next: result => void this.router.navigate(['/leads', result.id], {
+      next: result => result.restricted
+        ? void this.router.navigate(['/leads'], {replaceUrl:true,info:'routed'})
+        : void this.router.navigate(['/leads', result.id], {
         replaceUrl: true,
         info: startConversation ? 'createdAndStart' : 'created'
       }),

@@ -17,7 +17,7 @@
         }
         <p class="my-1">{{thread.preview || 'No message preview available'}}</p>
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-1">
-          <time class="small text-muted">{{thread.latestActivityAt || thread.latestCustomerAt | date:'medium'}}</time>
+          <time class="small text-muted">{{thread.latestActivityAt || thread.latestCustomerAt | workspaceDate:'medium'}}</time>
           <a [routerLink]="['/inbox',thread.id]">Open conversation</a>
         </div>
       </article>

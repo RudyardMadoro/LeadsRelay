@@ -47,9 +47,9 @@
             <dt>Subscription</dt><dd>{{ c.webhookSubscribed ? 'Verified' : 'Missing' }}</dd>
             <dt>Test</dt><dd>{{ c.testReady ? 'Ready' : 'Not ready' }}</dd>
             <dt>Production</dt><dd>{{ c.productionReady ? 'Ready' : 'Not ready' }}</dd>
-            <dt>Last inbound</dt><dd>{{ (c.lastInboundAt | date:'medium') || 'None recorded' }}</dd>
-            <dt>Last receipt</dt><dd>{{ (c.lastReceiptAt | date:'medium') || 'None recorded' }}</dd>
-            <dt>Last processed</dt><dd>{{ (c.lastSuccessAt | date:'medium') || 'None recorded' }}</dd>
+            <dt>Last inbound</dt><dd>{{ (c.lastInboundAt | workspaceDate:'medium') || 'None recorded' }}</dd>
+            <dt>Last receipt</dt><dd>{{ (c.lastReceiptAt | workspaceDate:'medium') || 'None recorded' }}</dd>
+            <dt>Last processed</dt><dd>{{ (c.lastSuccessAt | workspaceDate:'medium') || 'None recorded' }}</dd>
           </dl>
           @if (c.latestError) { <p class="text-danger">{{ c.latestError }}</p> }
           <a routerLink="/integrations/webhooks">{{ c.retryCount }} retrying · {{ c.quarantineCount }} quarantined</a>

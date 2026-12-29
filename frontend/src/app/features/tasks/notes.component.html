@@ -65,17 +65,17 @@
             @if (note.redactedAt) { <p class="text-body-secondary">[Redacted]</p> }
             @else { <app-note-preview [body]="note.body" /> }
             <small class="d-block text-body-secondary mt-1">
-              {{ note.authorLabel }} · <time [attr.datetime]="note.createdAt" [title]="note.createdAt | date:'medium'">{{ note.createdAt | date:'dd MMM, HH:mm' }}</time>
+              {{ note.authorLabel }} · <time [attr.datetime]="note.createdAt" [title]="note.createdAt | workspaceDate:'medium'">{{ note.createdAt | workspaceDate:'dd MMM, HH:mm' }}</time>
               @if (note.editedAt && !note.redactedAt) { · Edited }
             </small>
           } @else {
             <strong>{{ note.authorLabel }}</strong>
-            <small class="text-body-secondary ms-2">{{ note.createdAt | date:'medium' }}</small>
+            <small class="text-body-secondary ms-2">{{ note.createdAt | workspaceDate:'medium' }}</small>
             @if (note.redactedAt) {
-              <p class="text-body-secondary">Redacted {{ note.redactedAt | date:'medium' }}</p>
+              <p class="text-body-secondary">Redacted {{ note.redactedAt | workspaceDate:'medium' }}</p>
             } @else {
               <p>{{ note.body }}</p>
-              @if (note.editedAt) { <small class="text-body-secondary">Edited {{ note.editedAt | date:'medium' }}</small> }
+              @if (note.editedAt) { <small class="text-body-secondary">Edited {{ note.editedAt | workspaceDate:'medium' }}</small> }
             }
           }
           @if (canChange(note)) {

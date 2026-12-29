@@ -25,6 +25,7 @@ export const pages: Page[] = [
   {group:'Integrations', path:'integrations/instagram', name:'Instagram', icon:'brand-instagram', access:'instagram'},
   {group:'Integrations', path:'integrations/webhooks', name:'Webhook activity', icon:'activity', access:'MANAGE_SALES'},
   {group:'Integrations', path:'integrations/reviews', name:'Review queue', icon:'clipboard-list', access:'MANAGE_SALES'},
+  {group:'Administration', path:'settings', name:'Workspace settings', icon:'adjustments', access:'VIEW_SETTINGS'},
   {group:'Administration', path:'users', name:'Users and roles', icon:'user-check', access:'MANAGE_USERS'},
   {group:'Administration', path:'teams', name:'Teams', icon:'affiliate', access:'MANAGE_TEAMS'},
   {group:'Administration', path:'invitations', name:'Invitations', icon:'mail', access:'MANAGE_INVITATIONS'},

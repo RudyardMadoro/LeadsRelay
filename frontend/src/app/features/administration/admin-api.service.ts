@@ -10,7 +10,7 @@ export interface Member {
   permissions: string[];
   status: string;
 }
-export interface Team { id: string; name: string; archivedAt: string | null }
+export interface Team { id: string; name: string; archivedAt: string | null; memberIds?: string[]; managerIds?: string[] }
 export interface Invitation { id: string; token: string; expiresAt: string; delivery: string }
 export interface AuditEntry {
   id: string;
@@ -23,9 +23,12 @@ export interface AuditEntry {
 export interface Grants { role: string; permissions: string[] }
 
 export const builtIn: Record<string, string[]> = {
-  WORKSPACE_ADMIN:['MANAGE_USERS','MANAGE_TEAMS','MANAGE_INVITATIONS','VIEW_AUDIT'],
-  SALES_MANAGER:['VIEW_SALES_DATA','MANAGE_SALES','VIEW_REPORTS'],
-  SALES_REPRESENTATIVE:['VIEW_SALES_DATA'],
+  WORKSPACE_ADMIN:['MANAGE_USERS','MANAGE_TEAMS','MANAGE_INVITATIONS','VIEW_AUDIT',
+    'VIEW_SETTINGS','MANAGE_CONFIGURATION','MANAGE_FIELDS','MANAGE_PIPELINES','MANAGE_ROUTING',
+    'MANAGE_AVAILABILITY','PREVIEW_ROUTING','REROUTE_LEADS','VIEW_ROUTING_HISTORY'],
+  SALES_MANAGER:['VIEW_SALES_DATA','MANAGE_SALES','VIEW_REPORTS','VIEW_SETTINGS',
+    'MANAGE_AVAILABILITY','REROUTE_LEADS','VIEW_ROUTING_HISTORY'],
+  SALES_REPRESENTATIVE:['VIEW_SALES_DATA','VIEW_ROUTING_HISTORY'],
   REPORTING_VIEWER:['VIEW_REPORTS']
 };
 
@@ -48,6 +51,9 @@ export class AdminApi {
   archive(team: Team, reason: string) { return this.api.delete<void>('teams/' + team.id, {reason}); }
   assign(team: Team, membershipId: string, manager: boolean) {
     return this.api.post<void>('teams/' + team.id + '/assignments', {membershipId, manager});
+  }
+  removeFromTeam(team: Team, membershipId: string, manager: boolean) {
+    return this.api.delete<void>('teams/' + team.id + '/assignments/' + membershipId + '?manager=' + manager);
   }
   invite(email: string, grants: Grants, teamIds: string[]) {
     return this.api.post<Invitation>('invitations', {email, ...grants, teamIds});

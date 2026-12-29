@@ -13,7 +13,7 @@ export function dateRange(period: string, today: Date) {
 }
 
 // Use the local calendar day of each event. Calculate bucket widths in UTC to avoid DST drift.
-export function acquisition(leads: Lead[], start: string, end: string) {
+export function acquisition(leads: Lead[], start: string, end: string, timeZone?:string) {
   const from = Date.parse(start);
   const until = Date.parse(end);
   if (!Number.isFinite(from) || !Number.isFinite(until) || from > until) return null;
@@ -36,7 +36,7 @@ export function acquisition(leads: Lead[], start: string, end: string) {
   const totals = new Map<string, number>();
   let count = 0;
   for (const lead of leads) {
-    const created = Date.parse(localDate(new Date(lead.createdAt)));
+    const created = Date.parse(localDate(new Date(lead.createdAt),timeZone));
     if (!(created >= from && created <= until)) continue;
     buckets[Math.floor((created-from) / (day * interval))].count++;
     const source = channel(lead).name;

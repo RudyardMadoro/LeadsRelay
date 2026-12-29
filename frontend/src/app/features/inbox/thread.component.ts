@@ -1,4 +1,5 @@
-import { DatePipe, TitleCasePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
+import { TitleCasePipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -14,7 +15,7 @@ import { ReplyComponent } from './reply.component';
 
 @Component({
   selector: 'app-thread',
-  imports: [DatePipe, TitleCasePipe, RouterLink, AvatarComponent, StatusBadgeComponent, ReplyComponent, LeadContextComponent],
+  imports: [WorkspaceDatePipe, TitleCasePipe, RouterLink, AvatarComponent, StatusBadgeComponent, ReplyComponent, LeadContextComponent],
   templateUrl: './thread.component.html',
   styleUrl: './thread.component.scss'
 })

@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -13,7 +13,7 @@ import { dueLabel, WorkTask } from './work.models';
 
 @Component({
   selector: 'app-task-list',
-  imports: [DatePipe, RouterLink, TaskEditorComponent, StatusBadgeComponent, WorkDialogComponent],
+  imports: [WorkspaceDatePipe, RouterLink, TaskEditorComponent, StatusBadgeComponent, WorkDialogComponent],
   templateUrl: './task-list.component.html',
   styleUrl: './task-list.component.scss'
 })

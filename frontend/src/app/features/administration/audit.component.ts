@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { map } from 'rxjs';
@@ -9,7 +9,7 @@ import { AdminApi } from './admin-api.service';
 
 @Component({
   selector:'app-audit',
-  imports:[DatePipe],
+  imports:[WorkspaceDatePipe],
   templateUrl:'./audit.component.html'
 })
 export class AuditComponent {

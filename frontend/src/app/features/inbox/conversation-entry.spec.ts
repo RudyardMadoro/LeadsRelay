@@ -23,6 +23,7 @@ describe('Outbound conversation entry points', () => {
   const detail = base + 'leads/lead';
   const contact = {id: 'pat', displayName: 'Pat Sample', phone: '+27641727623', email: null, companyName: null};
   const service = {id: 'service', name: 'Kitchens', active: true};
+  const schema = {services:[service],fields:[],pipelines:[],defaultPipelineId:'sales'};
   const lead = {id: 'lead', contact, service, title: 'Manual enquiry', status: 'NEW', version: 1,
     collaborators: [], intakeSource: 'MANUAL', createdAt: '2025-01-01T10:00:00Z'};
   const recipient = {leadId: lead.id, contactId: contact.id, name: contact.displayName, phone: contact.phone,
@@ -82,6 +83,7 @@ describe('Outbound conversation entry points', () => {
   }
 
   function loadLead(linked = false) {
+    http.expectOne(base + 'settings/lead-schema').flush(schema);
     http.expectOne(detail).flush(lead);
     http.expectOne(detail + '/activity?page=0&size=10').flush({...empty, items: linked ? [
       {id: 'start', eventType: 'CONVERSATION_INITIATED', actorLabel: 'Jamie', details: {conversationId: thread.id}}
@@ -222,7 +224,7 @@ describe('Outbound conversation entry points', () => {
 
   it('saves once before opening the dialog, then retains the new lead when cancelled', async () => {
     const form = await route.navigateByUrl('/leads/new', CreateLeadComponent);
-    http.expectOne(base + 'services').flush([service]);
+    http.expectOne(base + 'settings/lead-schema').flush(schema);
     form.form.patchValue({title: lead.title, serviceId: service.id});
     form.select(true, contact);
     http.expectOne(base + 'contacts/pat/leads?serviceId=service').flush([]);
@@ -246,7 +248,7 @@ describe('Outbound conversation entry points', () => {
 
   it('opens the row action with its own lead without another search', async () => {
     await route.navigateByUrl('/leads');
-    http.expectOne(base + 'services?includeInactive=true').flush([service]);
+    http.expectOne(base + 'settings/lead-schema').flush(schema);
     http.expectOne(base + 'leads?page=0&size=25').flush({...empty, total: 1, items: [lead]});
     route.detectChanges();
     click('button[title="Start conversation"]');

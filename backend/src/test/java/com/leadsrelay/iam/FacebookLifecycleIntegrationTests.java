@@ -110,6 +110,28 @@ class FacebookLifecycleIntegrationTests {
         return new FacebookSubmissionService.Resolution(version,"Reviewed the synthetic enquiry",contact,false,null,newOpportunity,null,Map.of());
     }
 
+    @Autowired RoutingCatalog routing;
+
+    @Test void routingUsesMappedAnswersAndCampaignOnlyOnceDespiteRetriesAndAnIncompleteBusinessField() throws Exception {
+        db.update("update workspace set automatic_routing=true where id=?",wid);
+        db.update("insert into workspace_custom_field(workspace_id,label,field_type,required) values(?,'Study mode','SHORT_TEXT',true)",wid);
+        var rep=db.queryForObject("""
+            with u as (insert into app_user(email,display_name,password_hash) values(?,'Admissions','fixture') returning id)
+            insert into workspace_membership(user_id,workspace_id,role) select id,?,'SALES_REPRESENTATIVE' from u returning id
+            """,UUID.class,UUID.randomUUID()+"@example.test",wid);
+        var rule=routing.save(session,wid,new RoutingRules.Rule(null,0,"Admissions",null,1,true,false,RoutingRules.Mode.ALL,
+            List.of(new RoutingRules.Condition("campaignId",RoutingRules.Operator.EQUALS,List.of("campaign-24")),
+                    new RoutingRules.Condition("custom:"+dateField,RoutingRules.Operator.EQUALS,List.of("2027-02-16"))),
+            RoutingRules.Strategy.DIRECT,null,rep,List.of(),null,null,null,null,null));
+        UUID lead=completed("form-routing");
+        deliver("form-routing");
+        worker.processDue();
+        assertThat(db.queryForMap("select rule_id,membership_id,outcome from routing_decision where workspace_id=? and lead_id=?",wid,lead))
+            .containsEntry("rule_id",rule.id()).containsEntry("membership_id",rep).containsEntry("outcome","ASSIGNED");
+        assertThat(db.queryForObject("select field_review_required from lead where id=?",Boolean.class,lead)).isTrue();
+        assertThat(count("lead_assignment")).isOne();
+    }
+
     @Test void fiveSignedDeliveriesAndConcurrentWorkersCreateOneTypedAttributedLead() throws Exception {
         String external="lead-huge-90071992547409931223";
         try(var pool=Executors.newFixedThreadPool(5)) {

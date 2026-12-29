@@ -90,7 +90,7 @@
       <div class="card chart-panel">
         <h2>Leads by source</h2>
         @if (trend(); as chart) {
-          <small class="text-muted">{{range().start | date:'mediumDate'}} – {{range().end | date:'mediumDate'}}</small>
+          <small class="text-muted">{{range().start | workspaceDate:'mediumDate'}} – {{range().end | workspaceDate:'mediumDate'}}</small>
           @if (chart.count) {
             <div class="source-summary">
               <a class="donut" routerLink="/leads" [queryParams]="{createdFrom:range().start,createdTo:range().end}"
@@ -111,8 +111,8 @@
       <div class="card chart-panel">
         <div class="chart-heading"><h2>Sales pipeline</h2><a routerLink="/pipeline">View pipeline</a></div>
         <div class="distribution">
-          @for (stage of distribution(); track stage.id) {
-            <a routerLink="/leads" [queryParams]="{status:stage.id}">
+          @for (stage of distribution(); track stage.stageId || stage.id) {
+            <a routerLink="/leads" [queryParams]="stage.stageId ? {stageId:stage.stageId,pipelineId:stage.pipelineId} : {status:stage.id}">
               {{stage.label}}
               <span><i [class]="stage.id" [style.width.%]="stage.pct"></i></span>
               <strong>{{stage.count | number}}</strong>
@@ -148,8 +148,8 @@
           <a class="activity" [routerLink]="['/leads',lead.id]">
             <app-avatar [name]="lead.contact.displayName" />
             <span>{{lead.title}}<small>{{lead.contact.displayName}} · {{lead.service.name}}</small></span>
-            <app-status-badge [status]="lead.status" />
-            <small class="d-none d-sm-block">{{lead.createdAt | date:'mediumDate'}}</small>
+            <app-status-badge [status]="lead.status" [display]="lead.stageName" />
+            <small class="d-none d-sm-block">{{lead.createdAt | workspaceDate:'mediumDate'}}</small>
           </a>
         } @empty { <p class="empty"><a routerLink="/leads/new">Add your first lead</a> to start tracking enquiries.</p> }
       </div>
@@ -162,7 +162,7 @@
             <a class="activity" [routerLink]="['/inbox',thread.id]">
               <app-avatar [name]="thread.customer" [src]="thread.avatarUrl" />
               <span [class.fw-semibold]="thread.unread">{{thread.customer}}<small>{{thread.channel === 'INSTAGRAM' ? 'Instagram · ' + thread.receivingNumber : thread.channel === 'FACEBOOK_MESSENGER' ? 'Messenger · ' + thread.receivingNumber : thread.channel}} {{thread.unread ? '· Unread' : ''}}</small></span>
-              <small>{{thread.latestCustomerAt | date:'d MMM, HH:mm'}}</small>
+              <small>{{thread.latestCustomerAt | workspaceDate:'d MMM, HH:mm'}}</small>
             </a>
           } @empty { <p class="empty">No conversations in your inbox yet.</p> }
         } @else if (conversations.error()) {

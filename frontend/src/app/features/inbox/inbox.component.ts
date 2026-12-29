@@ -1,4 +1,5 @@
-import { DatePipe, TitleCasePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
+import { TitleCasePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, NgZone, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
@@ -12,7 +13,7 @@ import { InboxUnread } from './inbox-unread.service';
 
 @Component({
   selector: 'app-inbox',
-  imports: [RouterLink, RouterOutlet, DatePipe, TitleCasePipe, AvatarComponent, ConversationLauncherComponent],
+  imports: [RouterLink, RouterOutlet, WorkspaceDatePipe, TitleCasePipe, AvatarComponent, ConversationLauncherComponent],
   templateUrl: './inbox.component.html',
   styleUrl: './inbox.component.scss'
 })

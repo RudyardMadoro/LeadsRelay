@@ -4,18 +4,36 @@
   </div>
   <a class="btn btn-primary" routerLink="/leads/new"><i class="ti ti-plus" aria-hidden="true"></i> Add lead</a>
 </div>
+@if (notice()) { <p class="alert alert-success" role="status">{{notice()}}</p> }
 <section class="card">
   <form [formGroup]="criteria" (ngSubmit)="apply()" class="card-body">
     <div class="toolbar mb-0">
       <label class="search">Search
-        <input class="form-control" type="search" placeholder="Lead, contact, email or phone" formControlName="search">
+        <input class="form-control" type="search" placeholder="Lead, contact or custom field" formControlName="search">
       </label>
-      <label>Stage
-        <select class="form-select" formControlName="status">
-          <option value="">All stages</option>
-          @for (stage of stages; track stage) { <option [value]="stage">{{title(stage)}}</option> }
+      <label>Pipeline
+        <select class="form-select" formControlName="pipelineId">
+          <option value="">All pipelines</option>
+          @for (p of schema()?.pipelines; track p.id) { <option [value]="p.id">{{p.name}}{{p.archived ? ' (archived)' : ''}}</option> }
         </select>
       </label>
+      @if (pipeline(criteria.controls.pipelineId.value); as selected) {
+        <label>Stage
+          <select class="form-select" formControlName="stageId">
+            <option value="">All stages</option>
+            @for (stage of selected.stages; track stage.id) {
+              @if (!stage.archived) { <option [value]="stage.id">{{stage.name}}</option> }
+            }
+          </select>
+        </label>
+      } @else {
+        <label>Outcome category
+          <select class="form-select" formControlName="status">
+            <option value="">All categories</option>
+            @for (stage of stages; track stage) { <option [value]="stage">{{title(stage)}}</option> }
+          </select>
+        </label>
+      }
       <label>Source
         <select class="form-select" formControlName="intakeSource">
           <option value="">All sources</option>
@@ -43,6 +61,15 @@
     </div>
     @if (advanced()) {
       <div class="toolbar mt-3 mb-0">
+        <label>Custom field
+          <select class="form-select" formControlName="customFieldId">
+            <option value="">Any field</option>
+            @for (f of schema()?.fields; track f.id) { <option [value]="f.id">{{f.label}}{{f.archived ? ' (archived)' : ''}}</option> }
+          </select>
+        </label>
+        @if (criteria.controls.customFieldId.value) {
+          <label>Contains<input class="form-control" formControlName="customValue" placeholder="Field value"></label>
+        }
         <label>Campaign<input class="form-control" formControlName="campaign" placeholder="Campaign name"></label>
         <label>Assigned representative<input class="form-control" formControlName="representative" placeholder="Search by name"></label>
         <label>Assignment
@@ -105,13 +132,18 @@
                   </span>
                   <small>{{lead.marketingChannel}} {{lead.campaign ? '· ' + lead.campaign : ''}}</small>
                 </td>
-                <td><app-status-badge [status]="lead.status" /></td>
+                <td>
+                  <button type="button" class="btn btn-sm p-0" [attr.aria-label]="'Change stage for ' + lead.title"
+                    (click)="editing.set(lead)"><app-status-badge [status]="lead.status" [display]="lead.stageName" /></button>
+                  <small>{{pipeline(lead.pipelineId)?.name}}</small>
+                  @if (lead.reviewRequired) { <small class="text-warning">Review required</small> }
+                </td>
                 <td>
                   @if (lead.primaryOwner; as owner) {
                     <div class="d-flex gap-2 align-items-center"><app-avatar [name]="owner.displayName" /> {{owner.displayName}}</div>
                   } @else { <span class="text-muted">Unassigned</span> }
                 </td>
-                <td>{{lead.createdAt | date:'mediumDate'}}<small>Updated {{lead.updatedAt | date:'mediumDate'}}</small></td>
+                <td>{{lead.createdAt | workspaceDate:'mediumDate'}}<small>Updated {{lead.updatedAt | workspaceDate:'mediumDate'}}</small></td>
                 <td>
                   <div class="d-flex">
                     <button type="button" class="icon-button" title="Start conversation" [attr.aria-label]="'Start conversation for ' + lead.title"
@@ -140,4 +172,7 @@
     <div class="skeleton m-3" role="status" aria-label="Loading leads"></div>
   }
 </section>
+@if (editing(); as lead) {
+  <app-transition [lead]="lead" [pipeline]="pipeline(lead.pipelineId)" (saved)="refresh($event)" (dismissed)="editing.set(null)" (refresh)="refresh()" />
+}
 <app-conversation-launcher #launcher (phoneChanged)="retry()" />

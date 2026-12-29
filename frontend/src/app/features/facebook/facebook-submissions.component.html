@@ -20,12 +20,12 @@
   <div *ngIf="rows.length" class="table-scroll" role="region" aria-label="Submissions" tabindex="0"><table class="table table-hover">
     <thead><tr><th>Submission</th><th>Page / form</th><th>Customer</th><th>Campaign</th><th>Status / reason</th><th>Attempts</th><th>Age</th></tr></thead>
     <tbody><tr *ngFor="let row of rows">
-      <td><button class="btn btn-outline-secondary" (click)="open(row.id)" [disabled]="pending('mutation')">{{row.externalLeadId}}</button><small>{{(row.submittedAt||row.receivedAt)|date:'medium'}}</small></td>
+      <td><button class="btn btn-outline-secondary" (click)="open(row.id)" [disabled]="pending('mutation')">{{row.externalLeadId}}</button><small>{{(row.submittedAt||row.receivedAt)| workspaceDate:'medium'}}</small></td>
       <td>{{row.pageName||row.pageId}}<small>{{row.formName||row.formId||'Unknown'}}</small></td>
       <td>{{row.customerName||'Unknown'}}<small>{{[row.maskedEmail,row.maskedPhone].join(' ')}}</small></td>
       <td>{{row.campaignName||row.campaignId||'Unknown'}}</td>
       <td>{{label(row.status)}}<small>{{row.failureReason}}</small></td>
-      <td>{{row.attemptCount}}<small *ngIf="row.lastAttemptAt">Last {{row.lastAttemptAt|date:'short'}}</small><small *ngIf="row.nextAttemptAt">Next {{row.nextAttemptAt|date:'short'}}</small></td>
+      <td>{{row.attemptCount}}<small *ngIf="row.lastAttemptAt">Last {{row.lastAttemptAt| workspaceDate:'short'}}</small><small *ngIf="row.nextAttemptAt">Next {{row.nextAttemptAt| workspaceDate:'short'}}</small></td>
       <td>{{age(row.receivedAt)}}</td>
     </tr></tbody>
   </table></div>
@@ -40,7 +40,7 @@
     <h4>Processing history</h4>
     <p>{{d.retrievalAttempts}} retrieval attempts · {{d.attemptCount}} total attempts</p>
     <small *ngIf="d.mappingVersionId">Mapping version {{d.mappingVersionId}}</small>
-    <ul class="timeline"><li *ngFor="let h of d.history"><span><strong>{{label(h.action)}}</strong><small>{{h.occurredAt|date:'medium'}} · {{h.actorLabel||'Integration'}} · {{label(h.status)}}</small>{{h.reason}}</span></li></ul>
+    <ul class="timeline"><li *ngFor="let h of d.history"><span><strong>{{label(h.action)}}</strong><small>{{h.occurredAt| workspaceDate:'medium'}} · {{h.actorLabel||'Integration'}} · {{label(h.status)}}</small>{{h.reason}}</span></li></ul>
     <section *ngIf="actionable"><h4>Resolve submission</h4>
       <p>{{guidance(d.failureCategory)}}</p>
       <button class="btn btn-outline-secondary" *ngIf="canConfigure" (click)="editForm.emit(d)">{{d.instantFormId&&hasRetrieved?'Correct form mapping':'Manage Facebook Page'}}</button>

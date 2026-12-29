@@ -157,7 +157,7 @@
             <div class="alert alert-warning" role="alert">{{ rules.reasons.join(' ') }}</div>
           } @else {
             @if (rules.windowOpen) {
-              <p class="small text-muted mb-2">Customer service window open until {{ rules.windowExpiresAt | date:'short' }} · {{ remaining() }}</p>
+              <p class="small text-muted mb-2">Customer service window open until {{ rules.windowExpiresAt | workspaceDate:'short' }} · {{ remaining() }}</p>
             } @else {
               <p class="small text-muted mb-2">Outside the 24-hour customer service window. Use an approved template until the customer replies.</p>
             }

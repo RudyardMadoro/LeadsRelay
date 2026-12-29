@@ -2,6 +2,7 @@ import { Route, Routes } from '@angular/router';
 import { authenticated, guestGuard, homeGuard, permissionGuard, workspaceGuard } from './core/guards/access';
 import { pages } from './core/permissions/navigation';
 import { AuthLayoutComponent } from './layout/auth-layout/auth-layout.component';
+import type { SettingsComponent } from './features/settings/settings.component';
 import type { FacebookPageComponent } from './features/facebook/facebook-page.component';
 
 const auth = () => import('./features/authentication/auth.component').then(m => m.AuthComponent);
@@ -41,6 +42,10 @@ export const routes: Routes = [
       feature('tasks', tasks),
       feature('follow-ups', tasks),
       feature('reminders', () => import('./features/reminders/reminders.component').then(m => m.RemindersComponent)),
+      {
+        ...feature('settings', () => import('./features/settings/settings.component').then(m => m.SettingsComponent)),
+        canDeactivate: [(component: SettingsComponent) => component.canLeave()]
+      },
       feature('users', () => import('./features/administration/users.component').then(m => m.UsersComponent)),
       feature('teams', () => import('./features/administration/teams.component').then(m => m.TeamsComponent)),
       feature('invitations', () => import('./features/administration/invitations.component').then(m => m.InvitationsComponent)),

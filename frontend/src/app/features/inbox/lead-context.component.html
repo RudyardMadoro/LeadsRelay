@@ -37,7 +37,7 @@
       <h2>Linked lead</h2>
       <a [routerLink]="['/leads',lead.id]">{{ lead.title }}</a>
       <small class="mb-2">{{ lead.service.name }}</small>
-      <app-status-badge [status]="lead.status" />
+      <app-status-badge [status]="lead.status" [display]="lead.stageName" />
       @if (session.membership()?.role !== 'REPORTING_VIEWER') {
         <button class="btn btn-sm btn-link" type="button" (click)="editing.set('stage')">Change stage</button>
         @if (editing() === 'stage') {

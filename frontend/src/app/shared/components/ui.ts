@@ -19,10 +19,11 @@ export class AvatarComponent {
 
 @Component({
   selector: 'app-status-badge',
-  template: '<span class="status-badge" [attr.data-tone]="tone()">{{ label(status()) || "Unknown" }}</span>'
+  template: '<span class="status-badge" [attr.data-tone]="tone()">{{ display() || label(status()) || "Unknown" }}</span>'
 })
 export class StatusBadgeComponent {
   readonly label = label;
+  readonly display = input<string>();
   readonly status = input<string | null>();
   readonly tone = computed(() => {
     switch (this.status()?.toUpperCase()) {

@@ -63,6 +63,35 @@ class InstagramInboundIntegrationTests {
         connection=connect(wid,page);
     }
 
+    @Autowired RoutingCatalog routing;
+
+    @Test void pausedIntakeRetainsSignedEventsAndReopeningPreservesOwnership() throws Exception {
+        var owner=rep();
+        routing.save(session,wid,new RoutingRules.Rule(null,0,"New enquiries",null,1,true,false,RoutingRules.Mode.ALL,
+            List.of(new RoutingRules.Condition("channel",RoutingRules.Operator.EQUALS,List.of("INSTAGRAM"))),
+            RoutingRules.Strategy.DIRECT,null,owner.membership,List.of(),null,null,null,null,null));
+        db.update("update workspace set automatic_routing=true,enabled_channels='{}' where id=?",wid);
+        var initial=event("9123","new-enquiry","Initial");
+        receive(initial);
+        var item=id("webhook_item");
+        assertThat(inbox.processOne(item)).isFalse();
+        assertThat(count("lead")).isZero();
+        db.update("update workspace set enabled_channels=array['INSTAGRAM'],reopen_policy='REOPEN' where id=?",wid);
+        assertThat(inbox.processOne(item)).isTrue();
+        UUID lead=id("lead");
+        long version=(long)leads.detail(owner.token,wid,lead).get("version");
+        leads.loseAuthorized(session,wid,lead,"No response",version);
+        db.update("update workspace_membership set routing_paused=true where id=?",owner.membership);
+        receive(initial);
+        receive(event("9123","return-enquiry","Returning"));
+        inbox.processDue();
+        assertThat(leads.detail(owner.token,wid,lead)).containsEntry("status","NEW");
+        assertThat(count("lead")).isOne();
+        assertThat(count("routing_decision")).isOne();
+        assertThat(count("lead_assignment")).isOne();
+        assertThat(count("conversation_message")).isEqualTo(2);
+    }
+
     @Test void meta04TwoWorkspacesSameIgsidAndMidBatchedSignedInboxUnreadSearchAndIsolation() throws Exception {
         Admin other=workspace();
         String otherPage=page+"2";

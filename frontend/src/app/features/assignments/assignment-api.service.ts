@@ -3,7 +3,16 @@ import { WorkspaceApi } from '../../core/workspace/workspace-api';
 import { Lead, LeadPage } from '../leads/lead.models';
 import { Assignee } from '../tasks/work.models';
 
+export interface QueuePage extends LeadPage<QueuedLead> {
+  teams?: {id:string;name:string}[];
+}
 export interface QueuedLead {
+  intakeSource: string;
+  intakeChannel?: string;
+  createdAt: string;
+  lastAttemptAt?: string;
+  routingStatus?: string;
+  teamId?: string;
   id: string;
   title: string;
   serviceName: string;
@@ -31,14 +40,19 @@ export interface Transfer {
 export class AssignmentApi {
   private readonly api = inject(WorkspaceApi);
 
-  queue(search: string, serviceId: string, page: number) {
+  queue(search: string, serviceId: string, page: number, filters:Record<string,string>) {
     const params = new URLSearchParams({search, page: String(page), size: '20'});
     if (serviceId) params.set('serviceId', serviceId);
-    return this.api.get<LeadPage<QueuedLead>>('queues/unassigned?' + params);
+    for (const [key,value] of Object.entries(filters)) {
+      if (key === 'teamId' && value === 'workspace') params.set('workspaceQueue','true');
+      else if (value) params.set(key,value);
+    }
+    return this.api.get<QueuePage>('queues/unassigned?' + params);
   }
 
-  eligible(leadId: string, search: string) {
-    const params = new URLSearchParams({leadId, search});
+  eligible(leadId: string | null, search: string, serviceId?: string) {
+    const params = new URLSearchParams(leadId ? {leadId, search} : {search});
+    if (serviceId) params.set('serviceId',serviceId);
     return this.api.get<Representative[]>('assignments/eligible?' + params);
   }
 

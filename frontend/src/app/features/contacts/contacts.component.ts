@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -14,7 +14,7 @@ import { ContactSearchComponent } from './contact-search.component';
 
 @Component({
   selector: 'app-contacts',
-  imports: [DatePipe, RouterLink, AvatarComponent, ContactSearchComponent, ConversationLauncherComponent, InstagramThreadsComponent],
+  imports: [WorkspaceDatePipe, RouterLink, AvatarComponent, ContactSearchComponent, ConversationLauncherComponent, InstagramThreadsComponent],
   templateUrl: './contacts.component.html'
 })
 export class ContactsComponent {

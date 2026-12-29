@@ -86,11 +86,11 @@
             <dt>Account ID</dt><dd>{{ account.accountId }} {{ label(account.accountType) }}</dd>
             <dt>Linked Page</dt><dd>{{ account.pageName }} ({{ account.pageId }})</dd>
             <dt>Page webhook</dt><dd>{{ account.webhookSubscribed ? 'Subscribed' : 'Unconfirmed' }}</dd>
-            <dt>Last check</dt><dd>{{ (account.verifiedAt | date:'medium') || 'Never' }}</dd>
-            <dt>Last webhook</dt><dd>{{ (account.lastReceiptAt | date:'medium') || 'None received' }}</dd>
-            <dt>Processed</dt><dd>{{ (account.lastSuccessAt | date:'medium') || 'No successful event' }}</dd>
-            <dt>Last reply</dt><dd>{{ (account.lastOutboundAt | date:'medium') || 'None accepted' }}</dd>
-            <dt>Last error</dt><dd>{{ (account.lastFailureAt | date:'medium') || 'None recorded' }}</dd>
+            <dt>Last check</dt><dd>{{ (account.verifiedAt | workspaceDate:'medium') || 'Never' }}</dd>
+            <dt>Last webhook</dt><dd>{{ (account.lastReceiptAt | workspaceDate:'medium') || 'None received' }}</dd>
+            <dt>Processed</dt><dd>{{ (account.lastSuccessAt | workspaceDate:'medium') || 'No successful event' }}</dd>
+            <dt>Last reply</dt><dd>{{ (account.lastOutboundAt | workspaceDate:'medium') || 'None accepted' }}</dd>
+            <dt>Last error</dt><dd>{{ (account.lastFailureAt | workspaceDate:'medium') || 'None recorded' }}</dd>
           </dl>
           <div class="counts">
             <small><strong>{{ account.eventCount }}</strong>Events</small>
@@ -111,8 +111,8 @@
               <dt>App</dt><dd>{{ account.appId }} · {{ account.apiVersion }}</dd>
               <dt>Permissions</dt><dd>{{ account.permissions.join(', ') || 'None verified' }}</dd>
               <dt>Fields</dt><dd>{{ account.webhookFields.join(', ') || 'Confirm Instagram fields in the Meta App Dashboard.' }}</dd>
-              <dt>Connected by</dt><dd>{{ account.connectedBy }} · {{ account.connectedAt | date:'medium' }}</dd>
-              <dt>Token expires</dt><dd>{{ (account.tokenExpiresAt | date:'medium') || 'Unknown' }}</dd>
+              <dt>Connected by</dt><dd>{{ account.connectedBy }} · {{ account.connectedAt | workspaceDate:'medium' }}</dd>
+              <dt>Token expires</dt><dd>{{ (account.tokenExpiresAt | workspaceDate:'medium') || 'Unknown' }}</dd>
               <dt>Test</dt><dd>{{ account.testReady ? 'Ready' : 'Not ready' }}</dd>
               <dt>Production</dt><dd>{{ account.productionReady ? 'Ready' : 'Not ready' }}</dd>
             </dl>

@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -12,7 +12,7 @@ export { templatePreview } from './start/template-composer.component';
 
 @Component({
   selector: 'app-reply',
-  imports: [DatePipe, ReactiveFormsModule, ConsentFormComponent, TemplateComposerComponent],
+  imports: [WorkspaceDatePipe, ReactiveFormsModule, ConsentFormComponent, TemplateComposerComponent],
   templateUrl: './reply.component.html',
   styleUrl: './reply.component.scss'
 })

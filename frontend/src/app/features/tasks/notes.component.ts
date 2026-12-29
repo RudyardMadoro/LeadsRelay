@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -13,7 +13,7 @@ import { InternalNote } from './work.models';
 
 @Component({
   selector: 'app-notes',
-  imports: [AvatarComponent, DatePipe, FormsModule, ReactiveFormsModule, WorkDialogComponent, NotePreviewComponent],
+  imports: [AvatarComponent, WorkspaceDatePipe, FormsModule, ReactiveFormsModule, WorkDialogComponent, NotePreviewComponent],
   templateUrl: './notes.component.html',
   styleUrl: './notes.component.scss'
 })

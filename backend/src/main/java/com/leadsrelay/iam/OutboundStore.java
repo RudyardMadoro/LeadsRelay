@@ -49,6 +49,10 @@ class OutboundStore {
     Map<String,Object> enqueue(IamService.Access access, Route c, String requestId, String fingerprint,
                                Content content, Attachment media, String replyToMid) {
         UUID wid=access.workspaceId(),id=UUID.randomUUID(),correlation=UUID.randomUUID(),message=UUID.randomUUID();
+        if (Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select from conversation c join workspace w on w.id=c.workspace_id
+                where c.workspace_id=? and c.id=? and not (c.channel::text=any(w.enabled_channels)))
+            """,Boolean.class,wid,c.conversation))) throw MessengerReplyPolicy.bad("This channel is disabled in workspace settings.");
         String kind=content.kind,templateName=content.templateName,language=content.language;
         int inserted=db.update("""
             insert into outbound_send(id,workspace_id,conversation_id,connection_id,lead_id,contact_id,rep_membership_id,

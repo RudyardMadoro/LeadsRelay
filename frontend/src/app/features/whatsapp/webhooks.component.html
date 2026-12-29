@@ -22,14 +22,14 @@
           <tbody>
             @for (row of rows; track row.id) {
               <tr>
-                <td>{{ row.connection }}<small>{{ row.createdAt | date:'medium' }}</small></td>
+                <td>{{ row.connection }}<small>{{ row.createdAt | workspaceDate:'medium' }}</small></td>
                 <td><app-status-badge [status]="row.state" /><small>{{ row.failureReason || 'No reason recorded' }}</small></td>
                 <td>{{ row.attemptCount }}</td>
                 <td>
                   @if (row.replayable) {
                     <button class="btn btn-sm btn-outline-primary" (click)="open(row)">Review replay</button>
                   } @else if (row.state === 'RETRY_SCHEDULED') {
-                    Automatic retry <small>{{ row.nextAttemptAt | date:'medium' }}</small>
+                    Automatic retry <small>{{ row.nextAttemptAt | workspaceDate:'medium' }}</small>
                   } @else { Check the connection or provider review queue. }
                 </td>
               </tr>
@@ -42,7 +42,7 @@
 }
 @if (selected(); as row) {
   <app-work-dialog heading="Replay quarantined event" [busy]="busy()" (dismissed)="selected.set(null)">
-    <p>This schedules another processing attempt for the event received {{ row.createdAt | date:'medium' }}.</p>
+    <p>This schedules another processing attempt for the event received {{ row.createdAt | workspaceDate:'medium' }}.</p>
     <p>{{ row.failureReason }}</p>
     <form (ngSubmit)="replay()" [formGroup]="form">
       <fieldset [disabled]="busy()">

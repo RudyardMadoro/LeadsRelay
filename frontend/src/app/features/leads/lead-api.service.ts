@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { WorkspaceApi } from '../../core/workspace/workspace-api';
+import type { LeadSchema } from './lead-schema';
 import type { FacebookFilters } from '../facebook/facebook-api';
 import type {
   CreateLead, DuplicateContact, Lead, LeadContact, LeadEvent, LeadPage,
@@ -19,6 +20,19 @@ function query(filters: LeadFilters) {
 @Injectable({ providedIn: 'root' })
 export class LeadApi {
   private readonly api = inject(WorkspaceApi);
+
+  schema() {
+    return this.api.get<LeadSchema>('settings/lead-schema');
+  }
+
+  saveFields(lead:Lead, customValues:Record<string,unknown>) {
+    return this.api.post<Lead>('leads/' + encodeURIComponent(lead.id) + '/fields', {version:lead.version, customValues});
+  }
+
+  reroute(lead: Lead, reason: string) {
+    return this.api.post<{explanation:string}>('leads/' + encodeURIComponent(lead.id) + '/reroute',
+      {reason, confirmed:true, version:lead.version});
+  }
 
   leads(filters: LeadFilters) {
     return this.api.get<LeadPage<Lead>>('leads' + query(filters));

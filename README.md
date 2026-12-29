@@ -2,6 +2,8 @@
 
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, Facebook Messenger Page enquiries and replies, Instagram professional messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
+Phase 13 adds [workspace configuration](docs/WORKSPACE_CONFIGURATION.md), configurable pipelines, custom lead fields, availability, escalation policies and [automatic routing](docs/AUTOMATIC_ROUTING.md). Routing starts off. Use **Workspace settings** to simulate rules before enabling them. The [Phase 13 report](docs/PHASE_13_PROGRESS.md) covers migration, verification and manual acceptance.
+
 For Instagram Business and Creator accounts linked to a Facebook Page, start with the [Instagram setup guide](docs/INSTAGRAM_SETUP_GUIDE.md). See the [Phase 12 architecture and endpoints](docs/PHASE_12_INSTAGRAM_MESSAGING.md), [testing and pilot checklist](docs/PHASE_12_TESTING.md) and [progress report](docs/PHASE_12_PROGRESS.md). Instagram uses Facebook Login, its own signed callback and the existing shared inbox. An entered username alone cannot start a DM. Live verification requires authorised test accounts.
 
 For Facebook Messenger, follow the [Page setup guide](docs/FACEBOOK_MESSENGER_SETUP.md), [testing guide](docs/FACEBOOK_MESSENGER_TESTING.md), [integration and API reference](docs/PHASE_11_FACEBOOK_MESSENGER.md) and [Phase 11 progress report](docs/PHASE_11_PROGRESS.md). Messenger and Lead Ads share the signed Facebook Page callback. They have separate connection grants, health and controls. The outbound dispatch switch applies to Messenger, WhatsApp and Instagram.
@@ -55,7 +57,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V18` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V21` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -122,17 +124,16 @@ No Meta credential is needed for fixture-backed local tests or CI. A live inboun
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V18` is the authority for the current IAM, lead, assignment, work, inbox, WhatsApp, messaging consent, Facebook forms, mapping revisions, submissions, Messenger Page ownership, Instagram professional accounts, scoped identities, content updates and delivery tracking.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V21` covers IAM, sales, work, inbox, channel integrations, workspace settings, service eligibility, escalations, custom fields, pipelines and persistent routing state.
 
-To prove repeatability against a fresh local database, remove only the named development volume and restart:
+Run the backend suite with Docker available to check clean installations and upgrades on isolated PostgreSQL Testcontainers databases.
 
 ```powershell
-docker compose down
-docker volume rm leadsrelay_leadsrelay-postgres
-docker compose --env-file .env up -d postgres
+Set-Location backend
+.\mvnw.cmd verify
 ```
 
-This deletes local development data. Start the backend twice and inspect `/actuator/flyway`; the second start should report all migrations through `V18` as applied with no pending migration.
+Back up the target database before upgrading. Verify Flyway reports V21 applied and no pending migrations on restart. Keep the existing database volume intact. See the [rollout and rollback notes](docs/PHASE_13_PROGRESS.md#rollout-and-rollback).
 
 ## Troubleshooting
 

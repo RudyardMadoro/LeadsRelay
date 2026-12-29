@@ -234,9 +234,12 @@ describe('Instagram shared inbox', () => {
   it('keeps manually entered usernames separate from messaging consent and scoped identity', () => {
     const fixture = TestBed.createComponent(CreateLeadComponent);
     const form = fixture.componentInstance;
-    http.expectOne(base + 'services').flush([{id: 'service', name: 'Solar', active: true}]);
+    http.expectOne(base + 'settings/lead-schema').flush({
+      services:[{id: 'service', name: 'Solar', active: true}],fields:[],pipelines:[],defaultPipelineId:'sales'
+    });
     form.form.patchValue({title: 'Quote', serviceId: 'service'});
     form.contact.patchValue({displayName: 'Riley', instagramUsername: '@riley'});
+    fixture.detectChanges();
     form.save();
     const request = http.expectOne(base + 'leads');
     expect(request.request.body.contact.instagramUsername).toBe('riley');

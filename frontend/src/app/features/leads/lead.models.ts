@@ -21,6 +21,9 @@ export interface LeadServiceItem {
 
 export interface ContactInput {
   displayName: string;
+  city?: string;
+  region?: string;
+  country?: string;
   instagramUsername?: string | null;
   companyName: string | null;
   email: string | null;
@@ -43,6 +46,9 @@ export interface RelatedLead {
 }
 
 export interface CreateLead {
+  pipelineId?: string;
+  customValues?: Record<string,unknown>;
+  ownerMembershipId?: string;
   consent?: ConsentRecord;
   contactId: string | null;
   contact: ContactInput | null;
@@ -54,6 +60,12 @@ export interface CreateLead {
 }
 
 export interface Lead {
+  pipelineId?: string;
+  stageId?: string;
+  stageName?: string;
+  restricted?: boolean;
+  missingFields?: string[];
+  reviewRequired?: boolean;
   id: string;
   title: string;
   summary: string | null;
@@ -78,6 +90,10 @@ export interface Lead {
 }
 
 export interface LeadStage {
+  stageId?: string;
+  pipelineId?: string;
+  name?: string;
+  colour?: string;
   id: string;
   count: number;
   items: Lead[];
@@ -89,7 +105,8 @@ export interface LeadEvent {
   actorLabel: string;
   occurredAt: string;
   details: {
-    stage?: string; status?: string; previousStage?: string; newStage?: string;
+    previousStageName?: string; newStageName?: string;
+    stageName?: string; stage?: string; status?: string; previousStage?: string; newStage?: string;
     summary?: string; reason?: string; campaign?: string;
     formName?: string; conversationId?: string; title?: string;
     channel?: string; kind?: string; state?: string; preference?: string; scope?: string; templateName?: string;
@@ -101,7 +118,7 @@ export interface LeadEvent {
 export type WorkflowChange =
   | {action: 'stage'; stage: string; qualificationSummary: string}
   | {action: 'won'; qualificationSummary: string}
-  | {action: 'lost' | 'reopen'; reason: string};
+  | {action: 'lost' | 'reopen'; reason: string; qualificationSummary?: string};
 
 export const stageIds = ['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'WON', 'LOST'];
 
@@ -135,6 +152,7 @@ export function channel(lead: Lead) {
   return channels.find(c => c.id === id) ?? {id, name: stageTitle(id) || 'Unknown', icon: 'world'};
 }
 
-export function localDate(date: Date) {
+export function localDate(date: Date, timeZone?: string) {
+  if (timeZone) return new Intl.DateTimeFormat('sv-SE',{timeZone}).format(date);
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
 }

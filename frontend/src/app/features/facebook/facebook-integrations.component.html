@@ -10,7 +10,7 @@
       <p>{{s.unhealthyPageCount ? 'Page connection needs attention' : (s.connectedPageCount ? 'Connected' : 'No connected Pages')}}</p>
       <dl class="metrics">
         <div><dt>Connected Pages</dt><dd>{{s.connectedPageCount}}</dd></div><div><dt>Active forms</dt><dd>{{s.activeFormCount}}</dd></div>
-        <div><dt>Last successful retrieval</dt><dd>{{(s.lastRetrievedAt|date:'medium')||'None yet'}}</dd></div>
+        <div><dt>Last successful retrieval</dt><dd>{{(s.lastRetrievedAt| workspaceDate:'medium')||'None yet'}}</dd></div>
         <div><dt>Pending reviews</dt><dd>{{s.pendingReviewCount}}</dd></div><div><dt>Unhealthy Pages</dt><dd>{{s.unhealthyPageCount}}</dd></div>
       </dl>
     </ng-container>
@@ -36,10 +36,10 @@
         <dt>Connection</dt><dd>{{p.enabled ? label(p.verificationState) : 'Disabled'}} · {{label(p.environment)}} · {{p.apiVersion}}</dd>
         <dt>Leadgen subscription</dt><dd>{{p.webhookSubscribed?'Verified':'Missing or unverified'}}</dd>
         <dt>Permissions</dt><dd>{{p.permissions.join(', ')||'Unverified'}}</dd>
-        <dt>Last verified</dt><dd>{{(p.verifiedAt|date:'medium')||'Never'}}</dd>
+        <dt>Last verified</dt><dd>{{(p.verifiedAt| workspaceDate:'medium')||'Never'}}</dd>
         <dt>Readiness</dt><dd>Test {{p.testReady?'ready':'pending'}} · Production {{p.productionReady?'ready':'pending'}}</dd>
-        <dt>Last successful submission</dt><dd>{{(p.lastSuccessAt|date:'medium')||'None yet'}}</dd>
-        <dt>Last failure</dt><dd>{{p.lastFailureReason||p.latestError||'None recorded'}} {{p.lastFailureAt|date:'medium'}}</dd>
+        <dt>Last successful submission</dt><dd>{{(p.lastSuccessAt| workspaceDate:'medium')||'None yet'}}</dd>
+        <dt>Last failure</dt><dd>{{p.lastFailureReason||p.latestError||'None recorded'}} {{p.lastFailureAt| workspaceDate:'medium'}}</dd>
       </dl>
       <div class="toolbar"><button class="btn btn-outline-secondary" (click)="pageAction('verify')" [disabled]="busy">Verify health</button>
         <button class="btn btn-outline-secondary" (click)="pageAction('reconnect')" [disabled]="busy">Reconnect with server credential</button>
@@ -54,7 +54,7 @@
           <td><button class="btn btn-outline-secondary" (click)="inspect(f.id)">{{f.name}}</button><small>{{f.externalFormId}}</small></td>
           <td>{{label(f.providerStatus)}}<small *ngIf="!f.available">Unavailable</small></td>
           <td>{{f.enabled?'Enabled':'Disabled'}}<small>{{label(f.mappingStatus)}}</small></td>
-          <td>{{f.submissionCount}} total · {{f.failedCount}} failed</td><td>{{(f.lastSubmissionAt|date:'medium')||'None yet'}}</td>
+          <td>{{f.submissionCount}} total · {{f.failedCount}} failed</td><td>{{(f.lastSubmissionAt| workspaceDate:'medium')||'None yet'}}</td>
         </tr></tbody></table></div>
       <div *ngIf="formsTotal>size" class="pager"><button class="btn btn-outline-secondary" [disabled]="!formsPage" (click)="loadForms(formsPage-1)">Previous</button><span>Page {{formsPage+1}} · {{formsTotal}} forms</span>
         <button class="btn btn-outline-secondary" [disabled]="(formsPage+1)*size>=formsTotal" (click)="loadForms(formsPage+1)">Next</button></div>

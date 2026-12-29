@@ -5,9 +5,9 @@ import { errorMessage, WorkspaceApi } from '../../core/workspace/workspace-api';
 
 export interface Reminder {
   id: string;
-  taskId: string;
+  taskId: string | null;
   leadId: string;
-  trigger: 'ASSIGNED' | 'UPCOMING' | 'OVERDUE';
+  trigger: 'ASSIGNED' | 'UPCOMING' | 'OVERDUE' | 'LEAD_ASSIGNED' | 'UNASSIGNED' | 'FIRST_RESPONSE';
   title: string;
   readAt: string | null;
   createdAt: string;

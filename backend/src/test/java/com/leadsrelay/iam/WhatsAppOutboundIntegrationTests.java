@@ -59,6 +59,27 @@ class WhatsAppOutboundIntegrationTests {
         AtomicInteger ids=new AtomicInteger();when(meta.sendMessage(eq(phoneAsset),eq("test-access-token"),anyMap())).thenAnswer(i->new MetaGraphClient.SendResult("wamid.outbound."+ids.incrementAndGet()));
     }
 
+    @Autowired WorkService reminders;
+
+    @Test void onlyAcceptedHumanRepliesSatisfyTheFirstResponsePolicy() {
+        db.update("""
+            insert into escalation_policy(workspace_id,id,kind,minutes,recipient,enabled,revision)
+            values(?,gen_random_uuid(),'FIRST_RESPONSE',1,'OWNER',true,1)
+            """,workspace);
+        var queued=queue("human-response","FREE_FORM","We can help",null,null,Map.of());
+        Instant late=Instant.now().plus(Duration.ofDays(2));
+        reminders.process(workspace,late);
+        reminders.process(workspace,late);
+        assertThat(reminders.reminders(repA.token,workspace)).extracting(r->r.get("trigger")).containsExactly("FIRST_RESPONSE");
+        db.update("update workspace set enabled_channels='{}' where id=?",workspace);
+        assertThat(integrations.processOneOutbound((UUID)queued.get("id"))).isFalse();
+        assertThatThrownBy(()->queue("paused","FREE_FORM","Paused",null,null,Map.of())).isInstanceOf(ApiException.class);
+        db.update("update workspace set enabled_channels=array['WHATSAPP'] where id=?",workspace);
+        assertThat(integrations.processOneOutbound((UUID)queued.get("id"))).isTrue();
+        assertThat(reminders.reminders(repA.token,workspace)).isEmpty();
+        assertThat(reminders.process(workspace,late.plusSeconds(60))).isZero();
+    }
+
     @Test void serviceWindowBoundaryAndApprovedTemplateParametersAreEnforced(){
         setInbound(NOW.minus(Duration.ofHours(24)).plusMillis(1));assertThat(integrations.replyEligibility(repA.token,workspace,conversation,true)).containsEntry("freeFormAllowed",true);
         setInbound(NOW.minus(Duration.ofHours(24)));Map<String,Object> atExpiry=integrations.replyEligibility(repA.token,workspace,conversation,false);assertThat(atExpiry).containsEntry("windowOpen",false).containsEntry("freeFormAllowed",false).containsEntry("templateRequired",true);

@@ -58,7 +58,7 @@
     </div><button class="btn btn-outline-secondary" [disabled]="!fieldLabel.trim()||busy" (click)="createField()">Create field</button></details>
     </fieldset>
     <details><summary>Mapping history ({{m.history.length}})</summary><p *ngIf="!m.history.length">No saved versions.</p>
-      <ul><li *ngFor="let v of m.history"><button class="btn btn-outline-secondary" (click)="showRevision(v.id)">Version {{v.version}}</button> {{v.active?'Active':'Saved'}} · {{v.createdBy||'Workspace administrator'}} · {{v.createdAt|date:'medium'}}</li></ul>
+      <ul><li *ngFor="let v of m.history"><button class="btn btn-outline-secondary" (click)="showRevision(v.id)">Version {{v.version}}</button> {{v.active?'Active':'Saved'}} · {{v.createdBy||'Workspace administrator'}} · {{v.createdAt| workspaceDate:'medium'}}</li></ul>
       <button class="btn btn-outline-secondary" *ngIf="moreHistory" [disabled]="busy" (click)="loadOlderVersions()">Load older versions</button>
       <dl *ngIf="historicalConfig as past"><ng-container *ngFor="let rule of past.rules"><dt>{{rule.source}}</dt><dd>{{rule.destination||'Unmapped'}} · {{label(rule.transform)}}</dd></ng-container></dl>
     </details>

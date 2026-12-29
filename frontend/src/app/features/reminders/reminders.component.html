@@ -23,14 +23,16 @@
         <i class="ti ti-bell" aria-hidden="true"></i>
         <span>
           @if (!item.readAt) { <span class="visually-hidden">Unread</span> }
+          @if (item.trigger === 'FIRST_RESPONSE') { Awaiting first response · }
+          @if (item.trigger === 'UNASSIGNED') { Waiting for an owner · }
           {{ item.title }}
-          <small>{{ item.createdAt | date:'medium' }}</small>
+          <small>{{ item.createdAt | workspaceDate:'medium' }}</small>
         </span>
         <app-status-badge [status]="item.trigger" />
         <i class="ti ti-chevron-right" aria-hidden="true"></i>
       </button>
     } @empty {
-      <p class="empty">{{ unreadOnly() ? 'You have no unread reminders.' : 'Task assignments and upcoming or overdue work will appear here.' }}</p>
+      <p class="empty">{{ unreadOnly() ? 'You have no unread reminders.' : 'Lead assignments, escalations and task reminders will appear here.' }}</p>
     }
   }
 </section>

@@ -12,7 +12,7 @@
         <strong>{{team.name}}</strong><app-status-badge [status]="team.archivedAt ? 'ARCHIVED' : 'ACTIVE'" />
         @if (!team.archivedAt) {
           <div class="ms-auto d-flex gap-2 flex-wrap">
-            @if (canAssign) { <button class="btn btn-sm btn-outline-primary" (click)="open('assign', team)">Assign user</button> }
+            @if (canAssign) { <button class="btn btn-sm btn-outline-primary" (click)="open('assign', team)">Manage roster</button> }
             <button class="btn btn-sm btn-outline-secondary" (click)="open('rename', team)">Rename</button>
             <button class="btn btn-sm btn-outline-secondary" (click)="open('archive', team)">Archive</button>
           </div>
@@ -22,7 +22,7 @@
   }
 </section>
 @if (mode(); as current) {
-  <app-work-dialog [heading]="current === 'assign' ? 'Assign user' : label(current) + ' team'" [busy]="action.saving()" (dismissed)="mode.set(null)">
+  <app-work-dialog [heading]="current === 'assign' ? 'Manage roster' : label(current) + ' team'" [busy]="action.saving()" (dismissed)="mode.set(null)">
     @if (action.error()) { <p role="alert" class="alert alert-danger">{{action.error()}}</p> }
     @if (current === 'create' || current === 'rename') {
       <form [formGroup]="form" (ngSubmit)="save()">
@@ -41,7 +41,7 @@
             <option value="member">Team member</option><option value="manager">Team manager</option>
           </select>
         </label>
-        <label class="form-label d-block my-3">Find an active user
+        <label class="form-label d-block my-3">Find a user
           <input type="search" class="form-control" #query placeholder="Name or email" (input)="search.set(query.value.trim().toLowerCase())">
         </label>
         @if (people.error()) { <p role="alert">{{message(people.error())}}</p> }
@@ -50,7 +50,11 @@
           @for (person of options(); track person.membershipId) {
             <div class="d-flex align-items-center justify-content-between gap-3 border-top py-2">
               <div>{{person.displayName}}<small class="d-block text-muted">{{person.email}}</small></div>
-              <button class="btn btn-sm btn-outline-primary" (click)="assign(team,person.membershipId)" [disabled]="action.saving()">Assign</button>
+              @if (assigned(team,person.membershipId)) {
+                <button class="btn btn-sm btn-outline-danger" (click)="remove(team,person.membershipId)" [disabled]="action.saving()">Remove</button>
+              } @else {
+                <button class="btn btn-sm btn-outline-primary" (click)="assign(team,person.membershipId)" [disabled]="action.saving()">Assign</button>
+              }
             </div>
           } @empty { <p>No eligible users found.</p> }
         }

@@ -11,9 +11,23 @@ class InboundLeads {
     private final JdbcTemplate db;
     private final LeadService leads;
 
-    InboundLeads(JdbcTemplate db, LeadService leads) {
+    private final PipelineService pipelines;
+    private final RoutingService routing;
+
+    InboundLeads(JdbcTemplate db, LeadService leads, PipelineService pipelines, RoutingService routing) {
+        this.pipelines=pipelines;
+        this.routing=routing;
         this.db=db;
         this.leads=leads;
+    }
+
+    void finish(UUID wid, UUID lead, String correlation) {
+        pipelines.finishInbound(wid,lead);
+        routing.intake(wid,lead,correlation);
+    }
+
+    boolean reviewClosed(UUID wid, UUID lead) {
+        return "REVIEW".equals(pipelines.inboundMessage(wid,lead));
     }
 
     UUID defaultService(UUID wid) {
@@ -50,6 +64,7 @@ class InboundLeads {
             insert into lead_activity(workspace_id,lead_id,event_type,actor_label,details)
             values(?,?,'LEAD_CREATED','Integration',jsonb_build_object('stage','NEW','intakeSource','META','channel',?::text))
             """,wid,lead,provider);
+        finish(wid,lead,lead.toString());
         return lead;
     }
 }

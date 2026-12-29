@@ -101,9 +101,96 @@ public class WorkService {
  @Transactional public Map<String,Object> updateTask(String token,UUID wid,UUID lead,UUID id,String title,String type,String priority,LocalDateTime dueLocal,UUID assignee,long version){var a=access(token,wid,lead);ensureEligible(wid,lead,assignee);var old=raw(wid,lead,id);if(!old.status.equals("OPEN"))throw bad("Only open tasks can be changed");Instant next=due(wid,dueLocal);boolean reassigned=!old.assignee.equals(assignee),rescheduled=!old.due.equals(next);int n=db.update("update follow_up_task set title=?,task_type=?,priority=?::follow_up_priority,due_at=?,assignee_membership_id=?,assignment_version=assignment_version+?,schedule_version=schedule_version+?,needs_reassignment=false,updated_at=current_timestamp,version=version+1 where workspace_id=? and lead_id=? and id=? and status='OPEN' and version=?",title.trim(),type.trim(),priority(priority),java.sql.Timestamp.from(next),assignee,reassigned?1:0,rescheduled?1:0,wid,lead,id,version);if(n==0)throw conflict();if(reassigned){history(wid,id,old.assignee,assignee,a.user().id());event(wid,lead,"TASK_REASSIGNED",a,Map.of("taskId",id,"previousAssigneeMembershipId",old.assignee,"newAssigneeMembershipId",assignee));invalidate(id);assignmentReminder(wid,id);}else if(rescheduled){event(wid,lead,"TASK_RESCHEDULED",a,Map.of("taskId",id,"previousDueAt",old.due,"newDueAt",next));invalidateSchedule(id);}else event(wid,lead,"TASK_UPDATED",a,Map.of("taskId",id));return task(wid,id);}
  @Transactional public Map<String,Object> finish(String token,UUID wid,UUID lead,UUID id,long version,boolean complete){var a=access(token,wid,lead);String status=complete?"COMPLETED":"CANCELLED",event=complete?"TASK_COMPLETED":"TASK_CANCELLED",by=complete?"completed_by":"cancelled_by",at=complete?"completed_at":"cancelled_at";int n=db.update("update follow_up_task set status=?::follow_up_status,"+by+"=?,"+at+"=current_timestamp,updated_at=current_timestamp,version=version+1 where workspace_id=? and lead_id=? and id=? and status='OPEN' and version=?",status,a.user().id(),wid,lead,id,version);if(n==0)throw conflict();invalidate(id);event(wid,lead,event,a,Map.of("taskId",id));return task(wid,id);}
 
- public List<Map<String,Object>> reminders(String token,UUID wid){var a=iam.require(token,wid,"VIEW_SALES_DATA");return db.query("select r.id,r.task_id,r.trigger::text,r.created_at,r.read_at,t.lead_id,t.title from in_app_reminder r join follow_up_task t on t.id=r.task_id where r.workspace_id=? and r.recipient_membership_id=? and r.invalidated_at is null order by r.created_at desc",(x,n)->map("id",x.getObject(1),"taskId",x.getObject(2),"trigger",x.getString(3),"createdAt",x.getObject(4),"readAt",x.getObject(5),"leadId",x.getObject(6),"title",x.getString(7)),wid,a.membershipId()).stream().filter(x->visible(a,(UUID)x.get("leadId"))).toList();}
- @Transactional public Map<String,Object> readReminder(String token,UUID wid,UUID id){var a=iam.require(token,wid,"VIEW_SALES_DATA");var rows=db.query("select t.lead_id from in_app_reminder r join follow_up_task t on t.id=r.task_id where r.workspace_id=? and r.id=? and r.recipient_membership_id=? and r.invalidated_at is null",(r,n)->r.getObject(1,UUID.class),wid,id,a.membershipId());if(rows.isEmpty()||!visible(a,rows.getFirst()))throw hidden();db.update("update in_app_reminder set read_at=coalesce(read_at,current_timestamp) where id=?",id);return Map.of("id",id,"read",true,"leadId",rows.getFirst());}
- @Transactional public int process(UUID wid,Instant now){var tasks=db.query("select id,due_at from follow_up_task where workspace_id=? and status='OPEN' and needs_reassignment=false and due_at<=?",(r,n)->new Object[]{r.getObject(1,UUID.class),r.getTimestamp(2).toInstant()},wid,java.sql.Timestamp.from(now.plus(Duration.ofHours(24))));int created=0;for(var row:tasks){UUID id=(UUID)row[0];if(currentEligible(id)){Instant d=(Instant)row[1];created+=remind(id,d.isAfter(now)?"UPCOMING":"OVERDUE");}}return created;}
+ // Re-check access and the underlying state on every read, including between scheduler ticks.
+ private String reminderSource(IamService.Access actor) {
+     return """
+         from in_app_reminder r left join follow_up_task t on t.workspace_id=r.workspace_id and t.id=r.task_id
+         join lead l on l.workspace_id=r.workspace_id and l.id=coalesce(t.lead_id,r.lead_id)
+         where r.workspace_id=? and r.recipient_membership_id=? and r.invalidated_at is null
+         and (r.task_id is not null or (l.closed_at is null
+             and (r.trigger='LEAD_ASSIGNED' or exists(
+                 select from escalation_policy p join workspace_membership m on m.workspace_id=p.workspace_id
+                   and m.id=r.recipient_membership_id and m.status='ACTIVE'
+                 where p.workspace_id=r.workspace_id and p.enabled and p.revision=r.schedule_version
+                   and p.id::text=split_part(r.alert_key,':',1) and (p.team_id is null or p.team_id=l.queue_team_id)
+                   and (p.kind<>'UNASSIGNED' or extract(epoch from l.unassigned_since)::text=split_part(r.alert_key,':',3))
+                   and case p.recipient
+                       when 'MEMBER' then m.id=p.member_id
+                       when 'OWNER' then exists(select from lead_assignment a where a.workspace_id=l.workspace_id
+                         and a.lead_id=l.id and a.membership_id=m.id and a.assignment_role='PRIMARY' and a.ended_at is null)
+                       else m.role='WORKSPACE_ADMIN' or (m.role='SALES_MANAGER' and exists(
+                          select from manager_team mt join team t on t.id=mt.team_id and t.workspace_id=mt.workspace_id
+                          where mt.workspace_id=m.workspace_id and mt.manager_membership_id=m.id
+                            and mt.team_id=l.queue_team_id and t.archived_at is null))
+                   end))
+             and (r.trigger<>'FIRST_RESPONSE' or not exists(
+                select from outbound_send o where o.workspace_id=l.workspace_id and o.lead_id=l.id
+                  and o.provider_accepted_at >= coalesce((select min(msg.received_at) from conversation_message msg
+                      where msg.workspace_id=l.workspace_id and msg.lead_id=l.id and msg.direction='INBOUND'),l.created_at)))
+             and (r.trigger<>'LEAD_ASSIGNED' or exists(
+                select from lead_assignment a where a.workspace_id=l.workspace_id and a.lead_id=l.id
+                  and a.membership_id=r.recipient_membership_id and a.assignment_role='PRIMARY'
+                  and a.ended_at is null and a.id::text=r.alert_key))))
+         and
+         """+accessPolicy.leadPredicate(actor,"l");
+ }
+
+ public List<Map<String,Object>> reminders(String token,UUID wid) {
+     var a=iam.require(token,wid,"VIEW_SALES_DATA");
+     return db.query("""
+         select r.id,r.task_id,r.trigger::text,r.created_at,r.read_at,l.id,coalesce(t.title,l.title)
+         """+reminderSource(a)+" order by r.created_at desc",
+         (r,n)->map("id",r.getObject(1),"taskId",r.getObject(2),"trigger",r.getString(3),"createdAt",r.getObject(4),
+             "readAt",r.getObject(5),"leadId",r.getObject(6),"title",r.getString(7)),wid,a.membershipId());
+ }
+
+ @Transactional public Map<String,Object> readReminder(String token,UUID wid,UUID id) {
+     var a=iam.require(token,wid,"VIEW_SALES_DATA");
+     var lead=db.query("select l.id "+reminderSource(a)+" and r.id=?",(r,n)->r.getObject(1,UUID.class),
+         wid,a.membershipId(),id).stream().findFirst().orElseThrow(this::hidden);
+     db.update("update in_app_reminder set read_at=coalesce(read_at,current_timestamp) where workspace_id=? and id=?",wid,id);
+     return Map.of("id",id,"read",true,"leadId",lead);
+ }
+
+ void notifyOwner(UUID wid,UUID lead,UUID member) {
+     db.update("""
+         insert into in_app_reminder(workspace_id,lead_id,recipient_membership_id,trigger,assignment_version,schedule_version,alert_key)
+         select workspace_id,lead_id,membership_id,'LEAD_ASSIGNED',1,1,id::text from lead_assignment where workspace_id=?
+             and lead_id=? and membership_id=? and assignment_role='PRIMARY' and ended_at is null on conflict do nothing
+         """,wid,lead,member);
+ }
+
+ private int escalate(UUID wid, Instant now) {
+     // Each policy revision and unassigned interval is independent. The unique key arbitrates racing workers.
+     return db.update("""
+         with due as (
+             select l.workspace_id,l.id,l.queue_team_id,a.membership_id owner,p.id policy,p.kind,p.recipient,p.member_id,
+                 p.revision,case when p.kind='UNASSIGNED' then extract(epoch from l.unassigned_since)::text else 'first' end episode
+             from escalation_policy p join lead l on l.workspace_id=p.workspace_id and l.closed_at is null
+             left join lead_assignment a on a.workspace_id=l.workspace_id and a.lead_id=l.id
+                 and a.assignment_role='PRIMARY' and a.ended_at is null
+             where p.workspace_id=? and p.enabled and (p.team_id is null or p.team_id=l.queue_team_id)
+                 and case when p.kind='UNASSIGNED' then l.unassigned_since else coalesce(
+                     (select min(m.received_at) from conversation_message m where m.workspace_id=l.workspace_id
+                      and m.lead_id=l.id and m.direction='INBOUND'),l.created_at) end <= ?::timestamptz - p.minutes * interval '1 minute'
+                 and (p.kind='UNASSIGNED' or not exists(select from outbound_send o where o.workspace_id=l.workspace_id
+                     and o.lead_id=l.id and o.provider_accepted_at >= coalesce((select min(msg.received_at) from conversation_message msg
+                      where msg.workspace_id=l.workspace_id and msg.lead_id=l.id and msg.direction='INBOUND'),l.created_at)))
+         )
+         insert into in_app_reminder(workspace_id,lead_id,recipient_membership_id,trigger,assignment_version,schedule_version,alert_key)
+         select d.workspace_id,d.id,m.id,d.kind::reminder_trigger,1,d.revision,
+             concat(d.policy,':',d.revision,':',d.episode)
+         from due d join workspace_membership m on m.workspace_id=d.workspace_id and m.status='ACTIVE' and
+             (case d.recipient when 'OWNER' then m.id=d.owner when 'MEMBER' then m.id=d.member_id
+              else (m.role='WORKSPACE_ADMIN' and 'VIEW_SALES_DATA'=any(m.delegated_permissions))
+                    or (m.role='SALES_MANAGER' and exists(select from manager_team mt join team t
+                      on t.id=mt.team_id and t.workspace_id=mt.workspace_id where mt.workspace_id=m.workspace_id
+                      and mt.manager_membership_id=m.id and mt.team_id=d.queue_team_id and t.archived_at is null)) end)
+         on conflict do nothing
+         """,wid,java.sql.Timestamp.from(now));
+ }
+
+ @Transactional public int process(UUID wid,Instant now){var tasks=db.query("select id,due_at from follow_up_task where workspace_id=? and status='OPEN' and needs_reassignment=false and due_at<=?",(r,n)->new Object[]{r.getObject(1,UUID.class),r.getTimestamp(2).toInstant()},wid,java.sql.Timestamp.from(now.plus(Duration.ofHours(24))));int created=escalate(wid,now);for(var row:tasks){UUID id=(UUID)row[0];if(currentEligible(id)){Instant d=(Instant)row[1];created+=remind(id,d.isAfter(now)?"UPCOMING":"OVERDUE");}}return created;}
 
  record TransferChange(UUID taskId,UUID membershipId,long version){}
  void validateTransfer(UUID wid,UUID lead,UUID next,UUID previous,boolean retain,List<TransferChange> changes){Set<UUID> selected=new HashSet<>();for(var c:changes){if(!selected.add(c.taskId))throw bad("A task can only be selected once");var row=raw(wid,lead,c.taskId);if(!row.status.equals("OPEN")||row.version!=c.version)throw staleTransfer();if(!futureEligible(wid,lead,c.membershipId,next,previous,retain))throw bad("A selected task assignee will not have lead access after transfer");}}

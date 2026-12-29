@@ -1,0 +1,214 @@
+<div class="page-heading">
+  <div><h1>Workspace settings</h1><p>{{session.membership()?.workspaceName}}</p></div>
+  @if (data(); as workspace) {
+    <span class="status-badge" [attr.data-tone]="workspace.automaticRouting ? 'success' : 'neutral'">
+      Automatic routing {{workspace.automaticRouting ? 'on' : 'off'}}{{dirty ? ' · unsaved' : ''}}
+    </span>
+  }
+</div>
+<div class="settings-layout">
+  <nav class="card" aria-label="Settings sections">
+    @for (item of tabs; track item.key) {
+      <button type="button" [attr.aria-current]="tab === item.key ? 'page' : null"
+        (click)="select(item.key)" [disabled]="saving()">{{item.name}}</button>
+    }
+  </nav>
+  <div>
+    @if (notice()) { <p class="alert alert-success" role="status">{{notice()}}</p> }
+    @if (error()) {
+      <p class="alert alert-danger" role="alert">{{error()}}
+        @if (!data() || tab === 'history') {
+          <button class="btn btn-link" (click)="data() ? loadHistory() : load()">Retry</button>
+        }
+      </p>
+    }
+    @if (data(); as s) {
+      @switch (tab) {
+        @case ('team') {
+          <section class="card">
+            <div class="card-header"><h2>Teams and members</h2></div>
+            <div class="card-body">
+              <p>Manage membership, assign team managers and update access.</p>
+              <div class="d-flex flex-wrap gap-2">
+                @if (session.can('MANAGE_TEAMS')) { <a class="btn btn-primary" routerLink="/teams">Manage teams</a> }
+                @if (session.can('MANAGE_USERS')) { <a class="btn btn-outline-primary" routerLink="/users">Users and roles</a> }
+                @if (session.can('MANAGE_INVITATIONS')) { <a class="btn btn-outline-primary" routerLink="/invitations">Invite people</a> }
+              </div>
+            </div>
+          </section>
+        }
+        @case ('service') { <app-services-settings /> }
+        @case ('pipeline') { <app-pipelines-settings /> }
+        @case ('fields') { <app-fields-settings /> }
+        @case ('routing') { <app-routing-settings [settings]="s" /> }
+        @case ('availability') {
+          <section class="card">
+            <div class="card-header"><h2>Representative availability</h2></div>
+            <div class="card-body">
+              <p>Pausing affects new automatic assignments. Existing leads, conversations and tasks stay with their owners.</p>
+              <label>Search people<input type="search" class="form-control" [(ngModel)]="search"></label>
+            </div>
+            <div class="table-responsive">
+              <table class="table mb-0">
+                <thead><tr><th>Representative</th><th>Availability</th><th>Action</th></tr></thead>
+                <tbody>
+                  @for (m of s.members; track m.id) {
+                    @if (m.canManage && m.name.toLowerCase().includes(search.toLowerCase())) {
+                      <tr><td><app-avatar [name]="m.name" /> {{m.name}}</td>
+                        <td>
+                          @if (m.status !== 'ACTIVE') { {{label(m.status)}} }
+                          @else if (paused(m)) {
+                            Paused {{m.until ? 'until ' + (m.until | workspaceDate:'short') : ''}}
+                            <small class="d-block text-muted">{{m.reason}}</small>
+                          } @else { <span class="status-badge" data-tone="success">Available</span> }
+                        </td>
+                        <td><button class="btn btn-sm btn-outline-primary" [disabled]="m.status !== 'ACTIVE'" (click)="edit(m)">Edit</button></td>
+                      </tr>
+                    }
+                  } @empty { <tr><td colspan="3">No representatives in your scope.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </section>
+          @if (member; as m) {
+            <app-work-dialog heading="Routing availability" [busy]="saving()" (dismissed)="member = null">
+              <p>{{m.name}}</p>
+              <label class="d-block">Status
+                <select class="form-select" [(ngModel)]="m.paused">
+                  <option [ngValue]="false">Available</option>
+                  <option [ngValue]="true">Paused for automatic assignment</option>
+                </select>
+              </label>
+              @if (m.paused) {
+                <label class="d-block mt-3">Resume at ({{s.timezone}})
+                  <input type="datetime-local" class="form-control" [(ngModel)]="pauseUntil">
+                  <small>Leave blank to resume manually.</small>
+                </label>
+                <label class="d-block mt-3">Reason (optional)
+                  <input class="form-control" [(ngModel)]="m.reason" maxlength="250">
+                </label>
+              }
+              @if (memberError) { <p class="alert alert-danger mt-3" role="alert">{{memberError}}</p> }
+              <div class="mt-3 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-outline-secondary" (click)="member = null" [disabled]="saving()">Cancel</button>
+                <button class="btn btn-primary" (click)="saveMember(m)" [disabled]="saving()">Save availability</button>
+              </div>
+            </app-work-dialog>
+          }
+        }
+        @case ('history') {
+          <section class="card">
+            <div class="card-header"><h2>Configuration history</h2></div>
+            @if (history(); as changes) {
+              @for (row of changes; track $index) {
+                <details class="p-3 border-bottom">
+                  <summary>{{label(row.type)}} · Version {{row.version}} · {{row.actor}} · {{row.occurredAt | workspaceDate}}</summary>
+                  <div class="grid mt-3">
+                    <div><strong>Before</strong><p class="change">{{describe(row.before)}}</p></div>
+                    <div><strong>After</strong><p class="change">{{describe(row.after)}}</p></div>
+                  </div>
+                </details>
+              } @empty { <p class="empty">No configuration changes recorded.</p> }
+            } @else if (!error()) { <div class="skeleton m-3" role="status" aria-label="Loading history"></div> }
+          </section>
+        }
+        @default {
+          <section class="card">
+            <fieldset [disabled]="!canManage || saving()">
+              @if (tab === 'general') {
+                <div class="card-header"><h2>General</h2></div>
+                <div class="card-body">
+                  <div class="grid">
+                    <label>Business name<input class="form-control" [(ngModel)]="s.name" maxlength="160" required></label>
+                    <label>Timezone
+                      <input class="form-control" [(ngModel)]="s.timezone" list="zones" required>
+                      <datalist id="zones">@for (zone of s.timezones; track zone) { <option [value]="zone"></option> }</datalist>
+                    </label>
+                    <label>Default currency<input class="form-control" [(ngModel)]="s.currency" placeholder="USD" maxlength="3" required></label>
+                    <label>Default sales pipeline
+                      <select class="form-select" [(ngModel)]="s.defaultPipelineId">
+                        @for (p of s.pipelines; track p.id) { <option [value]="p.id">{{p.name}}</option> }
+                      </select>
+                    </label>
+                  </div>
+                  <hr>
+                  <h3 class="fs-6">Lead intake</h3>
+                  <div class="grid">
+                    <div>Default intake queue
+                      <app-option-picker label="Default intake queue" [options]="s.teams" [(value)]="s.intakeTeamId" placeholder="Workspace queue" />
+                    </div>
+                    <div>Default fallback queue
+                      <app-option-picker label="Default fallback queue" [options]="s.teams" [(value)]="s.fallbackTeamId" placeholder="Workspace queue" />
+                    </div>
+                  </div>
+                  <label class="d-block mt-3">New messages on closed leads
+                    <select class="form-select" [(ngModel)]="s.reopenPolicy">
+                      <option value="KEEP_CLOSED">Keep closed</option><option value="REVIEW">Request review</option>
+                      <option value="REOPEN">Reopen automatically</option>
+                    </select>
+                  </label>
+                  <label class="d-block mt-3"><input type="checkbox" [(ngModel)]="s.automaticRouting"> Route new leads automatically</label>
+                  <label class="d-block mt-2"><input type="checkbox" [(ngModel)]="s.manualClaiming"> Allow eligible representatives to claim leads</label>
+                </div>
+              } @else if (tab === 'channels') {
+                <div class="card-header"><h2>Communication channels</h2></div>
+                <div class="card-body">
+                  <p>Choose which channels are enabled for this workspace. Manage connected assets under Integrations.</p>
+                  @for (item of channels; track item.id) {
+                    <label class="d-flex gap-2 align-items-center py-3 border-bottom">
+                      <input type="checkbox" [checked]="s.enabledChannels.includes(item.id)" (change)="toggleChannel(item.id)">
+                      <i aria-hidden="true" [class]="'ti ti-' + item.icon"></i>{{item.name}}
+                    </label>
+                  }
+                </div>
+              } @else {
+                <div class="card-header"><h2>Reminders and escalations</h2></div>
+                <div class="card-body">
+                  <p>Send in-app reminders after each threshold. Add another threshold to escalate to a manager.</p>
+                  @for (r of s.reminders; track r.id; let index = $index) {
+                    <div class="policy">
+                      <div class="grid">
+                        <label>Trigger
+                          <select class="form-select" [(ngModel)]="r.kind"
+                            (ngModelChange)="r.kind === 'UNASSIGNED' && r.recipient === 'OWNER' && (r.recipient = 'MANAGERS')">
+                            <option value="UNASSIGNED">Still unassigned</option>
+                            <option value="FIRST_RESPONSE">Awaiting first human response</option>
+                          </select>
+                        </label>
+                        <label>After (minutes)<input type="number" class="form-control" min="1" step="1" [(ngModel)]="r.minutes"></label>
+                        <div>Applies to
+                          <app-option-picker label="Team" placeholder="All teams" [options]="s.teams" [(value)]="r.teamId" />
+                        </div>
+                        <label>Notify
+                          <select class="form-select" [(ngModel)]="r.recipient" (ngModelChange)="r.memberId = null">
+                            <option value="MANAGERS">Managers</option>
+                            @if (r.kind === 'FIRST_RESPONSE') { <option value="OWNER">Primary owner</option> }
+                            <option value="MEMBER">Specific member</option>
+                          </select>
+                        </label>
+                        @if (r.recipient === 'MEMBER') {
+                          <div>Recipient<app-option-picker label="Recipient" [options]="s.members" [(value)]="r.memberId" /></div>
+                        }
+                      </div>
+                      <div class="mt-3 d-flex justify-content-between">
+                        <label><input type="checkbox" [(ngModel)]="r.enabled"> Enabled</label>
+                        <button class="btn btn-sm btn-outline-danger" (click)="s.reminders.splice(index,1)">Remove</button>
+                      </div>
+                    </div>
+                  } @empty { <p class="empty">No lead reminders configured.</p> }
+                  <button type="button" class="btn btn-outline-primary mt-3" (click)="addReminder()">Add threshold</button>
+                </div>
+              }
+            </fieldset>
+            @if (canManage) {
+              <div class="card-footer d-flex gap-2 justify-content-end">
+                <button class="btn btn-outline-secondary" (click)="load()" [disabled]="saving()">Reload</button>
+                <button class="btn btn-primary" (click)="save(s)" [disabled]="saving() || !dirty">{{saving() ? 'Saving…' : 'Save changes'}}</button>
+              </div>
+            }
+          </section>
+        }
+      }
+    } @else if (!error()) { <div class="skeleton" role="status" aria-label="Loading settings"></div> }
+  </div>
+</div>

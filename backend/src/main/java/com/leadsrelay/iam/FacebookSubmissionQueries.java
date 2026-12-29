@@ -57,8 +57,13 @@ class FacebookSubmissionQueries {
             args.add(f.search());args.add(f.search());
             for(int i=0;i<4;i++) args.add("%"+f.search().trim()+"%");
         }
-        add(sql,args,"and coalesce(s.submitted_at,s.received_at)>=?",start(f.submittedFrom()));
-        add(sql,args,"and coalesce(s.submitted_at,s.received_at)<?",f.submittedTo()==null?null:start(f.submittedTo().plusDays(1)));
+        if (f.submittedFrom()!=null || f.submittedTo()!=null) {
+            var zone=ZoneId.of(db.queryForObject("select timezone from workspace where id=?",String.class,wid));
+            if(f.submittedFrom()!=null) add(sql,args,"and coalesce(s.submitted_at,s.received_at)>=?",
+                f.submittedFrom().atStartOfDay(zone).toOffsetDateTime());
+            if(f.submittedTo()!=null) add(sql,args,"and coalesce(s.submitted_at,s.received_at)<?",
+                f.submittedTo().plusDays(1).atStartOfDay(zone).toOffsetDateTime());
+        }
         if (Boolean.TRUE.equals(f.reviewOnly())) sql.append(" and s.status='REVIEW_REQUIRED'");
         if (f.retryEligible()!=null) sql.append(f.retryEligible()?" and ":" and not ").append("(c.enabled and s.status in ('REVIEW_REQUIRED','RETRY_SCHEDULED'))");
         long total=db.queryForObject("select count(*) "+sql,Long.class,args.toArray());
@@ -170,7 +175,6 @@ class FacebookSubmissionQueries {
             from facebook_lead_submission where workspace_id=?
             """,wid,wid,wid,wid);
     }
-    private static OffsetDateTime start(LocalDate date){return date==null?null:date.atStartOfDay().atOffset(ZoneOffset.UTC);}
     private static void add(StringBuilder sql,List<Object> args,String clause,Object value) {
         if (value==null || value instanceof String s && s.isBlank()) return;
         sql.append(" ").append(clause);args.add(value);

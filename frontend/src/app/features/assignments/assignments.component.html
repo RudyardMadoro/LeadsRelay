@@ -21,6 +21,22 @@
         <option [value]="item.id">{{ item.name }}{{ item.active ? '' : ' (inactive)' }}</option>
       }
     </select>
+    @if (queue) {
+      <ng-container [formGroup]="queueFilters">
+        <select class="form-select" aria-label="Queue or team" formControlName="teamId">
+          <option value="">All permitted queues</option>
+          <option value="workspace">Workspace queue</option>
+          @for (team of teams(); track team.id) { <option [value]="team.id">{{team.name}}</option> }
+        </select>
+        <select class="form-select" aria-label="Channel" formControlName="channel">
+          <option value="">All channels</option>
+          @for (c of channels; track c.id) { <option [value]="c.id">{{c.name}}</option> }
+        </select>
+        <input type="search" class="form-control" aria-label="Routing reason" placeholder="Routing reason" formControlName="reason">
+        <input type="text" inputmode="numeric" pattern="[0-9]+" class="form-control" aria-label="Minimum wait in minutes"
+          placeholder="Minimum wait (minutes)" formControlName="waitingMinutes">
+      </ng-container>
+    }
     <button class="btn btn-outline-secondary" (click)="reset()">Clear filters</button>
   </div>
   @if (serviceError()) { <p class="alert alert-warning mx-3" role="alert">Service filter unavailable. {{ serviceError() }}</p> }
@@ -32,14 +48,20 @@
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
           @if (result.queue) {
-            <thead><tr><th>Lead</th><th>Stage</th><th>Queue</th><th>Waiting since</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Lead</th><th>Stage</th><th>Channel / source</th><th>Queue</th><th>Routing</th><th>Received / waiting</th><th>Actions</th></tr></thead>
             <tbody>
               @for (lead of result.page.items; track lead.id) {
                 <tr>
                   <td><strong>{{ lead.title }}</strong><small class="d-block text-body-secondary">{{ lead.serviceName }}</small></td>
                   <td><app-status-badge [status]="lead.stage" /></td>
-                  <td>{{ lead.queueName }}<small class="d-block text-body-secondary">{{ lead.reason }}</small></td>
-                  <td>{{ lead.unassignedSince | date:'medium' }}</td>
+                  <td>{{title(lead.intakeChannel || lead.intakeSource)}}<small class="d-block text-body-secondary">{{title(lead.intakeSource)}}</small></td>
+                  <td>{{lead.queueName}}</td>
+                  <td>{{title(lead.routingStatus) || 'Pending'}}<small class="d-block text-body-secondary">{{lead.reason}}</small>
+                    @if (lead.lastAttemptAt) { <small class="d-block">Last attempt · {{lead.lastAttemptAt | workspaceDate:'short'}}</small> }
+                  </td>
+                  <td>{{lead.createdAt || lead.unassignedSince | workspaceDate:'short'}}
+                    <small class="d-block text-body-secondary">{{waiting(lead.unassignedSince)}}</small>
+                  </td>
                   <td>
                     <div class="d-flex align-items-center gap-2">
                       @if (canClaim && lead.selfClaimEnabled) {
@@ -64,7 +86,7 @@
                     <a [routerLink]="['/leads', lead.id]">{{ lead.title }}</a>
                     <small class="d-block text-body-secondary">{{ lead.contact.displayName }} · {{ lead.service.name }}</small>
                   </td>
-                  <td><app-status-badge [status]="lead.status" /></td>
+                  <td><app-status-badge [status]="lead.status" [display]="lead.stageName" /></td>
                   <td>
                     @if (lead.primaryOwner; as owner) {
                       <span class="d-flex gap-2 align-items-center"><app-avatar [name]="owner.displayName" /> {{ owner.displayName }}</span>

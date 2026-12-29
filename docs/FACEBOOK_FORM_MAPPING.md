@@ -2,6 +2,8 @@
 
 A workspace administrator configures each form separately under Integrations → Facebook Lead Ads. Synchronise the Page first, choose the form and open its mapping editor. Switching Pages or workspaces selects a different configuration, even when question labels match.
 
+Form mappings and the [workspace field editor](WORKSPACE_CONFIGURATION.md#lead-fields) share the same field IDs. A renamed label keeps its mapping. Resolve active dependencies before archiving a field. A missing workspace business requirement flags the captured lead for review and can block a later transition. Provider identity and form mapping errors retain their existing review flow. [Automatic routing](AUTOMATIC_ROUTING.md) evaluates a new opportunity after field mapping and attribution.
+
 ## Configure a form
 
 1. Check the discovered question identifiers, labels, types and choices. Suggestions use the provider key or standard question type. Translated labels can change.

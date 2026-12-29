@@ -1,5 +1,6 @@
 package com.leadsrelay.iam;
 
+import static com.leadsrelay.iam.RoutingRules.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -32,6 +33,7 @@ class WhatsAppInboundIntegrationTests {
     @DynamicPropertySource static void props(DynamicPropertyRegistry r){r.add("spring.datasource.url",DB::getJdbcUrl);r.add("spring.datasource.username",DB::getUsername);r.add("spring.datasource.password",DB::getPassword);r.add("app.bootstrap-secret",()->"test-bootstrap");}
     @Autowired IamService iam;@Autowired IntegrationService integrations;@Autowired LeadService leads;@Autowired JdbcTemplate db;@Autowired CredentialCipher cipher;
     @MockitoBean MetaGraphClient meta;
+    @Autowired RoutingCatalog routing;
     String token;UUID workspace;UUID connection;
 
     @BeforeEach void setup(){
@@ -58,6 +60,48 @@ class WhatsAppInboundIntegrationTests {
         Map<String,Object> thread=integrations.thread(token,workspace,conversation,0,20);
         assertThat(thread.get("receivingNumber")).isEqualTo("+27 87 000 0100");
         assertThat(thread.get("firstTouch").toString()).contains("fixture-click-100");
+    }
+
+    @Test void replayOfAnOldMessageCannotReopenALaterClosedLead() throws Exception {
+        db.update("update workspace set reopen_policy='REOPEN' where id=?",workspace);
+        var first=fixture("whatsapp-ctwa-first.json");
+        integrations.receiveWhatsApp(sign(first),bytes(first));
+        assertThat(integrations.processDue()).isOne();
+        UUID id=db.queryForObject("select id from lead where workspace_id=?",UUID.class,workspace);
+        leads.loseAuthorized(token,workspace,id,"Declined",0);
+        db.update("update webhook_item set state='PENDING' where workspace_id=?",workspace);
+        assertThat(integrations.processDue()).isOne();
+        assertThat(leads.detail(token,workspace,id)).containsEntry("status","LOST");
+        assertThat(count("routing_decision")).isOne();
+        assertThat(count("conversation_message")).isOne();
+    }
+
+    @Test void verifiedNumberRoutesExactlyOnceEvenOnRepeatMessagesReplayAndAvailabilityChanges() throws Exception {
+        Member rep=createRep("WhatsApp");
+        db.update("update workspace set automatic_routing=true where id=?",workspace);
+        routing.save(token,workspace,new Rule(null,0,"Business line",null,1,true,false,Mode.ALL,List.of(
+            new Condition("source",Operator.EQUALS,List.of("META")),
+            new Condition("channel",Operator.EQUALS,List.of("WHATSAPP")),
+            new Condition("whatsapp",Operator.EQUALS,List.of("phone-test-100"))),
+            Strategy.ROUND_ROBIN,null,null,List.of(rep.membership()),null,null,null,null,null));
+        String first=fixture("whatsapp-ctwa-first.json"),second=fixture("whatsapp-organic-second.json");
+        integrations.receiveWhatsApp(sign(first),bytes(first));
+        integrations.receiveWhatsApp(sign(first),bytes(first));
+        assertThat(integrations.processDue()).isOne();
+        UUID item=db.queryForObject("select id from webhook_item where workspace_id=?",UUID.class,workspace);
+        db.update("update workspace_membership set routing_paused=true where id=?",rep.membership());
+        integrations.receiveWhatsApp(sign(second),bytes(second));
+        assertThat(integrations.processDue()).isOne();
+        db.update("update webhook_item set state='PENDING',completed_at=null where id=?",item);
+        assertThat(integrations.processOne(item)).isTrue();
+        assertThat(count("lead")).isOne();
+        assertThat(count("routing_decision")).isOne();
+        assertThat(count("lead_assignment")).isOne();
+        assertThat(count("conversation_message")).isEqualTo(2);
+        assertThat(count("outbound_send")).isZero();
+        assertThat(db.queryForObject("select membership_id from lead_assignment where workspace_id=?",UUID.class,workspace))
+            .isEqualTo(rep.membership());
+        assertThat(db.queryForObject("select turns from routing_rotation where workspace_id=?",Long.class,workspace)).isOne();
     }
 
     @Test void concurrentFirstMessagesDuplicateDeliveryAndReplayStayIdempotent()throws Exception{

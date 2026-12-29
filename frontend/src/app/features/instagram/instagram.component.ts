@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -21,7 +21,7 @@ function authorizationError(status: string | null) {
 
 @Component({
   selector: 'app-instagram',
-  imports: [AvatarComponent, DatePipe, ReactiveFormsModule, RouterLink, StatusBadgeComponent, WorkDialogComponent],
+  imports: [AvatarComponent, WorkspaceDatePipe, ReactiveFormsModule, RouterLink, StatusBadgeComponent, WorkDialogComponent],
   templateUrl: './instagram.component.html',
   styleUrls: ['../whatsapp/integrations.scss', '../messenger/messenger.component.scss']
 })

@@ -1,3 +1,4 @@
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import {CommonModule} from '@angular/common';
 import {Component, EventEmitter, HostListener, Input, OnChanges, Output} from '@angular/core';
 import {FormsModule} from '@angular/forms';
@@ -20,7 +21,7 @@ interface Mapping {
 interface Preview { values: Record<string, unknown>; errors: string[] }
 
 @Component({
-  selector: 'app-facebook-mapping', standalone: true, imports: [CommonModule, FormsModule],
+  selector: 'app-facebook-mapping', standalone: true, imports: [WorkspaceDatePipe, CommonModule, FormsModule],
   templateUrl: './facebook-mapping.component.html', styleUrl: './facebook.component.css'
 })
 export class FacebookMappingComponent extends FacebookView implements OnChanges {

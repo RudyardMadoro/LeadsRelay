@@ -34,11 +34,11 @@
       }
       @for (row of messages(); track row.message.id) {
         @let m = row.message;
-        @if (row.separator) { <time class="day">{{ m.occurredAt | date:'mediumDate' }}</time> }
+        @if (row.separator) { <time class="day">{{ m.occurredAt | workspaceDate:'mediumDate' }}</time> }
         <section class="bubble" [class.outbound]="m.direction === 'OUTBOUND'">
           <div class="byline">
             <strong>{{ m.direction === 'INBOUND' ? t.customer : (m.external ? 'Sent outside LeadsRelay' : m.sentBy || 'Representative') }}</strong>
-            <time [attr.datetime]="m.occurredAt">{{ m.occurredAt | date:'HH:mm' }}</time>
+            <time [attr.datetime]="m.occurredAt">{{ m.occurredAt | workspaceDate:'HH:mm' }}</time>
           </div>
           @if (instagram && m.contentState === 'DELETED') {
             <small>{{ placeholder('DELETED') }}</small>
@@ -76,7 +76,7 @@
                 <small>Unsupported or unavailable {{ file.filename || (m.contentType | titlecase) }}</small>
               }
             }
-            @if (m.editedAt) { <small>Edited {{ m.editedAt | date:'short' }}</small> }
+            @if (m.editedAt) { <small>Edited {{ m.editedAt | workspaceDate:'short' }}</small> }
             @if (m.reaction) { <span class="status-badge" aria-label="Reaction">{{ m.reaction }}</span> }
             @if (m.referral && referral(m.referral)) { <small>Referral · {{ referral(m.referral) }}</small> }
             @if (instagram && reply(); as composer) {

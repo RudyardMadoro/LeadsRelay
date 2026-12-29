@@ -64,7 +64,7 @@
             }
             <small>{{ item.leadTitle || item.linkReason || item.receivingNumber }}</small>
             @if (item.preview) { <small class="preview">{{ item.preview }}</small> }
-            @if (item.latestActivityAt || item.latestCustomerAt; as activity) { <time>{{ activity | date:'d MMM, HH:mm' }}</time> }
+            @if (item.latestActivityAt || item.latestCustomerAt; as activity) { <time>{{ activity | workspaceDate:'d MMM, HH:mm' }}</time> }
           </div>
         </a>
       } @empty {

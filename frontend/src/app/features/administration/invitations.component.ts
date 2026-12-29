@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -10,7 +10,7 @@ import { GrantsComponent } from './grants.component';
 
 @Component({
   selector:'app-invitations',
-  imports:[GrantsComponent, ReactiveFormsModule, DatePipe],
+  imports:[GrantsComponent, ReactiveFormsModule, WorkspaceDatePipe],
   templateUrl:'./invitations.component.html'
 })
 export class InvitationsComponent {

@@ -14,7 +14,7 @@
       <dt>Submission ID</dt><dd>{{detail.externalLeadId}}</dd>
       <dt>Campaign</dt><dd>{{detail.campaignName||detail.attribution?.['campaignName']||'Unknown'}} · {{detail.campaignId||detail.attribution?.['campaignId']||'Unknown'}}</dd>
       <ng-container *ngFor="let key of attributionFields"><dt>{{label(key)}}</dt><dd>{{value(detail.attribution?.[key])}}</dd></ng-container>
-      <dt>Submitted</dt><dd>{{(detail.submittedAt|date:'medium')||'Unknown'}}</dd>
-      <dt>Received</dt><dd>{{(detail.receivedAt|date:'medium')||'Unknown'}}</dd>
-      <dt>Processed</dt><dd>{{(detail.processedAt|date:'medium')||'Pending'}}</dd>
+      <dt>Submitted</dt><dd>{{(detail.submittedAt| workspaceDate:'medium')||'Unknown'}}</dd>
+      <dt>Received</dt><dd>{{(detail.receivedAt| workspaceDate:'medium')||'Unknown'}}</dd>
+      <dt>Processed</dt><dd>{{(detail.processedAt| workspaceDate:'medium')||'Pending'}}</dd>
     </dl>

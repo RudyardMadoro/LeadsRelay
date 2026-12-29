@@ -32,7 +32,7 @@
             <app-avatar [name]="item.contact" />
             <div>
               <h2>{{ item.contact }}</h2>
-              <small>{{ item.channel === 'INSTAGRAM' ? 'Instagram' : item.channel === 'FACEBOOK_MESSENGER' ? 'Messenger' : 'WhatsApp' }} · {{ label(item.reviewType) }} · {{ item.occurredAt | date:'medium' }}</small>
+              <small>{{ item.channel === 'INSTAGRAM' ? 'Instagram' : item.channel === 'FACEBOOK_MESSENGER' ? 'Messenger' : 'WhatsApp' }} · {{ label(item.reviewType) }} · {{ item.occurredAt | workspaceDate:'medium' }}</small>
             </div>
           </div>
           <app-status-badge [status]="item.state" />
@@ -44,7 +44,7 @@
             <button class="btn btn-outline-primary mt-2" type="button" (click)="open(item)">Review matches</button>
           } @else {
             <strong>{{ label(item.resolutionAction) }}</strong>
-            <small class="d-block">{{ item.resolvedBy }} · {{ item.resolvedAt | date:'medium' }}</small>
+            <small class="d-block">{{ item.resolvedBy }} · {{ item.resolvedAt | workspaceDate:'medium' }}</small>
             {{ item.resolutionReason }}
           }
         </div>
@@ -76,7 +76,7 @@
                 @if (c.title) {
                   <small>{{ c.title }} · {{ c.service }} · {{ label(c.stage) }} · {{ c.owner }}</small>
                 }
-                <small>Last activity {{ c.lastActivity | date:'medium' }}</small>
+                <small>Last activity {{ c.lastActivity | workspaceDate:'medium' }}</small>
               </span>
             </label>
           }

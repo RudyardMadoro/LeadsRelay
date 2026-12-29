@@ -1,0 +1,250 @@
+<section class="card">
+  <div class="card-header">
+    <h2>{{editing() ? (editing()?.id ? 'Edit routing rule' : 'Create rule') : testing ? 'Test routing' :
+      versions() ? 'Rule versions' : history() ? 'Routing history' : 'Assignment and routing'}}</h2>
+    @if (testing || history() || versions() || editing()) {
+      @if (canManage || canPreview) {
+        <button class="btn btn-outline-secondary btn-sm" [disabled]="busy()" (click)="back()">Back to rules</button>
+      }
+    } @else {
+      <div class="d-flex gap-2 flex-wrap">
+        @if (canView) { <button class="btn btn-outline-secondary" [disabled]="busy()" (click)="showHistory()">History</button> }
+        @if (canPreview) { <button class="btn btn-outline-primary" [disabled]="busy() || !loaded" (click)="reset(); testing = true">Test routing</button> }
+        @if (canManage) { <button class="btn btn-primary" [disabled]="busy() || !loaded" (click)="edit()">Create rule</button> }
+      </div>
+    }
+  </div>
+  @if (busy()) { <div class="skeleton m-3" role="status" aria-label="Loading routing data"></div> }
+  @if (notice()) { <p class="alert alert-success mx-3 mt-3" role="status">{{notice()}}</p> }
+  @if (error()) {
+    <p class="alert alert-danger mx-3 mt-3" role="alert">{{error()}}
+      @if (!editing() && !testing) { <button class="btn btn-link" (click)="canManage || canPreview ? load() : showHistory()">Refresh</button> }
+    </p>
+  }
+  @if (history(); as records) {
+    <div class="card-body">
+      @for (item of records; track $index) {
+        <div class="border-bottom py-2"><a [routerLink]="['/leads',item.leadId]" fragment="activity">{{item.title}}</a>
+          <small>{{item.occurredAt | workspaceDate}}</small>{{item.summary}}
+        </div>
+      } @empty { <p class="empty">No visible decisions yet.</p> }
+    </div>
+  } @else if (testing || editing()) {
+    <fieldset [disabled]="busy()" class="card-body">
+      @if (editing(); as rule) {
+        <ol class="steps">
+          @for (name of steps; track name) {
+            <li [attr.aria-current]="step === $index ? 'step' : null">{{$index + 1}}. {{name}}</li>
+          }
+        </ol>
+        @switch (step) {
+          @case (0) {
+            <div class="grid">
+              <label>Rule name<input class="form-control" [(ngModel)]="rule.name" required maxlength="120"></label>
+              <label>Priority<input class="form-control" type="number" [(ngModel)]="rule.priority" min="1" required></label>
+            </div>
+            <label class="d-block mt-3">Description<textarea class="form-control" [(ngModel)]="rule.description" rows="3" maxlength="500"></textarea></label>
+          }
+          @case (1) {
+            <label>Match
+              <select class="form-select" [(ngModel)]="rule.mode">
+                <option value="ALL">All conditions (AND)</option><option value="ANY">Any condition (OR)</option>
+              </select>
+            </label>
+            @for (c of rule.conditions; track c; let index = $index) {
+              <div class="condition">
+                <label>Field
+                  <select class="form-select" [ngModel]="c.field" (ngModelChange)="changeField(c,$event)">
+                    <option value="">Choose a field</option>
+                    @for (f of fields; track f.field) { <option [value]="f.field">{{f.label}}</option> }
+                  </select>
+                </label>
+                @if (field(c.field); as f) {
+                  <label>Comparison
+                    <select class="form-select" [ngModel]="c.operator" (ngModelChange)="changeOperator(c,$event)">
+                      @for (op of f.operators; track op) { <option [value]="op">{{operators[op]}}</option> }
+                    </select>
+                  </label>
+                  @if (c.values.length) {
+                    <div class="values">
+                      @for (v of c.values; track $index; let pos = $index) {
+                        @if (f.type === 'SELECT' || f.type === 'MULTI_SELECT') {
+                          <div>Value
+                            <app-option-picker [label]="f.label" [options]="f.options" [clearable]="false"
+                              [value]="c.values[pos]" (valueChange)="c.values[pos] = $event || ''" />
+                          </div>
+                        } @else if (f.type === 'BOOLEAN') {
+                          <label class="d-block">Value<select class="form-select" [(ngModel)]="c.values[pos]">
+                            <option value="">Choose</option><option value="true">Yes</option><option value="false">No</option>
+                          </select></label>
+                        } @else {
+                          <label class="d-block">{{c.operator === 'BETWEEN' ? (pos ? 'Through' : 'From') : 'Value'}}
+                            <input [type]="inputType(f)" class="form-control" [(ngModel)]="c.values[pos]">
+                          </label>
+                        }
+                        @if (multiple(c.operator) && c.values.length > 1) {
+                          <button class="btn btn-link btn-sm" (click)="c.values.splice(pos,1)">Remove value</button>
+                        }
+                      }
+                      @if (multiple(c.operator)) { <button class="btn btn-link btn-sm" (click)="c.values.push('')">Add value</button> }
+                    </div>
+                  }
+                }
+                <button class="btn btn-sm btn-outline-danger" (click)="rule.conditions.splice(index,1)">Remove condition</button>
+              </div>
+            } @empty { <p class="alert alert-warning mt-3">Without conditions, this rule matches every lead reaching its priority.</p> }
+            <button class="btn btn-outline-primary mt-3" (click)="addCondition(rule)">Add condition</button>
+          }
+          @case (2) {
+            <div class="grid">
+              <label>Strategy
+                <select class="form-select" [(ngModel)]="rule.strategy" (ngModelChange)="resetTarget(rule); poolMode = false">
+                  @for (strategy of strategies; track strategy.id) { <option [value]="strategy.id">{{strategy.name}}</option> }
+                </select>
+              </label>
+              @if (rule.strategy === 'ROUND_ROBIN') {
+                <label>Rotate between
+                  <select class="form-select" [(ngModel)]="poolMode" (ngModelChange)="resetTarget(rule)">
+                    <option [ngValue]="false">Team members</option><option [ngValue]="true">Selected representatives</option>
+                  </select>
+                </label>
+              }
+              @if (rule.strategy === 'DIRECT') {
+                <div>Representative
+                  <app-option-picker label="Representative" [options]="reps" [value]="rule.membershipId || null" (valueChange)="rule.membershipId = $event" />
+                </div>
+              } @else if (rule.strategy === 'ROUND_ROBIN' && poolMode) {
+                <div>Pool
+                  @for (id of rule.pool; track id; let pos = $index) {
+                    <div>{{name(id, reps)}} <button class="btn btn-sm btn-link" (click)="rule.pool?.splice(pos,1)">Remove</button></div>
+                  }
+                  <app-option-picker label="Add representative" placeholder="Add representative" [options]="reps"
+                    (valueChange)="addMember(rule,$event)" />
+                </div>
+              } @else if (rule.strategy !== 'UNASSIGNED') {
+                <div>Queue team
+                  <app-option-picker label="Queue team" [options]="settings().teams"
+                    placeholder="Choose a team"
+                    [value]="rule.teamId || null" (valueChange)="rule.teamId = $event" />
+                </div>
+              }
+            </div>
+          }
+          @case (3) {
+            <p>If the chosen target is unavailable, the lead goes to this queue. No lower-priority rules run.</p>
+            <app-option-picker label="Fallback queue" [options]="settings().teams"
+              [placeholder]="'Default · ' + name(settings().fallbackTeamId, settings().teams)"
+              [value]="rule.fallbackTeamId || null" (valueChange)="rule.fallbackTeamId = $event" />
+          }
+          @case (4) {
+            <h3 class="fs-6">{{rule.priority}} · {{rule.name}}</h3>
+            <p>{{summary(rule)}} → {{label(rule.strategy)}} · {{target(rule)}}. Fallback · {{fallback(rule)}}</p>
+            <label><input type="checkbox" [(ngModel)]="rule.enabled"> Enable rule when saved</label>
+          }
+        }
+      }
+      @if (canPreview && (testing || step === 4)) {
+        <div class="preview mt-3">
+          <h3 class="fs-6">Sample lead</h3>
+          <p>Leave missing information blank. Testing sends no messages and makes no assignments.
+            @if (editing()) { This test includes the draft as enabled. }
+          </p>
+          <div class="grid">
+            @for (f of fields; track f.field) {
+              @switch (f.type) {
+                @case ('SELECT') {
+                  <div>{{f.label}}<app-option-picker [label]="f.label" [options]="f.options" placeholder="Unspecified"
+                    [value]="$any(sample[f.field])" (valueChange)="sample[f.field] = $event || ''; output.set(null)" /></div>
+                }
+                @case ('BOOLEAN') {
+                  <label>{{f.label}}<select class="form-select" [(ngModel)]="sample[f.field]" (ngModelChange)="output.set(null)">
+                    <option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option>
+                  </select></label>
+                }
+                @case ('MULTI_SELECT') {
+                  <label>{{f.label}}<select multiple class="form-select" [(ngModel)]="sample[f.field]" (ngModelChange)="output.set(null)">
+                    @for (v of f.options; track v.id) { <option [value]="v.id">{{v.name}}</option> }
+                  </select></label>
+                }
+                @default {
+                  <label>{{f.label}}<input [type]="inputType(f)" class="form-control" [(ngModel)]="sample[f.field]" (ngModelChange)="output.set(null)"></label>
+                }
+              }
+            }
+          </div>
+          <button class="btn btn-outline-primary mt-3" (click)="preview()">Run simulation</button>
+          @if (output(); as result) {
+            <div class="mt-3" role="status">
+              <h3 class="fs-6">{{result.matchedRule || 'No match'}} · {{label(result.strategy)}} → {{result.target}}</h3>
+              <p>{{result.explanation}}</p>
+              @if (result.fallback) { <p>Fallback · {{result.reason}}</p> }
+              <p>Eligible representatives · {{result.eligible.join(', ') || 'None'}}</p>
+              @if (result.strategy === 'ROUND_ROBIN') { <p>Other assignments may change the predicted turn.</p> }
+              @for (item of result.evaluated; track $index) {
+                <div class="border-top py-2">
+                  <strong>{{item.name}}</strong> · {{item.matched ? 'Matched' : 'Skipped'}}
+                  @for (c of item.conditions; track $index) {
+                    <small>{{field(c.field)?.label || 'Unavailable field'}} · {{c.matched ? 'Matched' : 'Failed'}}</small>
+                  }
+                </div>
+              } @empty { <p>No enabled rules to evaluate.</p> }
+            </div>
+          }
+        </div>
+      }
+    </fieldset>
+    @if (editing(); as rule) {
+      <div class="card-footer">
+        <button class="btn btn-outline-secondary" [disabled]="!step || busy()" (click)="step = step - 1; error.set('')">Previous</button>
+        @if (step < 4) { <button class="btn btn-primary" [disabled]="busy()" (click)="advance(rule)">Continue</button> }
+        @else { <button class="btn btn-primary" [disabled]="busy()" (click)="save(rule)">Save rule</button> }
+      </div>
+    }
+  } @else if (loaded) {
+    <p class="m-3">
+      @if (versions()) { Versions of {{versions()?.[0]?.name}} }
+      @else { The first enabled match wins. @if (canManage) { Drag rows or use the arrows to change priority. } }
+    </p>
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Priority</th><th>Rule and conditions</th><th>Assignment</th><th>Fallback</th><th>Last updated</th>
+          @if (!versions()) { <th>Actions</th> }
+        </tr></thead>
+        <tbody>
+          @for (rule of versions() || rules(); track $index; let pos = $index) {
+            <tr [draggable]="!versions() && canManage && !busy()" (dragstart)="dragged = pos" (dragend)="dragged = -1"
+              (dragover)="$event.preventDefault()" (drop)="$event.preventDefault(); reorder(dragged,pos)">
+              <td>{{rule.priority}}
+                @if (!versions() && canManage) {
+                  <div class="d-flex">
+                    <button class="btn btn-sm btn-link" [disabled]="!pos || busy()" [attr.aria-label]="'Move up ' + rule.name" (click)="reorder(pos,pos - 1)">↑</button>
+                    <button class="btn btn-sm btn-link" [disabled]="$last || busy()" [attr.aria-label]="'Move down ' + rule.name" (click)="reorder(pos,pos + 1)">↓</button>
+                  </div>
+                }
+              </td>
+              <td class="wide"><strong>{{rule.name}}</strong> · v{{rule.version}}
+                <small>{{summary(rule)}}</small>
+                <span class="status-badge" [attr.data-tone]="rule.enabled ? 'success':'neutral'">{{rule.enabled ? 'Enabled' : 'Disabled'}}</span>
+              </td>
+              <td>{{label(rule.strategy)}}<small>{{target(rule)}}</small></td><td>{{fallback(rule)}}</td>
+              <td>{{rule.updatedAt | workspaceDate:'short'}}<small>{{rule.updatedBy}}</small></td>
+              @if (!versions()) {
+                <td class="wide">
+                  <fieldset [disabled]="busy()" class="d-flex gap-1 flex-wrap">
+                    @if (canManage) {
+                      <button class="btn btn-sm btn-outline-primary" (click)="edit(rule)">Edit</button>
+                      <button class="btn btn-sm btn-link" (click)="edit(rule,true)">Duplicate</button>
+                      <button class="btn btn-sm btn-link" (click)="save(rule,'toggle')">{{rule.enabled ? 'Disable':'Enable'}}</button>
+                      <button class="btn btn-sm btn-link" (click)="showVersions(rule)">Versions</button>
+                      <button class="btn btn-sm btn-link text-danger" (click)="save(rule,'archive')">Archive</button>
+                    }
+                  </fieldset>
+                </td>
+              }
+            </tr>
+          } @empty { <tr><td colspan="6" class="empty">No rules yet. Unmatched leads use the default intake queue.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

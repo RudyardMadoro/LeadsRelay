@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WorkspaceDatePipe } from '../../shared/utilities/workspace-date.pipe';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -12,7 +12,7 @@ import { Connection, Health, IntegrationApi } from './integration-api.service';
 
 @Component({
   selector: 'app-whatsapp',
-  imports: [DatePipe, ReactiveFormsModule, RouterLink, StatusBadgeComponent, WorkDialogComponent],
+  imports: [WorkspaceDatePipe, ReactiveFormsModule, RouterLink, StatusBadgeComponent, WorkDialogComponent],
   templateUrl: './whatsapp.component.html',
   styleUrl: './integrations.scss'
 })
