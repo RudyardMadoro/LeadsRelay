@@ -58,7 +58,7 @@ export class WizardComponent {
   readonly token=this.route.snapshot.fragment || '';
   readonly base='/api/workspaces/'+this.session.workspaceId()+'/onboarding';
   readonly user=this.session.me()?.user;
-  readonly policy=signal<{enabled:boolean;terms:string;privacy:string;termsVersion:string;privacyVersion:string}|null>(null);
+  readonly policy=signal<{enabled:boolean;terms:string;privacy:string;termsVersion:string;privacyVersion:string;verificationCodes:boolean}|null>(null);
   step=this.mode==='register'?1:this.mode==='onboarding'?4:3;
   profile:Record<string,any>={};
   email=this.user?.email || '';
@@ -69,9 +69,14 @@ export class WizardComponent {
   setup?:Setup;
   members:{name:string;email:string;role:string;team:string|null}[]=[];
   correcting=false; existingJoin=false;
+  code=''; copiedLink=''; pasting=false;
+  get fromLink() {return this.mode==='verify' && !!this.token;}
+  get enteringCode() {return !this.fromLink && !this.correcting && !this.pasting && !!this.policy()?.verificationCodes;}
+  get verifying() {return this.step===3 && this.mode!=='join' && (this.fromLink || this.pasting || this.enteringCode);}
   constructor() {
     if(this.token) history.replaceState(history.state,'',location.pathname);
-    if(this.mode==='register') void this.run(async()=>this.policy.set(await firstValueFrom(this.http.get<any>('/api/registration'))));
+    if(this.mode==='register' || this.mode==='resend' || (this.mode==='verify' && !this.token))
+      void this.run(async()=>this.policy.set(await firstValueFrom(this.http.get<any>('/api/registration'))));
     if(this.mode==='onboarding') void this.run(()=>this.load());
   }
   refresh=()=>this.router.navigateByUrl('/');
@@ -114,6 +119,39 @@ export class WizardComponent {
   go(n:number) {this.step=n;this.error.set('');this.note.set('');window.scrollTo(0,0);}
   addMember() {this.members.push({name:'',email:'',role:'SALES_REPRESENTATIVE',team:this.setup?.teams[0]?.id || null});}
   post(path:string,body:object={}) {return firstValueFrom(this.http.post<any>(path,body));}
+  toggleLink() {
+    this.pasting=!this.pasting;
+    this.code=this.copiedLink=this.password='';
+    this.show=false;this.error.set('');this.note.set('');
+  }
+  resend() {
+    if(!this.email || !this.email.match(/^[^\s@]+@[^\s@]+$/)) {
+      this.error.set('Enter your administrator email to request a new message.');
+      return;
+    }
+    void this.run(()=>this.requestEmail());
+  }
+  private async requestEmail() {
+    if(this.correcting) {
+      await this.post('/api/registration/correct',{requestId:this.requestId,password:this.password,email:this.email});
+      this.correcting=false;
+    } else await this.post('/api/registration/resend',{email:this.email});
+    this.code=this.password='';this.show=false;
+    this.note.set('If verification is pending, check your inbox. Use the latest email and allow a minute between requests.');
+  }
+  private async verify() {
+    if(this.enteringCode) {
+      await this.post('/api/registration/verify-code',{email:this.email,code:this.code,password:this.password});
+    } else {
+      // Only extract the fragment. Never navigate to or fetch a pasted URL.
+      const token=this.fromLink ? this.token : this.copiedLink.trim().match(/^https?:\/\/[^/?#\s]+\/verify#([A-Za-z0-9_-]{43})$/)?.[1];
+      if(!token) {this.error.set('Paste the complete Verify email link, including the part after #.');return;}
+      await this.post('/api/registration/verify',{token,password:this.password});
+    }
+    this.password=this.code=this.copiedLink='';
+    await this.session.restore();
+    await this.router.navigateByUrl('/onboarding',{replaceUrl:true});
+  }
   submit() {
     void this.run(async()=>{
       const reg='/api/registration';
@@ -122,10 +160,6 @@ export class WizardComponent {
         else await this.post(reg+'/join',{token:this.token,password:this.password,name:this.name});
         this.password='';await this.session.restore();await this.router.navigateByUrl('/workspaces');return;
       }
-      if(this.mode==='verify') {
-        await this.post(reg+'/verify',{token:this.token,password:this.password});
-        this.password='';await this.session.restore();await this.router.navigateByUrl('/onboarding',{replaceUrl:true});return;
-      }
       if(this.step===1) {
         await this.post(reg,{profile:this.profile,requestId:this.requestId});this.go(2);
       } else if(this.step===2) {
@@ -133,15 +167,12 @@ export class WizardComponent {
         const result=await this.post(reg+'/admin',{requestId:this.requestId,firstName:this.first,lastName:this.last,
           email:this.email,mobile:this.mobile,password:this.password,confirmation:this.confirmation,existing:!!this.user,
           termsAccepted:this.terms,privacyAccepted:this.privacy,termsVersion:p.termsVersion,privacyVersion:p.privacyVersion});
-        this.password=this.confirmation='';
+        this.password=this.confirmation='';this.show=false;
         if(result.workspaceId) {await this.session.restore();await this.session.choose(result.workspaceId);return;}
         this.go(3);
       } else if(this.step===3) {
-        if(this.correcting) {
-          await this.post(reg+'/correct',{requestId:this.requestId,password:this.password,email:this.email});
-          this.correcting=false;this.password='';
-        } else await this.post(reg+'/resend',{email:this.email});
-        this.note.set('If verification is pending, check your inbox. Allow a minute between requests.');
+        if(this.verifying) await this.verify();
+        else await this.requestEmail();
       } else if(this.step===4) {
         const {timezone,currency,dateFormat,timeFormat,automatic,pipeline,services}=this.setup!;
         connectStages(pipeline.stages);

@@ -21,6 +21,7 @@ class RegistrationController {
     private final IamController auth;
     private final PasswordEncoder passwords;
     private final PlatformEvents events;
+    private final RegistrationCodes codes;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
     @Value("${app.terms-url}") String terms;
@@ -30,9 +31,10 @@ class RegistrationController {
     @Value("${app.draft-hours}") int draftHours;
 
     RegistrationController(JdbcTemplate db,IamService iam,IamController auth,PasswordEncoder passwords,
-                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx) {
+                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx,RegistrationCodes codes) {
         this.db=db; this.iam=iam; this.auth=auth; this.passwords=passwords;
         this.events=events; this.json=json; this.tx=tx;
+        this.codes=codes;
     }
 
     record Profile(@NotBlank @Size(max=200) String name,@NotBlank @Size(max=100) String industry,
@@ -50,6 +52,8 @@ class RegistrationController {
         @NotBlank String termsVersion,@NotBlank String privacyVersion,boolean existing) {}
     record Resend(@NotBlank @Email @Size(max=320) String email) {}
     record Verify(@NotBlank @Size(max=100) String token,@NotBlank @Size(max=200) String password) {}
+    record VerifyCode(@NotBlank @Email @Size(max=320) String email,@NotNull @Pattern(regexp="[0-9]{8}") String code,
+                      @NotBlank @Size(max=200) String password) {}
     record Join(@NotBlank @Size(max=100) String token,@NotBlank @Size(max=200) String name,
         @NotBlank @Size(min=12,max=200) String password) {}
 
@@ -66,7 +70,8 @@ class RegistrationController {
             db.queryForObject("select enabled from platform_policy",Boolean.class);
     }
     @GetMapping Object availability() {
-        return Map.of("enabled",enabled(),"terms",terms,"privacy",privacy,"termsVersion",termsVersion,"privacyVersion",privacyVersion);
+        return Map.of("enabled",enabled(),"terms",terms,"privacy",privacy,"termsVersion",termsVersion,"privacyVersion",privacyVersion,
+            "verificationCodes",codes.enabled());
     }
     private void check(HttpServletRequest request) {
         events.limit("registration:"+request.getRemoteAddr(),db.queryForObject("select rate from platform_policy",Integer.class));
@@ -147,7 +152,29 @@ class RegistrationController {
     @PostMapping("/verify")
     Object verify(HttpServletRequest request,HttpServletResponse response,@Valid @RequestBody Verify input) {
         events.limit("verify:"+request.getRemoteAddr(),15);
-        String hash=iam.hash(input.token);
+        return redeem(response,iam.hash(input.token),input.password);
+    }
+
+    @PostMapping("/verify-code")
+    Object verifyCode(HttpServletRequest request,HttpServletResponse response,@Valid @RequestBody VerifyCode input) {
+        if(!codes.enabled()) throw invalid("Use the verification link in your email.");
+        String address=email(input.email);
+        events.limit("verify-code:"+request.getRemoteAddr(),15);
+        events.limit("verify-code-email:"+address,5);
+        var hashes=db.queryForList("""
+            select token_hash from registration where email=? and workspace_id is null and token_hash is not null
+              and valid_until>now() and expires_at>now()
+            """,String.class,address);
+        var matches=hashes.stream().filter(hash->codes.matches(hash,input.code)).toList();
+        if(matches.size()!=1) {
+            events.failure("verification");
+            throw invalid("Check your email address and the code in your latest email. Request a new code if it expired.");
+        }
+        // Recheck the digest under the same row lock as link verification, including after a concurrent resend.
+        return redeem(response,matches.getFirst(),input.password);
+    }
+
+    private Object redeem(HttpServletResponse response,String hash,String password) {
         try {
             var session=tx.execute(status->{
                 var rows=db.queryForList("""
@@ -156,7 +183,7 @@ class RegistrationController {
                     """,hash);
                 if(rows.isEmpty()) throw expired();
                 var row=rows.getFirst();
-                if(!passwords.matches(input.password,(String)row.get("password_hash"))) throw invalid("Enter the password used for this registration.");
+                if(!passwords.matches(password,(String)row.get("password_hash"))) throw invalid("Enter the password used for this registration.");
                 UUID uid=UUID.randomUUID(), id=(UUID)row.get("id");
                 if(db.update("""
                     insert into app_user(id,email,display_name,mobile,password_hash,email_verified_at)
@@ -176,7 +203,7 @@ class RegistrationController {
             events.failure("provisioning");
             db.queryForList("update registration set failed_at=now() where token_hash=? returning id",UUID.class,hash)
                 .forEach(id->events.record(null,null,id,"PROVISIONING_FAILED",null,null,null));
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"PROVISIONING","Provisioning failed. Retry the same link.");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"PROVISIONING","Workspace creation failed. Retry with the same link or code.");
         }
     }
 

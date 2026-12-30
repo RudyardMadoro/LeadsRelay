@@ -38,6 +38,7 @@ class MailpitTransportTests {
         r.add("spring.mail.properties.mail.smtp.starttls.enable",()->"false");
         r.add("app.allowed-origin",()->"http://localhost:4200");
         r.add("app.mail-from",()->"sender@example.test");
+        r.add("REGISTRATION_CODE_KEY",()->Base64.getEncoder().encodeToString(new byte[32]));
     }
 
     @Autowired TestRestTemplate web;
@@ -66,9 +67,16 @@ class MailpitTransportTests {
         var match=Pattern.compile("/verify#([a-zA-Z0-9_-]{43})").matcher(message.path("Text").asText());
         assertThat(match.find()).isTrue();
         assertThat(db.queryForObject("select count(*) from app_user",Integer.class)).isZero();
-        var response=web.postForEntity(path+"/verify",Map.of("token",match.group(1),"password",password),String.class);
+        var code=Pattern.compile("Verification code: ([0-9]{8})").matcher(message.path("Text").asText());
+        assertThat(code.find()).isTrue();
+        assertThat(message.path("HTML").asText()).contains(code.group(1));
+        var body=Map.of("email","LEE@example.test","code",code.group(1),"password",password);
+        var response=web.postForEntity(path+"/verify-code",body,String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("HttpOnly","SameSite=Lax");
         assertThat(db.queryForObject("select lifecycle from workspace",String.class)).isEqualTo("ONBOARDING");
+        assertThat(web.postForEntity(path+"/verify-code",body,String.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(web.postForEntity(path+"/verify",Map.of("token",match.group(1),"password",password),String.class)
+            .getStatusCode()).isEqualTo(HttpStatus.GONE);
     }
 }

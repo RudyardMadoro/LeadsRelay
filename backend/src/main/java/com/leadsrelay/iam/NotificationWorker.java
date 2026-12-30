@@ -16,11 +16,13 @@ class NotificationWorker {
     private final IamService iam;
     private final JavaMailSender sender;
     private final PlatformEvents events;
+    private final RegistrationCodes codes;
     @Value("${app.mail-from}") String from;
     @Value("${app.allowed-origin}") String base;
     @Value("${app.mail-worker:true}") boolean enabled;
-    NotificationWorker(JdbcTemplate db,TransactionTemplate tx,IamService iam,JavaMailSender sender,PlatformEvents events) {
+    NotificationWorker(JdbcTemplate db,TransactionTemplate tx,IamService iam,JavaMailSender sender,PlatformEvents events,RegistrationCodes codes) {
         this.db=db; this.tx=tx; this.iam=iam; this.sender=sender; this.events=events;
+        this.codes=codes;
     }
 
     @Scheduled(fixedDelay=3000)
@@ -59,21 +61,24 @@ class NotificationWorker {
         return true;
     }
 
-    record Message(String email,String name,String business,String subject,String body,String link,String action) {}
+    record Message(String email,String name,String business,String subject,String body,String link,String action,String code) {}
     private Message prepare(Map<String,Object> job) {
         String kind=(String)job.get("kind");
         String token=iam.randomToken();
         if(kind.equals("VERIFY")) {
+            String hash=iam.hash(token);
             var rows=db.queryForList("""
                 update registration set token_hash=?,valid_until=least(expires_at,now()+interval '1 minute'*
                   (select verify_minutes from platform_policy))
-                where id=? and workspace_id is null and password_hash is not null and expires_at>now() returning email,full_name,profile->>'name' business,valid_until
-                """,iam.hash(token),job.get("registration_id"));
+                where id=? and workspace_id is null and password_hash is not null and expires_at>now()
+                returning email,full_name,profile->>'name' business,
+                  to_char(valid_until at time zone 'UTC','DD Mon YYYY HH24:MI') as deadline
+                """,hash,job.get("registration_id"));
             if(rows.isEmpty()) return null;
             var r=rows.getFirst();
             return new Message((String)r.get("email"),(String)r.get("full_name"),(String)r.get("business"),
-                "Verify your email","Confirm registration by "+r.get("valid_until")+". If you did not start this registration, ignore this email.",
-                "/verify#"+token,"Verify email");
+                "Verify your email","Confirm your registration by "+r.get("deadline")+" UTC. If you did not start this registration, ignore this email.",
+                "/verify#"+token,"Verify email",codes.enabled()?codes.issue(hash):null);
         }
         if(kind.equals("INVITE")) {
             var rows=db.queryForList("""
@@ -85,7 +90,7 @@ class NotificationWorker {
             var r=rows.getFirst();
             return new Message((String)r.get("email"),(String)r.get("full_name"),(String)r.get("name"),
                 "Join your team","You are invited as "+r.get("role").toString().replace('_',' ')+". Accept by "+r.get("expires_at")+".",
-                "/join#"+token,"Review invitation");
+                "/join#"+token,"Review invitation",null);
         }
         var rows=db.queryForList("""
             select w.name,u.email,u.display_name from workspace w join app_user u on u.id=w.owner_id where w.id=?
@@ -102,7 +107,7 @@ class NotificationWorker {
             default -> throw new IllegalStateException("Unknown notification");
         };
         return new Message((String)r.get("email"),(String)r.get("display_name"),(String)r.get("name"),
-            title,"Sign in to check your workspace status. Contact support if you need help.","/login","Sign in");
+            title,"Sign in to check your workspace status. Contact support if you need help.","/login","Sign in",null);
     }
     private void send(Message m) throws Exception {
         var mail=sender.createMimeMessage();
@@ -111,9 +116,13 @@ class NotificationWorker {
         String support=db.queryForObject("select support from platform_policy",String.class);
         String url=base+m.link;
         String intro="Hello "+Objects.toString(m.name,"there")+",\n\n"+m.business+"\n"+m.body;
-        h.setText(m.subject+"\n"+intro+"\n"+url+"\nSupport: "+support,
+        String instructions="Enter this code in step 3 on the device where you started registration, or use the link below. Never share your code.";
+        String text=m.code==null?"":"\n\nVerification code: "+m.code+"\n"+instructions+"\n";
+        String html=m.code==null?"":"<p>Verification code<br><strong style='font-size:28px;letter-spacing:4px'>"+
+            m.code+"</strong></p><p>"+instructions+"</p>";
+        h.setText(m.subject+"\n"+intro+text+"\n"+url+"\nSupport: "+support,
             "<section style='font:16px Arial;color:#173754'><strong>LeadsRelay</strong><h2>"+m.subject+"</h2><p>"+
-            HtmlUtils.htmlEscape(intro).replace("\n","<br>")+"</p><a style='background:#1565df;color:white;padding:12px;display:inline-block' href='"+
+            HtmlUtils.htmlEscape(intro).replace("\n","<br>")+"</p>"+html+"<a style='background:#1565df;color:white;padding:12px;display:inline-block' href='"+
             HtmlUtils.htmlEscape(url)+"'>"+m.action+"</a><p>Support: "+HtmlUtils.htmlEscape(support)+"</p></section>");
         sender.send(mail);
     }

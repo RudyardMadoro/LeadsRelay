@@ -38,6 +38,7 @@ class BusinessJourneyTests {
         r.add("app.test-invite-token",()->"false");
         r.add("app.credential-encryption-key",()->"fixture-short-connector-key");
         r.add("PLATFORM_MFA_ENCRYPTION_KEY",()->"fixture-key-long-enough-for-local-tests");
+        r.add("REGISTRATION_CODE_KEY",()->Base64.getEncoder().encodeToString(new byte[32]));
     }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
@@ -267,6 +268,37 @@ class BusinessJourneyTests {
         db.update("update notification set due_at=now() where finished_at is null");
         tx.executeWithoutResult(s->mail.deliver());
         assertThat(db.queryForObject("select count(*) from notification where finished_at is null",Integer.class)).isZero();
+    }
+
+    String lastCode() {
+        var match=Pattern.compile("Verification code: ([0-9]{8})").matcher(delivered.getLast());
+        assertThat(match.find()).isTrue();
+        return match.group(1);
+    }
+
+    @Test void registrationCodesExpireRotateAndRequireTheOriginalPassword() throws Exception {
+        assertThat(read(reg,null).path("verificationCodes").asBoolean()).isTrue();
+        register();
+        String path=reg+"/verify-code",code=lastCode();
+        var body=Map.of("email",email,"password",password,"code",code);
+        call(post(path),null,Map.of("email","other-"+email,"password",password,"code",code),400);
+        call(post(path),null,Map.of("email",email,"password","wrong password","code",code),400);
+        db.update("update registration set valid_until=now()-interval '1 hour',requested_at=now()-interval '2 minutes' where email=?",email);
+        call(post(path),null,body,400);
+        call(post(reg+"/resend"),null,Map.of("email",email),200);
+        String token=link();
+        call(post(path),null,body,400);
+        assertThat(db.queryForObject("select count(*) from app_user where email=?",Integer.class,email)).isZero();
+        call(post(reg+"/verify"),null,Map.of("token",token,"password",password),200);
+        call(post(path),null,Map.of("email",email,"password",password,"code",lastCode()),400);
+    }
+
+    @Test void attemptsAreLimitedPerAddressEvenAcrossClients() throws Exception {
+        for(int i=1;i<=6;i++) {
+            String ip="192.0.2."+i;
+            call(post(reg+"/verify-code").with(r->{r.setRemoteAddr(ip);return r;}),null,
+                Map.of("email",email,"password",password,"code","00001234"),i==6?429:400);
+        }
     }
 
     @Test void expiryResendRollbackAndRecovery() throws Exception {

@@ -36,7 +36,7 @@ describe('Business setup',()=>{
   }));
   it('submits business and owner fields through the rendered form',fakeAsync(()=>{
     const fixture=TestBed.createComponent(WizardComponent);
-    http.expectOne('/api/registration').flush({enabled:true,termsVersion:'v1',privacyVersion:'v2'});
+    http.expectOne('/api/registration').flush({enabled:true,termsVersion:'v1',privacyVersion:'v2',verificationCodes:true});
     function render() {flushMicrotasks();fixture.detectChanges();flushMicrotasks();fixture.detectChanges();}
     const form=()=>fixture.nativeElement.querySelector('form') as HTMLFormElement;
     const type=(name:string,value:string)=>{
@@ -61,6 +61,48 @@ describe('Business setup',()=>{
     admin.flush({pending:true});render();
     expect(fixture.componentInstance.step).toBe(3);
     expect(fixture.componentInstance.password).toBe('');
+    expect(form().checkValidity()).toBeFalse();
+    const navigate=spyOn(TestBed.inject(Router),'navigateByUrl').and.resolveTo(true);
+    type('code','00123456');type('password','testing fictional entries');render();
+    form().requestSubmit();render();
+    const verify=http.expectOne('/api/registration/verify-code');
+    expect(verify.request.body).toEqual({email:'account@example.test',code:'00123456',password:'testing fictional entries'});
+    verify.flush({});render();
+    expect(fixture.componentInstance.code).toBe('');
+    expect(navigate).toHaveBeenCalledWith('/onboarding',{replaceUrl:true});
+  }));
+  it('resends from a fresh visit without requiring a code or password',fakeAsync(()=>{
+    snapshot.routeConfig.path='resend';
+    const fixture=TestBed.createComponent(WizardComponent);
+    http.expectOne('/api/registration').flush({verificationCodes:true});
+    flushMicrotasks();fixture.detectChanges();flushMicrotasks();
+    const wizard=fixture.componentInstance;
+    wizard.email='owner@example.test';
+    fixture.nativeElement.querySelector('.actions button[type=button]').click();
+    const request=http.expectOne('/api/registration/resend');
+    expect(request.request.body).toEqual({email:wizard.email});
+    request.flush(null);flushMicrotasks();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[autocomplete=one-time-code]')).toBeTruthy();
+  }));
+  it('allows a copied verification link without following it or sending the URL',fakeAsync(()=>{
+    snapshot.routeConfig.path='verify';
+    const navigate=spyOn(TestBed.inject(Router),'navigateByUrl').and.resolveTo(true);
+    const fixture=TestBed.createComponent(WizardComponent);
+    http.expectOne('/api/registration').flush({verificationCodes:false});
+    flushMicrotasks();fixture.detectChanges();
+    const wizard=fixture.componentInstance;
+    wizard.toggleLink();
+    wizard.password='testing fictional entries';
+    wizard.copiedLink='https://example.test/join#'+'x'.repeat(43);
+    wizard.submit();flushMicrotasks();
+    http.expectNone('/api/registration/verify');
+    expect(wizard.error()).toContain('complete');
+    wizard.copiedLink='http://localhost:4200/verify#'+'x'.repeat(43);
+    wizard.submit();
+    const request=http.expectOne('/api/registration/verify');
+    expect(request.request.body).toEqual({token:'x'.repeat(43),password:wizard.password});
+    request.flush({});flushMicrotasks();
+    expect(navigate).toHaveBeenCalledWith('/onboarding',{replaceUrl:true});
   }));
   it('saves configuration, skips optional setup and launches from server readiness',fakeAsync(()=>{
     snapshot.routeConfig.path='onboarding';
@@ -100,6 +142,7 @@ describe('Business setup',()=>{
   }));
   it('requires an explicit verification POST and shows expiry',fakeAsync(()=>{
     snapshot.routeConfig.path='verify';
+    snapshot.fragment='a'.repeat(43);
     const wizard=TestBed.createComponent(WizardComponent).componentInstance;
     http.expectNone('/api/registration/verify');
     wizard.submit();http.expectOne('/api/registration/verify').flush({error:{message:'Link expired'}},{status:410,statusText:'Gone'});
@@ -107,6 +150,7 @@ describe('Business setup',()=>{
   }));
   it('restores the authenticated session after verification',fakeAsync(()=>{
     snapshot.routeConfig.path='verify';
+    snapshot.fragment='a'.repeat(43);
     const navigate=spyOn(TestBed.inject(Router),'navigateByUrl').and.resolveTo(true);
     const wizard=TestBed.createComponent(WizardComponent).componentInstance;
     wizard.submit();http.expectOne('/api/registration/verify').flush({});flushMicrotasks();

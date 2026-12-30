@@ -65,14 +65,30 @@
             </div>
           }
           @if(step===3) {
-            @if(mode==='verify') {<p>Enter the password you chose to confirm this address and open your workspace.</p>}
+            @if(fromLink) {<p>Enter the password you chose to confirm this address and open your workspace.</p>}
             @else {
-              <p>Check your inbox for a verification link. If you already have an account, sign in and choose Register another business.</p>
-              <label>Administrator email<input type="email" name="email" [(ngModel)]="email" required></label>
-              @if(mode==='register') {
-                <label class="check"><input type="checkbox" name="correct" [(ngModel)]="correcting"> Correct an email typo and invalidate my old link</label>
-                @if(correcting){<label>Confirm your password<input type="password" name="confirmChange" [(ngModel)]="password" required></label>}
-              } @else {<a routerLink="/register">Wrong address? Start again</a>}
+              @if(pasting) {
+                <p>Copy the address of the Verify email button in your latest email and paste it here.</p>
+                <label>Verification link<input name="copiedLink" type="text" autocomplete="off" spellcheck="false" [(ngModel)]="copiedLink" required></label>
+              } @else {
+                @if(correcting) {<p>Enter the correct address and your registration password. This replaces the previous verification email.</p>}
+                @else if(enteringCode) {<p>Enter the 8-digit code from your latest email. You can read it on another device or open the email link on this one.</p>}
+                @else {<p>Open the link in your latest verification email or request a new one below.</p>}
+                <label>Administrator email<input type="email" name="email" autocomplete="email" email [(ngModel)]="email" required></label>
+                @if(enteringCode) {
+                  <label>Verification code
+                    <input class="verification-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                      pattern="[0-9]{8}" title="Enter all 8 digits" maxlength="8" placeholder="00000000" [(ngModel)]="code" required>
+                  </label>
+                }
+                @if(mode==='register') {
+                  <label class="check"><input type="checkbox" name="correct" [(ngModel)]="correcting" (change)="code='';password='';show=false"> Correct my email address</label>
+                  @if(correcting){<label>Confirm your password<input type="password" name="confirmChange" autocomplete="current-password" [(ngModel)]="password" required></label>}
+                }
+              }
+              @if(!correcting) {
+                <button type="button" class="btn btn-link px-0" (click)="toggleLink()">{{pasting?(policy()?.verificationCodes?'Use a verification code':'Request another email'):'Paste a verification link'}}</button>
+              }
             }
           }
           @if(step===4 && setup;as data) {
@@ -162,9 +178,9 @@
             <div class="grid">@for(check of checks;track check[0]){<strong [class.text-danger]="!check[1]">{{check[1]?'✓':'○'}} {{check[0]}}</strong>}</div>
           }
         }
-        @if(step===2 || mode==='verify' || (mode==='join' && !user && token)) {
-          <label>{{user || existingJoin || mode==='verify'?'Current password':'Password'}}
-            <input [type]="show?'text':'password'" name="password" [(ngModel)]="password" required minlength="12" maxlength="200" [attr.autocomplete]="user||existingJoin||mode==='verify'?'current-password':'new-password'">
+        @if(step===2 || verifying || (mode==='join' && !user && token)) {
+          <label>{{verifying?'Registration password':user || existingJoin?'Current password':'Password'}}
+            <input [type]="show?'text':'password'" name="password" [(ngModel)]="password" required minlength="12" maxlength="200" [attr.autocomplete]="user||existingJoin||verifying?'current-password':'new-password'">
           </label>
           <label class="check"><input type="checkbox" name="show" [(ngModel)]="show"> Show password</label>
           @if(step===2) {
@@ -179,8 +195,9 @@
           @if(form.touched && form.invalid && form.submitted){<p class="text-danger" role="alert">Check the highlighted fields and confirm all required details.</p>}
           <div class="actions">
             @if(step===2 || step>4){<button type="button" class="btn btn-light" (click)="previous()">Previous</button>}
+            @if(step===3 && enteringCode){<button type="button" class="btn btn-outline-primary" (click)="resend()">Resend verification email</button>}
             <button class="btn btn-primary" [disabled]="(step===7 && !ready)||(step===2 && password!==confirmation)">
-              {{busy()?'Working…':mode==='join'?(user?'Accept invitation':existingJoin?'Sign in':'Create account and join'):mode==='verify'?'Verify email':step===3?'Resend verification email':step===7?'Launch Workspace':step===5 && members.length?'Send invitations':(step===5 && !invited)||(step===6 && !connected)?'Skip for now':'Save and continue'}}
+              {{busy()?'Working…':mode==='join'?(user?'Accept invitation':existingJoin?'Sign in':'Create account and join'):verifying?'Verify email':step===3?(correcting?'Update email and resend':'Resend verification email'):step===7?'Launch Workspace':step===5 && members.length?'Send invitations':(step===5 && !invited)||(step===6 && !connected)?'Skip for now':'Save and continue'}}
             </button>
           </div>
         }
@@ -188,7 +205,7 @@
       </form>
     }
     @if(busy()){<progress aria-label="Loading"></progress>}
-    @if(error()){<div role="alert" class="alert alert-danger mt-3">{{error()}} @if(mode==='verify'){<a routerLink="/resend">Request another link</a>}</div>}
+    @if(error()){<div role="alert" class="alert alert-danger mt-3">{{error()}} @if(fromLink){<a routerLink="/resend">Request another email</a>}</div>}
     @if(note()){<p role="status" class="alert alert-success mt-3">{{note()}}</p>}
     @if(!user && mode==='register'){<p class="mt-3">Already registered? <a routerLink="/login" [queryParams]="{next:'/register'}">Sign in to add a business</a></p>}
   </section>

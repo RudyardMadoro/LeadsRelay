@@ -21,6 +21,7 @@ p{color:var(--bs-secondary-color);line-height:1.6;margin:.6rem 0 1rem}
 label{display:block;font-weight:500;min-width:0;margin:.55rem 0}
 input:not([type=checkbox]),select{display:block;width:100%;min-width:0;margin-top:.3rem;padding:.6rem;border:1px solid var(--bs-border-color);border-radius:7px;color:inherit;background:var(--bs-body-bg)}
 input:user-invalid,input.ng-invalid.ng-touched{outline:1px solid #ce3750}
+.verification-code{font-size:1.25rem;letter-spacing:.24em;font-variant-numeric:tabular-nums}
 input[type=color]{max-width:46px;height:40px;padding:.1rem}
 .check,.line,.actions,.tools{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .check{font-weight:400}

@@ -16,6 +16,14 @@ $env:PRIVACY_VERSION = 'local-evaluation-only'
 
 The linked evaluation notices are for disposable test data only. Never use these URLs or versions for actual registrations. Supply approved documents and stable versions in production. Registration requires all four settings and the platform enable switch.
 
+## Optional verification codes
+
+Set `REGISTRATION_CODE_KEY` to at least 32 cryptographically random bytes encoded in Base64. Keep it private and consistent across the web and mail worker processes. Restart Spring after changing the setting. Leave it blank for link-only emails. Never commit the key.
+
+New verification messages include an eight-digit code alongside the link when enabled. On the local machine, open [step 3](http://localhost:4200/verify). Enter the administrator email, code and registration password. If a message predates the change, paste its original verification link or request another message. A localhost link opened on a phone points to the phone itself.
+
+The code is derived from the current token digest using HMAC-SHA256 and the private key. The code and link expire together. Completing verification, correcting an address or issuing a replacement invalidates both. Rotating the key invalidates outstanding codes while existing links keep their original expiry. Code verification allows five attempts per normalized email and fifteen per network peer in a 15-minute window.
+
 ## Production checklist
 
 * Configure HTTPS ALLOWED_ORIGIN, SESSION_COOKIE_SECURE=true, MAIL_FROM, SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_AUTH=true and SMTP_TLS=true for authenticated STARTTLS. SMTP_HEALTH_ENABLED optionally includes mail in health checks. Configure the support address in Platform settings. Remove the legacy bootstrap secret after use.

@@ -39,10 +39,11 @@ All paths are relative to /api. JSON bodies use the records in RegistrationContr
 
 | Method and path | Purpose |
 | --- | --- |
-| GET registration | Availability and policy document links and versions |
+| GET registration | Availability, verificationCodes flag and policy document links and versions |
 | POST registration | Save profile and a fresh UUID requestId. Reuse that ID on retry |
 | POST registration/admin | Supply the requestId, administrator details, password and confirmation, document versions and affirmative checks. Existing users also send existing=true with their session |
 | POST registration/verify | Exchange token and password once for a session |
+| POST registration/verify-code | When enabled, exchange email, eight-digit code (string) and original password for the same single-use verification session |
 | POST registration/resend, registration/correct | Generic resend by email or correct a pending draft with requestId, original password and replacement email |
 | POST registration/join | Create an invited user using the invitation secret, name and new password |
 | POST invitations/accept | Existing signed-in invited user accepts the emailed token |
