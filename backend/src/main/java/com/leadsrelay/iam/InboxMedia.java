@@ -38,7 +38,7 @@ class InboxMedia {
             where state='FETCHING' and processing_started_at<current_timestamp-interval '5 minutes'
             """);
         var ids=db.query("""
-            select id from private_attachment where state in ('PENDING','RETRY_SCHEDULED')
+            select id from private_attachment where exists(select from workspace where id=workspace_id and lifecycle='ACTIVE') and state in ('PENDING','RETRY_SCHEDULED')
                 and next_attempt_at<=current_timestamp order by created_at,id limit 20
             """,(r,n)->r.getObject(1,UUID.class));
         int completed=0;
@@ -56,7 +56,7 @@ class InboxMedia {
                    c.secret_ciphertext,a.download_ciphertext,c.enabled
             from private_attachment a join conversation_message m on m.id=a.message_id and m.workspace_id=a.workspace_id
             join integration_connection c on c.id=a.connection_id and c.workspace_id=a.workspace_id
-            where a.id=? and a.state in('PENDING','RETRY_SCHEDULED') and a.next_attempt_at<=current_timestamp
+            where a.id=? and exists(select from workspace where id=a.workspace_id and lifecycle='ACTIVE') and a.state in('PENDING','RETRY_SCHEDULED') and a.next_attempt_at<=current_timestamp
             for update of a skip locked
             """,(r,n)->new Part(r.getObject(1,UUID.class),r.getString(2),r.getString(3),r.getInt(4)+1,
                     r.getString(5),r.getString(6),r.getString(7),r.getBoolean(8)),id);

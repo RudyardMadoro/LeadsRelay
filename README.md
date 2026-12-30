@@ -2,6 +2,8 @@
 
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, Facebook Messenger Page enquiries and replies, Instagram professional messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
+Phase 15 adds [self-service registration](docs/BUSINESS_REGISTRATION_GUIDE.md), resumable onboarding, lifecycle enforcement and a separate [platform portal](docs/PLATFORM_ADMIN_GUIDE.md). Start with [email and document configuration](docs/EMAIL_CONFIGURATION.md). See [architecture and API changes](docs/PHASE_15_BUSINESS_ONBOARDING.md), [acceptance evidence](docs/PHASE_15_PROGRESS.md) and [future billing](docs/FUTURE_SUBSCRIPTIONS_AND_BILLING.md).
+
 Phase 14 adds the [dashboard and reports](docs/REPORTING_METRICS.md), [commission management](docs/COMMISSION_MANAGEMENT.md) and audited CSV downloads. Commissions start disabled. See [permissions](docs/REPORTING_PERMISSIONS.md), [testing](docs/PHASE_14_TESTING.md) and the [delivery log](docs/PHASE_14_PROGRESS.md).
 
 Phase 13 adds [workspace configuration](docs/WORKSPACE_CONFIGURATION.md), configurable pipelines, custom lead fields, availability, escalation policies and [automatic routing](docs/AUTOMATIC_ROUTING.md). Routing starts off. Use **Workspace settings** to simulate rules before enabling them. The [Phase 13 report](docs/PHASE_13_PROGRESS.md) covers migration, verification and manual acceptance.
@@ -26,7 +28,7 @@ Prerequisites: Git, JDK 21 with `JAVA_HOME` set to the JDK installation director
 git clone https://github.com/RudyardMadoro/LeadsRelay.git
 Set-Location .\LeadsRelay
 Copy-Item .env.example .env
-docker compose --env-file .env up -d postgres
+docker compose --env-file .env up -d postgres mailpit
 docker compose --env-file .env ps
 ```
 
@@ -59,21 +61,21 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V23` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V26` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
 docker compose exec postgres psql -U leadsrelay -d leadsrelay -c "select version, description, success from flyway_schema_history order by installed_rank;"
 ```
 
-## First local login (Phase 2 bootstrap)
+## First local login and optional operator bootstrap
 
-Public registration is intentionally disabled. A fresh database therefore has no application login until an operator creates the first workspace administrator. The random `Using generated security password` value that Spring may print during startup is framework development output; it is **not** a LeadsRelay frontend credential.
+On a fresh database, configure the [local evaluation notices and email](docs/EMAIL_CONFIGURATION.md), then use **Register your business** on the login page. The random `Using generated security password` value that Spring may print during startup is framework development output; it is **not** a LeadsRelay frontend credential.
 
-With the backend running, open another PowerShell window and call the bootstrap endpoint. Use the value configured as `BOOTSTRAP_SECRET`; `local-bootstrap-only` is the repository's local fallback when the setting is absent. Replace the example identity and password as needed. Passwords must be between 12 and 200 characters, and the workspace slug must contain only lowercase letters, digits and hyphens.
+The legacy bootstrap endpoint is disabled unless you explicitly configure a private `BOOTSTRAP_SECRET` before startup. For local testing, use the same environment in a second PowerShell window. Replace the example identity and password as needed. Passwords must be between 12 and 200 characters, and the workspace slug must contain only lowercase letters, digits and hyphens.
 
 ```powershell
-$bootstrapSecret = 'local-bootstrap-only' # Replace if BOOTSTRAP_SECRET has a different value.
+$bootstrapSecret = $env:BOOTSTRAP_SECRET
 $headers = @{ 'X-Bootstrap-Secret' = $bootstrapSecret }
 $body = @{
   workspaceName = 'Local Test Workspace'
@@ -91,7 +93,7 @@ Invoke-RestMethod `
   -Body $body
 ```
 
-Open `http://localhost:4200` and sign in with the exact email and password supplied in the request (`admin@local.test` and `LeadsRelayLocal!2026` in this example). An operator may use the same verified email and password to bootstrap another workspace; this adds a membership to the existing identity. The development invitation endpoint returns its one-time token in the response as a local mail sink. See [Phase 2 IAM design](docs/phase-02-iam.md) and [Phase 2 progress](docs/PHASE_2_PROGRESS.md).
+Open `http://localhost:4200` and sign in with the exact email and password supplied in the request (`admin@local.test` and `LeadsRelayLocal!2026` in this example). An operator may use the same verified email and password to bootstrap another workspace; this adds a membership to the existing identity. New invitations are delivered by email. Use Mailpit for development. See [Phase 2 IAM design](docs/phase-02-iam.md) and [Phase 2 progress](docs/PHASE_2_PROGRESS.md).
 
 ### Optional demo data for Phases 1–9
 
@@ -126,7 +128,7 @@ No Meta credential is needed for fixture-backed local tests or CI. A live inboun
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V21` covers IAM, sales, work, inbox, channel integrations, workspace settings, service eligibility, escalations, custom fields, pipelines and persistent routing state.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V26` covers IAM, sales, work, inbox, channel integrations, workspace settings, service eligibility, escalations, custom fields, pipelines, persistent routing state, reporting, business onboarding and platform administration.
 
 Run the backend suite with Docker available to check clean installations and upgrades on isolated PostgreSQL Testcontainers databases.
 
@@ -144,7 +146,7 @@ Back up the target database before upgrading. Verify Flyway reports V21 applied 
 - Migration failure: run `docker compose logs postgres` and restart the backend with `-Dspring-boot.run.arguments=--logging.level.org.flywaydb=DEBUG`. Fix the new migration; never enable ORM auto-update or manually alter a shared schema.
 - Java error: confirm `java -version` reports 21 and set `$env:JAVA_HOME` to the JDK directory (for example `C:\Program Files\Java\jdk-21`, not `C:\Program Files\Java\jdk-21\bin`).
 - Node error: `node --version` must satisfy Angular's supported range. Reinstall Node 22 LTS or 24 LTS, then rerun `npm ci`.
-- Login rejected on a fresh database: create the first administrator through `/api/bootstrap`, then use the email and password from that request. Do not use Spring's generated development password.
+- Login rejected on a fresh database: complete [registration and verification](docs/BUSINESS_REGISTRATION_GUIDE.md) or use the optional bootstrap procedure. Do not use Spring's generated development password.
 - Demo login rejected: confirm the seed log contains `demo.seed.ready`, use the configured `DEMO_SEED_PASSWORD`, and restart the normal backend after changing seed settings.
 - `HikariPool` thread-starvation or clock-leap warning after the computer sleeps: check `/actuator/health`. If the API and database are `UP`, the warning is informational; otherwise restart the backend.
 

@@ -7,6 +7,12 @@ export interface Membership {
   workspaceId: string;
   workspaceName: string;
   timezone?: string;
+  lifecycle?: string;
+  owner?: boolean;
+  step?: number;
+  gettingStarted?: boolean;
+  dateFormat?: string;
+  timeFormat?: string;
   commissionsEnabled?: boolean;
   showOwnCommission?: boolean;
   role: string;
@@ -15,6 +21,7 @@ export interface Membership {
   managedTeamCount: number;
 }
 export interface Identity {
+  platform?: {entitled: boolean; unlocked: boolean};
   user: { id: string; displayName: string; email: string };
   activeWorkspaceId: string;
   memberships: Membership[];
@@ -37,7 +44,8 @@ export class SessionService {
   private revision = 0;
 
   can(permission: string): boolean {
-    return !!this.membership()?.permissions.includes(permission);
+    const m=this.membership();
+    return !!m && (!m.lifecycle || m.lifecycle==='ACTIVE') && m.permissions.includes(permission);
   }
 
   updateCommissionVisibility(enabled:boolean, own:boolean) {
@@ -71,8 +79,16 @@ export class SessionService {
 
   async signIn(email: string, password: string, target: string) {
     await this.perform(async () => {
-      await this.post('/api/auth/login', {email: email.trim(), password});
+      const result = await this.post('/api/auth/login', {email: email.trim(), password}) as {pending?:boolean} | null;
+      if (result?.pending) {
+        await this.router.navigateByUrl('/resend', {replaceUrl:true});
+        return;
+      }
       await this.restore();
+      if (target === '/' && this.memberships().length === 1 && !this.me()?.platform?.entitled) {
+        await this.post('/api/auth/workspace', {workspaceId:this.memberships()[0].workspaceId});
+        await this.restore();
+      }
       if (this.me()) await this.router.navigateByUrl(target, {replaceUrl: true});
     }, 'Check your email and password and try again.');
   }
@@ -106,6 +122,12 @@ export class SessionService {
       this.clear();
       await this.router.navigateByUrl('/login', {replaceUrl: true});
     });
+  }
+
+  async unavailable() {
+    this.reset.next();
+    await this.restore();
+    await this.router.navigateByUrl(this.me() ? '/status' : '/login');
   }
 
   expire() {

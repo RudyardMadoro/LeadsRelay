@@ -10,7 +10,7 @@ import { FacebookIntegrationsComponent } from './facebook-integrations.component
   template: `
     @if (session.membership(); as member) {
       <app-facebook-integrations [workspace]="member.workspaceId" [canConfigure]="session.admin()"
-        [canReview]="reviewer(member)" (openLead)="router.navigate(['/leads', $event])" />
+        [canReview]="member.lifecycle!=='ONBOARDING' && reviewer(member)" (openLead)="router.navigate(['/leads', $event])" />
     }`
 })
 export class FacebookPageComponent {

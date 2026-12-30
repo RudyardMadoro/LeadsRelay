@@ -85,7 +85,7 @@ class MessengerMedia {
         var profiles=db.query("""
             select i.id,i.workspace_id,i.connection_id,i.contact_id,i.external_participant_id,i.display_name,c.provider
             from contact_channel_identity i join integration_connection c on c.workspace_id=i.workspace_id and c.id=i.connection_id
-            where i.profile_state='PENDING' and c.provider in ('FACEBOOK_MESSENGER','INSTAGRAM') and c.enabled
+            where exists(select from workspace where id=i.workspace_id and lifecycle='ACTIVE') and i.profile_state='PENDING' and c.provider in ('FACEBOOK_MESSENGER','INSTAGRAM') and c.enabled
             order by i.created_at limit 5
             """,(r,n)->new Profile(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),
                 r.getObject(4,UUID.class),r.getString(5),r.getString(6),"INSTAGRAM".equals(r.getString(7))));

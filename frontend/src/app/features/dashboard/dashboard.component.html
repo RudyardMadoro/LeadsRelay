@@ -1,3 +1,10 @@
+@if (onboardingMember?.owner && onboardingMember?.gettingStarted) {
+  <details class="card p-3 mb-3" open>
+    <summary class="fw-semibold">Get started with your workspace</summary>
+    <div class="d-flex flex-wrap gap-3 mt-2"><a routerLink="/leads/new">Capture a lead</a><a routerLink="/invitations">Invite colleagues</a>
+      <a routerLink="/settings">Review routing and channels</a></div>
+  </details>
+}
 <div class="page-heading">
   <h1>Dashboard</h1>
   <span class="text-muted small">Your visible leads and queues · All time</span>

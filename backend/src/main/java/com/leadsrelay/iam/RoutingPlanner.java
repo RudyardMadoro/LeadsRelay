@@ -66,7 +66,7 @@ class RoutingPlanner {
         String sql="""
             select m.id,u.display_name,m.status='SUSPENDED',
                    m.routing_paused and (m.unavailable_until is null or m.unavailable_until>statement_timestamp()),
-                   m.status='ACTIVE' and m.role in ('SALES_REPRESENTATIVE','SALES_MANAGER')
+                   u.suspended_at is null and m.status='ACTIVE' and m.role in ('SALES_REPRESENTATIVE','SALES_MANAGER')
                      and (cast(? as uuid) is null or sales_eligible(m.workspace_id,?,m.id))
             from workspace_membership m join app_user u on u.id=m.user_id
             where m.workspace_id=? and

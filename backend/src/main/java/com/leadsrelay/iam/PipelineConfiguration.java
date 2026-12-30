@@ -47,7 +47,7 @@ class PipelineConfiguration {
                 """,(r,n)->new ServiceOption(r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3),r.getObject(4,UUID.class)),wid));
     }
 
-    private List<Pipeline> pipelines(UUID wid) {
+    List<Pipeline> pipelines(UUID wid) {
         Map<UUID,List<Stage>> stages=new HashMap<>();
         db.query("select * from pipeline_stage where workspace_id=? order by pipeline_id,display_order",
             r->{ stages.computeIfAbsent(r.getObject("pipeline_id",UUID.class),k->new ArrayList<>()).add(PipelineService.stage(r)); },wid);
@@ -59,7 +59,10 @@ class PipelineConfiguration {
 
     @Transactional
     public void save(String token,UUID wid,Pipeline p) {
-        var actor=iam.require(token,wid,"MANAGE_PIPELINES");
+        save(iam.require(token,wid,"MANAGE_PIPELINES"),wid,p);
+    }
+
+    void save(IamService.Access actor,UUID wid,Pipeline p) {
         db.queryForObject("select id from workspace where id=? for update",UUID.class,wid);
         Pipeline before=null;
         if(p.id()!=null) {

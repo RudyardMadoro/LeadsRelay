@@ -242,7 +242,7 @@ public class LeadService {
         return db.query("""
             select m.id,u.id,u.display_name,u.email,m.role::text
             from workspace_membership m join app_user u on u.id=m.user_id
-            where m.workspace_id=? and m.status='ACTIVE' and m.role in ('SALES_REPRESENTATIVE','SALES_MANAGER')
+            where m.workspace_id=? and m.status='ACTIVE' and u.suspended_at is null and m.role in ('SALES_REPRESENTATIVE','SALES_MANAGER')
             and (lower(u.display_name) like ? or lower(u.email) like ?)
             and (?::uuid is null or sales_eligible(m.workspace_id,?,m.id))
             and (?::uuid is null or exists(select from team_member tm where tm.workspace_id=m.workspace_id

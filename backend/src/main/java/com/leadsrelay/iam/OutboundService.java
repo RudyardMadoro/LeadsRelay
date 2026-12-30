@@ -63,7 +63,7 @@ class OutboundService {
         for(var item:abandoned) store.failure(item.getKey(),item.getValue(),true,"UNCERTAIN","ABANDONED_DISPATCH",
             "The send was interrupted. Check for a status update before sending again.");
         var ids=db.query("""
-            select s.id from outbound_send s join workspace w on w.id=s.workspace_id
+            select s.id from outbound_send s join workspace w on w.id=s.workspace_id and w.lifecycle='ACTIVE' and (w.lifecycle_at is null or s.created_at>=w.lifecycle_at)
             join conversation c on c.workspace_id=s.workspace_id and c.id=s.conversation_id
             where s.state in('QUEUED','RETRY_SCHEDULED') and s.next_attempt_at<=current_timestamp
             and c.channel::text=any(w.enabled_channels) order by s.created_at,s.id limit 20
@@ -77,7 +77,7 @@ class OutboundService {
     boolean processOne(UUID id) {
         if(!dispatchEnabled) return false;
         var provider=db.query("""
-            select i.provider from outbound_send s join workspace w on w.id=s.workspace_id join integration_connection i
+            select i.provider from outbound_send s join workspace w on w.id=s.workspace_id and w.lifecycle='ACTIVE' and (w.lifecycle_at is null or s.created_at>=w.lifecycle_at) join integration_connection i
             on i.workspace_id=s.workspace_id and i.id=s.connection_id where s.id=?
             and (case when i.provider='WHATSAPP_CLOUD' then 'WHATSAPP' else i.provider end)=any(w.enabled_channels)
             """,(r,n)->r.getString(1),id).stream().findFirst().orElse("");

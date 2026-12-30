@@ -56,6 +56,7 @@ public class IntegrationService {
  // Paused channels keep the signed, deduplicated item pending. Delivery, consent,
  // deletion and read events still reconcile messages sent before the pause.
  private static final String CHANNEL_ACTIVE="""
+    and exists(select from workspace where id=webhook_item.workspace_id and lifecycle='ACTIVE')
     and (provider='FIXTURE' or
         (provider='WHATSAPP_CLOUD' and item_payload->>'kind'='STATUS') or
         (provider in ('INSTAGRAM','FACEBOOK_MESSENGER') and item_payload->>'type' not in ('MESSAGE','POSTBACK','REFERRAL')) or

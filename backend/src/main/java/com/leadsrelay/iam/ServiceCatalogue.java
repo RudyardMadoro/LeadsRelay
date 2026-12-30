@@ -33,7 +33,7 @@ class ServiceCatalogue {
         return query(wid,null);
     }
 
-    private List<Map<String,Object>> query(UUID wid, UUID id) {
+    List<Map<String,Object>> query(UUID wid, UUID id) {
         return db.query("""
             select s.id,s.name,s.description,s.active,s.default_pipeline_id,s.version,
               array(select team_id from service_team where workspace_id=s.workspace_id and service_id=s.id),
@@ -83,7 +83,7 @@ class ServiceCatalogue {
         return query(wid,null);
     }
 
-    private Map<String,Object> persist(IamService.Access actor, Item item) {
+    Map<String,Object> persist(IamService.Access actor, Item item) {
         UUID wid=actor.workspaceId();
         settings.lock(wid);
         settings.validateRoster(wid,item.teamIds(),item.memberIds());

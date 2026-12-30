@@ -27,6 +27,16 @@ class CredentialCipher {
         }
     }
 
+    @Value("${PLATFORM_MFA_ENCRYPTION_KEY:}") private String platformKey="";
+
+    // Existing installations can keep reading their Meta assets when enabling MFA.
+    CredentialCipher forPlatform() {
+        if(platformKey.isBlank()) return this;
+        var separate=new CredentialCipher(platformKey);
+        if(!separate.hasProductionKey()) throw new IllegalStateException("Use a strong, private platform MFA key.");
+        return separate;
+    }
+
     boolean hasProductionKey() { return productionKey; }
 
     String encrypt(String cleartext) {

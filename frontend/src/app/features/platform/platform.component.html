@@ -1,0 +1,144 @@
+<header><app-brand /><strong>Platform administration</strong><a routerLink="/workspaces">Business workspaces</a><button class="btn btn-light" (click)="session.logout()">Sign out</button></header>
+<div class="shell">
+  <nav aria-label="Platform">
+    @for(key of keys(menus); track key){
+      @if(key==='overview'||key==='audit'){<small>{{key==='overview'?'PLATFORM MANAGEMENT':'GOVERNANCE'}}</small>}
+      <a [routerLink]="['/platform',key]" [class.selected]="key===section">{{menus[key]}}</a>
+    }
+    <small>COMMERCIAL</small><span>Subscriptions & billing<br>Unavailable</span>
+  </nav>
+  <main>
+    @if(error()){<div role="alert" class="alert alert-danger">{{error()}}</div>}
+    @if(toast()){<div role="status" class="alert alert-success">{{toast()}}</div>}
+    @if(section==='authenticate'){
+      <form class="card mfa" (ngSubmit)="unlock()" ngNativeValidate>
+        <i class="ti ti-shield-lock"></i><h1>Confirm your identity</h1>
+        <p>Enter your password and the current code from your authenticator app.</p>
+        <label>Password<input type="password" name="password" autocomplete="current-password" [(ngModel)]="password" required></label>
+        <label>Six-digit code<input inputmode="numeric" pattern="[0-9]{6}" name="code" [(ngModel)]="code" autocomplete="one-time-code" required></label>
+        <button class="btn btn-primary" [disabled]="busy()">Open platform</button>
+      </form>
+    } @else {
+      <h1>{{menus[section]}}</h1>
+      @if(section!=='settings'&&!selection){
+        <form class="card filters" (ngSubmit)="load()" ngNativeValidate>
+          <label>Search<input type="search" name="q" placeholder="Search records" [(ngModel)]="filters['q']"></label>
+          @if(scoped){
+            <label>Registered<select [(ngModel)]="range" (change)="filterPeriod()" name="range">
+              <option value="">All time</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="month">This month</option><option value="previous">Previous month</option><option value="custom">Custom range</option>
+            </select></label>
+            @if(range==='custom'){
+              <label>From<input type="date" name="start" [(ngModel)]="filters['start']" required></label>
+              <label>Through<input type="date" name="end" [(ngModel)]="filters['end']" required></label>
+            }
+            <label>Country<input name="country" [(ngModel)]="filters['country']"></label>
+            <label>Industry<input name="industry" [(ngModel)]="filters['industry']"></label>
+            <label>Status<select name="status" [(ngModel)]="filters['status']"><option value="">Any</option>@for(s of states;track s){<option [value]="s">{{title(s)}}</option>}</select></label>
+            <label>Onboarding<select name="completion" [(ngModel)]="filters['completion']"><option value="">Any</option><option value="complete">Complete</option><option value="open">Incomplete</option></select></label>
+            @if(directory){
+              <label>Sort by<select name="sort" [(ngModel)]="sort">@for(s of ['registered','name','country','status','step'];track s){<option [value]="s">{{title(s)}}</option>}</select></label>
+              <label>Order<select name="direction" [(ngModel)]="direction"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
+            }
+          }
+          <button class="btn btn-primary" [disabled]="busy()">Apply</button>
+          <button type="button" class="btn btn-light" (click)="filters={};range='';load()">Reset</button>
+        </form>
+      }
+      @if(busy()){<div class="placeholder-glow" role="status"><span class="placeholder col-12 p-5">Loading</span></div>}
+      @if(section==='overview' && dashboard['summary'];as totals){
+        <p>Registration cohort in UTC. Completion measures launches among retained self-service registrations. User count and recent platform actions are global.</p>
+        <div class="metrics">
+          @for(k of keys(totals);track k){
+            <button class="card" (click)="drill(k,'')"><span>{{title(k)}}</span><strong>{{totals[k]??'—'}}{{k==='completion_percent'?'%':''}}</strong></button>
+          }
+        </div>
+        <div class="charts">
+          @for(k of charts;track k){
+            <article class="card">
+              <h2>{{k==='registered'?'Registrations by date':k==='activated_at'?'First activations':k==='adoption'?'Channel adoption':k==='funnel'?'Onboarding progress':title(k)}}</h2>
+              @for(point of dashboard[k];track point.label){
+                <button class="bar" [disabled]="!['industry','country','status','registered'].includes(k)" (click)="drill(k,point.label)">
+                  <span>{{k==='funnel'?(point.label===8?'Launched':'Reached step '+point.label):title(point.label)}}</span>
+                  <span><i [style.width.%]="width(k,point.value)"></i></span><b>{{point.value}}</b>
+                </button>
+              } @empty {<p>No matching data yet.</p>}
+            </article>
+          }
+        </div>
+        @for(k of ['activity','issues','actions'];track k){
+          <article class="card"><h2>{{k==='activity'?'Recent businesses by status':k==='issues'?'Channels requiring attention':'Recent administrative actions'}}</h2>
+            @for(r of dashboard[k];track $index){
+              <div class="mini">{{r.name || r.business || r.actor}} · {{title(r.status || r.health || r.action)}} · {{r.provider || display('date',r.registered || r.occurred_at)}}</div>
+            } @empty {<p>No recent records.</p>}
+          </article>
+        }
+      } @else if(section==='settings'){
+        @if(policy['version']!=null){
+          <form class="card settings" (ngSubmit)="confirm('UPDATE SETTINGS',dialog)" ngNativeValidate>
+            <h2>Registration policy</h2><p>Email verification is always required. Approval applies at launch.</p>
+            <label><input type="checkbox" [(ngModel)]="policy['enabled']" name="enabled"> Enable self-registration</label>
+            <label><input type="checkbox" [(ngModel)]="policy['manual']" name="manual"> Require manual approval</label>
+            <label>Verification lifetime in minutes<input name="verify" min="5" max="1440" type="number" required [(ngModel)]="policy['verify_minutes']"></label>
+            <label>Invitation lifetime in hours<input name="invite" min="1" max="720" type="number" required [(ngModel)]="policy['invite_hours']"></label>
+            <label>Registration requests per IP in 15 minutes<input name="rate" min="5" max="500" type="number" required [(ngModel)]="policy['rate']"></label>
+            <label>Support email<input type="email" name="support" required [(ngModel)]="policy['support']"></label>
+            <button class="btn btn-primary" [disabled]="busy()">Save policy</button>
+          </form>
+        }
+      } @else if(selection){
+        <button class="btn btn-link" (click)="selection=undefined">← Return to results</button>
+        <article class="card">
+          <h2>{{selection['name']}} · {{title(selection['status'])}}</h2>
+          <p>{{selection['email']}}</p>
+          @if(section!=='users'){
+            <p>Onboarding · {{display('step',selection['step'])}}</p>
+            @switch(selection['status']){
+              @case('ONBOARDING'){<p>Waiting for the owner to complete workspace setup.</p>}
+              @case('PENDING_APPROVAL'){<p>Launch checks passed. Review the application before activation.</p>}
+              @case('FAILED'){<p>Provisioning rolled back. Resolve the failure before the applicant retries verification.</p>}
+              @case('PENDING_VERIFICATION'){<p>Waiting for email verification.</p>}
+            }
+          }
+          @if(selection['review']){<p class="alert alert-warning">Owner unclear. Review legacy membership evidence.</p>}
+          <div class="buttons">
+            @for(a of permitted(section,selection);track a){
+              <button class="btn btn-outline-primary" (click)="confirm(a,dialog)">{{title(a)}} {{a==='RESEND'?'verification':section==='users'?'global account':'business'}}</button>
+            }
+          </div>
+          <div class="buttons">
+            @for(k of keys(detail);track k){<button class="btn" [class.btn-primary]="k===tab" (click)="tab=k">{{title(k)}}</button>}
+          </div>
+          @for(row of detail[tab];track $index){
+            <dl>@for(k of visible(row);track k){<div><dt>{{title(k)}}</dt><dd>{{display(k,row[k])}}</dd></div>}</dl>
+          } @empty {<p>No records in this section.</p>}
+        </article>
+      } @else if(section!=='overview'&&!busy()){
+        <article class="card">
+          <div class="table-responsive">
+            <table class="table align-middle"><thead><tr>@for(k of columns;track k){<th>{{title(k)}}</th>}</tr></thead>
+            <tbody>@for(r of rows;track $index){
+              <tr>@for(k of columns;track k){
+                <td>
+                  @if(directory && k==='name'){<button class="btn btn-link p-0" (click)="view(r)">{{r[k]}}</button>@if(r['review']){<small>Owner review</small>}}
+                  @else if(k==='status'||k==='health'){<span class="badge" [class.bg-success]="['CONNECTED','ACTIVE'].includes(r[k])" [class.bg-secondary]="!['CONNECTED','ACTIVE'].includes(r[k])">{{title(r[k])}}</span>}
+                  @else { {{display(k,r[k])}} }
+                </td>
+              }</tr>
+            } @empty {<tr><td colspan="12">No matching records.</td></tr>}</tbody></table>
+          </div>
+          <div class="buttons"><button class="btn btn-light" [disabled]="!page" (click)="load(page-1)">Previous</button> Page {{page+1}} <button class="btn btn-light" [disabled]="!more" (click)="load(page+1)">Next</button></div>
+        </article>
+      }
+    }
+  </main>
+</div>
+<dialog #dialog aria-label="Confirm platform action">
+  <form (ngSubmit)="save(dialog)" ngNativeValidate>
+    <h2>{{title(action)}} {{selection?.['name']}}</h2>
+    @if(section==='settings'){<p>This changes platform policy for all new registrations and invitations.</p>}
+    @if(section==='users'){<p class="alert alert-warning">Global account action. All {{selection?.['memberships']}} memberships and all sessions are affected.</p>}
+    @if(section!=='users' && (action==='SUSPEND'||action==='DEACTIVATE')){<p>Access will stop immediately. Pending invitations will be revoked and queued messages blocked.</p>}
+    @if(section!=='settings' && action!=='RESEND'){<label>Administrative reason<textarea name="reason" [(ngModel)]="reason" required maxlength="1000"></textarea></label>}
+    <div class="buttons"><button type="button" class="btn btn-light" (click)="dialog.close()">Cancel</button><button class="btn btn-primary" [disabled]="busy()">Confirm</button></div>
+  </form>
+</dialog>

@@ -59,6 +59,7 @@ export class DashboardComponent {
       {label: 'Upcoming follow-ups', late: false, items: open.filter(t => !t.overdue && isFollowUp(t))}
     ];
   })));
+  readonly onboardingMember = inject(SessionService).membership?.();
   readonly timeZone = inject(SessionService).membership?.()?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   readonly dueLabel = dueLabel;
   readonly period = signal('30');

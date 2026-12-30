@@ -26,7 +26,7 @@
     <div class="card card-body">
       @if (issued(); as invite) {
         <h2>Invitation for {{recipient()}}</h2>
-        <p>Expires {{invite.expiresAt | workspaceDate:'medium'}}</p>
+        <p>Delivery queued by email. Expires {{invite.expiresAt | workspaceDate:'medium'}}</p>
         @if (invite.delivery === 'development-response') {
           <p>Development delivery only. Share the single-use token privately. It is available only on this page.</p>
           <label class="form-label">Invitation token
@@ -41,7 +41,7 @@
         </div>
       } @else {
         <h2>Accepting an invitation</h2>
-        <p class="mb-0 text-muted">The recipient signs in with the invited email address, opens Switch workspace and enters the invitation token.</p>
+        <p class="mb-0 text-muted">Open the invitation email to sign in or create an account for the invited address.</p>
       }
     </div>
   </section>

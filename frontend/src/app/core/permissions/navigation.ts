@@ -44,6 +44,10 @@ export function canReviewFacebook(member: Membership) {
 
 export function allowed(member: Membership | undefined, access: string): boolean {
   if (!member || member.status !== 'ACTIVE') return false;
+  if (member.lifecycle && member.lifecycle!=='ACTIVE') {
+    return member.lifecycle==='ONBOARDING' && !!member.owner && member.role==='WORKSPACE_ADMIN'
+      && ['messenger','facebook','instagram'].includes(access);
+  }
   switch (access) {
     case 'analytics': return member.permissions.some(p => ['VIEW_REPORTS','REPORT_OWN','REPORT_TEAM','REPORT_WORKSPACE'].includes(p));
     case 'earnings': return !!member.commissionsEnabled && (member.permissions.some(p => ['COMMISSION_TEAM','COMMISSION_ALL'].includes(p))
@@ -70,6 +74,8 @@ export function navigation(member: Membership | undefined) {
 
 export function landing(member: Membership | undefined) {
   if (!member) return '/workspaces';
+  if (member.lifecycle === 'ONBOARDING' && member.owner) return '/onboarding';
+  if (member.lifecycle && member.lifecycle !== 'ACTIVE') return '/status';
   if (allowed(member, 'VIEW_SALES_DATA')) return '/dashboard';
   if (allowed(member, 'analytics')) return '/analytics';
   if (allowed(member, 'MANAGE_USERS')) return '/users';

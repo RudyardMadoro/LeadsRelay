@@ -94,7 +94,7 @@ class RoutingService {
         var rows=db.query("""
             select q.workspace_id,q.lead_id,q.lead_version,q.correlation,q.attempts
             from routing_retry q join lead l on l.workspace_id=q.workspace_id and l.id=q.lead_id
-            where q.due_at<=statement_timestamp() order by q.due_at limit 1 for update of l,q skip locked
+            where exists(select from workspace where id=q.workspace_id and lifecycle='ACTIVE') and q.due_at<=statement_timestamp() order by q.due_at limit 1 for update of l,q skip locked
             """,(r,n)->new Retry(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getLong(3),r.getString(4),r.getInt(5)));
         if (rows.isEmpty()) return false;
         Retry retry=rows.getFirst();

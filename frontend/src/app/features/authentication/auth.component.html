@@ -15,7 +15,10 @@
       }
       <button class="btn btn-primary w-100 mt-4" [disabled]="session.busy()">{{session.busy() ? 'Signing in…' : 'Sign in'}}</button>
     </form>
-    <p class="mt-4 mb-0 small text-muted">Have an invitation? Sign in with the invited email to accept it.</p>
+    <hr class="my-4">
+    <p class="text-center mb-2">New to LeadsRelay?</p>
+    <a class="btn btn-outline-primary w-100" routerLink="/register">Register your business</a>
+    <a class="btn btn-link w-100 mt-2" routerLink="/resend">Resend verification email</a>
   }
   @case ('workspaces') {
     <h1>Choose a workspace</h1>
@@ -23,10 +26,12 @@
     @for (membership of session.memberships(); track membership.workspaceId) {
       <button class="workspace btn btn-outline-secondary" (click)="session.choose(membership.workspaceId, target)" [disabled]="session.busy()">
         <i class="ti ti-building" aria-hidden="true"></i>
-        <span>{{membership.workspaceName}}<small>{{label(membership.role)}}</small></span>
+        <span>{{membership.workspaceName}}<small>{{label(membership.role)}} · {{label(membership.lifecycle || 'ACTIVE')}}</small></span>
         <i class="ti ti-chevron-right ms-auto" aria-hidden="true"></i>
       </button>
     } @empty { <p>No active workspaces. Use an invitation or contact a workspace administrator.</p> }
+    @if (session.me()?.platform?.entitled) { <a class="btn btn-primary my-2 w-100" routerLink="/platform">Platform administration</a> }
+    <a class="btn btn-outline-primary w-100 mt-2" routerLink="/register">Register another business</a>
     <details class="my-3">
       <summary>Accept an invitation</summary>
       <form class="mt-3" [formGroup]="acceptance" (ngSubmit)="accept()">

@@ -161,7 +161,10 @@ class RoutingCatalog {
 
     @Transactional
     public Rule save(String token,UUID wid,Rule draft) {
-        var actor=editor(token,wid);
+        return save(editor(token,wid),wid,draft);
+    }
+
+    Rule save(IamService.Access actor,UUID wid,Rule draft) {
         List<Rule> rules=load(wid,false);
         Rule old=existing(rules,draft);
         if (old==null && draft.archived()) throw invalid("Save a rule before archiving it.");

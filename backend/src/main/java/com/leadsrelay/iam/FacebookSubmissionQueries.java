@@ -163,7 +163,7 @@ class FacebookSubmissionQueries {
             "forms",db.queryForList("select s.external_form_id as id,coalesce(max(s.form_name),s.external_form_id) as name,s.page_id as \"pageId\" "+scope+" and s.external_form_id is not null group by s.page_id,s.external_form_id order by name",wid));
     }
     Map<String,Object> summary(String token,UUID wid) {
-        var actor=iam.require(token,wid,null);
+        var actor=iam.requireSetup(token,wid,null);
         if (!"WORKSPACE_ADMIN".equals(actor.role())) submissions.reviewer(token,wid);
         return db.queryForMap("""
             select (select count(*) from integration_connection where workspace_id=? and provider='FACEBOOK_LEAD_ADS' and enabled) as "connectedPageCount",

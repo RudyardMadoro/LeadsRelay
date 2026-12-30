@@ -1,0 +1,195 @@
+<header><app-brand /><a [routerLink]="user?'/workspaces':'/login'">{{user?'Switch workspace':'Return to sign in'}}</a></header>
+<main [class.single]="mode==='status'||mode==='join'">
+  @if(mode!=='status' && mode!=='join') {
+    <aside>
+      <small>WORKSPACE SETUP</small>
+      <progress [value]="step" max="7" aria-label="Setup progress"></progress>
+      <ol>@for(title of steps;track title;let i=$index) {
+        <li [class.done]="i+1 < step" [attr.aria-current]="step===i+1?'step':null"><span>{{i+1 < step?'✓':i+1}}</span>{{title}}</li>
+      }</ol>
+    </aside>
+  }
+  <section class="card">
+    @if(mode==='status') {
+      <h1>{{session.membership()?.workspaceName || 'Workspace status'}}</h1>
+      @switch(session.membership()?.lifecycle) {
+        @case('PENDING_APPROVAL'){<h2>Awaiting approval</h2><p>Setup is complete. We’ll email the owner when access opens.</p>}
+        @case('SUSPENDED'){<h2>Workspace suspended</h2><p>Access is paused. Your data is retained. Please contact platform support.</p>}
+        @case('DEACTIVATED'){<h2>Workspace deactivated</h2><p>Contact support to request reactivation.</p>}
+        @case('ONBOARDING'){<p>The owner is setting up this workspace. Return after launch to start work.</p>}
+        @default {<a routerLink="/">Continue</a>}
+      }
+      <div class="actions"><button class="btn btn-primary" (click)="session.restore().then(refresh)">Refresh status</button>
+        <button class="btn btn-link" (click)="session.logout()">Sign out</button></div>
+    } @else {
+      @if(mode!=='join'){<small>STEP {{step}} OF 7</small>}
+      <h1>{{mode==='join'?'Join your team':steps[step-1]}}</h1>
+      <form #form="ngForm" (ngSubmit)="form.valid && (mode==='join' && existingJoin && !user ? joinLogin() : submit())" ngNativeValidate>
+        <fieldset [disabled]="busy()">
+        @if(mode==='join') {
+          @if(!token){<p>Open the link from your invitation email.</p>}
+          @else if(user) {<p>Accept this invitation as {{user.email}}. If the business hasn’t launched, access will open after launch.</p>}
+          @else {
+            <p>Use the account for the address that received the invitation.</p>
+            <label class="check"><input type="checkbox" name="existing" [(ngModel)]="existingJoin"> I already have an account</label>
+            @if(existingJoin){<label>Email<input type="email" name="email" [(ngModel)]="email" required></label>}
+            @else {<label>Full name<input name="name" [(ngModel)]="name" maxlength="200" required></label>}
+          }
+        } @else {
+          @if((step===1 && policy()?.enabled)|| (step===4 && setup)) {
+            <p>Tell us how customers can reach your business. Your sign-in email can be different.</p>
+            <div class="grid">
+              <label class="wide">Business name<input name="business" [(ngModel)]="profile['name']" maxlength="200" required></label>
+              <label>Industry<input name="industry" list="industries" [(ngModel)]="profile['industry']" placeholder="Search or enter your own" required maxlength="100"></label>
+              <datalist id="industries">@for(item of industries;track item){<option [value]="item"></option>}</datalist>
+              <label>Country<input name="country" list="countries" [(ngModel)]="profile['country']" required maxlength="100"></label>
+              <datalist id="countries">@for(item of countries;track $index){<option [value]="item"></option>}</datalist>
+              <label>Business email<input name="contact" type="email" email [(ngModel)]="profile['email']" required></label>
+              <label>Contact number<input name="phone" type="tel" placeholder="+27820000001" pattern="[+][1-9][0-9]{7,14}" title="Include + and the country code, without spaces" [(ngModel)]="profile['phone']" required></label>
+            </div>
+            <details><summary>Additional business details · Optional</summary><div class="grid">
+              @for(key of fields;track key) {
+                <label>{{labels[key]}}
+                @if(key==='teamSize'){<input type="number" min="1" name="size" [(ngModel)]="profile[key]">}
+                @else {<input [name]="key" [type]="key==='website'?'url':'text'" [(ngModel)]="profile[key]">}</label>
+              }
+            </div></details>
+          } @else if(step===1 && policy()) {<p>Registration is currently unavailable. Contact support or sign in to an existing business.</p>}
+          @if(step===2) {
+            <p>{{user?'Confirm your verified account to add a separate business.':'You’ll be the owner and first administrator.'}}</p>
+            <div class="grid">
+              <label>First name<input name="first" [(ngModel)]="first" maxlength="90" required></label>
+              <label>Last name<input name="last" [(ngModel)]="last" maxlength="90" required></label>
+              <label>Account email<input name="email" type="email" email [(ngModel)]="email" [readonly]="!!user" required></label>
+              <label>Mobile number<input name="mobile" type="tel" placeholder="+27820000001" pattern="[+][1-9][0-9]{7,14}" [(ngModel)]="mobile" required></label>
+            </div>
+          }
+          @if(step===3) {
+            @if(mode==='verify') {<p>Enter the password you chose to confirm this address and open your workspace.</p>}
+            @else {
+              <p>Check your inbox for a verification link. If you already have an account, sign in and choose Register another business.</p>
+              <label>Administrator email<input type="email" name="email" [(ngModel)]="email" required></label>
+              @if(mode==='register') {
+                <label class="check"><input type="checkbox" name="correct" [(ngModel)]="correcting"> Correct an email typo and invalidate my old link</label>
+                @if(correcting){<label>Confirm your password<input type="password" name="confirmChange" [(ngModel)]="password" required></label>}
+              } @else {<a routerLink="/register">Wrong address? Start again</a>}
+            }
+          }
+          @if(step===4 && setup;as data) {
+            <h2>Regional settings</h2>
+            <div class="grid">
+              <label>Currency<select name="currency" [(ngModel)]="data.currency">@for(c of data.currencies;track c){<option>{{c}}</option>}</select></label>
+              <label>Timezone<input name="zone" [(ngModel)]="data.timezone" list="zones" required></label>
+              <datalist id="zones">@for(z of data.zones;track z){<option [value]="z"></option>}</datalist>
+              <label>Date format<select name="date" [(ngModel)]="data.dateFormat"><option>DD/MM/YYYY</option><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option></select></label>
+              <label>Time format<select name="time" [(ngModel)]="data.timeFormat"><option>24h</option><option>12h</option></select></label>
+            </div>
+            <h2>Services</h2><p>Enable at least one service for lead intake.</p>
+            @for(item of data.services;track item;let i=$index){
+              <div class="line">
+                <label>Service<input [name]="'service'+i" [(ngModel)]="item.name" maxlength="200" required></label>
+                <label>Description<input [name]="'desc'+i" [(ngModel)]="item.description"></label>
+                <label class="check"><input type="checkbox" [name]="'active'+i" [(ngModel)]="item.active"> Active</label>
+                @if(!item.id){<button type="button" (click)="data.services.splice(i,1)" aria-label="Remove service">×</button>}
+              </div>
+            }
+            <button class="btn btn-outline-primary" type="button" (click)="addService()">+ Add service</button>
+            <h2>Sales pipeline</h2><p>Use the default or edit stages below. Stages link to their neighbours and both outcomes.</p>
+            @for(s of live;track s.id;let i=$index) {
+              <div class="line">
+                <label>{{s.category}}<input [name]="'stage'+i" [(ngModel)]="s.name" required></label>
+                <input type="color" aria-label="Stage colour" [name]="'colour'+i" [(ngModel)]="s.colour">
+                @if(s.category!=='NEW'){<label class="check"><input type="checkbox" [name]="'qual'+i" [(ngModel)]="s.qualificationRequired"> Qualify</label>}
+                @if(!['NEW','WON','LOST'].includes(s.category)) {
+                  <div class="tools"><button type="button" aria-label="Move up" (click)="move(s,-1)">↑</button><button type="button" aria-label="Move down" (click)="move(s,1)">↓</button><button type="button" aria-label="Remove stage" (click)="s.archived=true">×</button></div>
+                }
+              </div>
+            }
+            <button type="button" class="btn btn-outline-primary" (click)="addStage()">+ Add stage</button>
+            <h2>Lead assignment</h2>
+            <label>Strategy<select name="automatic" [(ngModel)]="data.automatic"><option [ngValue]="false">Manual assignment</option><option [ngValue]="true">Round robin · Sales team</option></select></label>
+            <p>Leads stay unassigned when no eligible representative is available.</p>
+          }
+          @if(step===5 && setup;as data) {
+            <p>Invite colleagues now or work solo. Members can accept before launch and start work once the business is active.</p>
+            @for(m of members;track m;let i=$index) {
+              <div class="grid box">
+                <label>Full name<input [name]="'person'+i" [(ngModel)]="m.name" required></label>
+                <label>Email<input [name]="'recipient'+i" type="email" [(ngModel)]="m.email" required></label>
+                <label>Role<select [name]="'role'+i" [(ngModel)]="m.role"><option value="WORKSPACE_ADMIN">Administrator</option><option value="SALES_MANAGER">Sales manager</option><option value="SALES_REPRESENTATIVE">Sales representative</option></select></label>
+                <label>Team<select [name]="'team'+i" [(ngModel)]="m.team"><option [ngValue]="null">No team</option>@for(t of data.teams;track t.id){<option [value]="t.id">{{t.name}}</option>}</select></label>
+                <button type="button" class="btn btn-link" (click)="members.splice(i,1)">Remove</button>
+              </div>
+            }
+            <button type="button" class="btn btn-outline-primary" (click)="addMember()">+ Add another member</button>
+            @for(inv of data.invitations;track inv.id) {
+              <div class="line"><span>{{inv.name}} · {{inv.email}} · {{inv.status}}</span>
+                @if(['Pending','Expired'].includes(inv.status)){
+                  <button type="button" (click)="invitation(inv.id,false)">Resend</button>
+                  <button type="button" (click)="invitation(inv.id,true)">Revoke</button>
+                }
+              </div>
+            }
+          }
+          @if(step===6) {
+            <p>Connect each channel separately. You can start with manual leads and come back later.</p>
+            <div class="grid">
+            @for(c of channels;track c.key){
+              <article class="box"><i [class]="'ti ti-'+c.icon" [style.color]="c.color"></i><h2>{{c.name}}</h2>
+                <strong>{{health(c.key)?.health || 'Not connected'}}</strong>
+                <p>{{c.help}}</p>
+                @if(health(c.key);as h){<p>{{h.display_name}} · Last sync {{h.last_success_at || 'pending'}}</p>}
+                @if(c.path){<a [routerLink]="'/integrations/'+c.path" class="btn btn-outline-primary">{{health(c.key)?.health==='CONNECTED'?'Manage':health(c.key)?'Reconnect':'Connect'}}</a>}
+                @else {
+                  @for(number of setup?.numbers;track number.key){
+                    <button type="button" class="btn btn-outline-primary" (click)="connectNumber(number.key)">{{health(c.key)?'Reconnect':'Connect'}} {{number.name}}</button>
+                  } @empty {<details><summary>Setup required</summary>Ask support to configure the verified Cloud API asset. Never share tokens by email.</details>}
+                }
+              </article>
+            }
+            </div>
+          }
+          @if(step===7 && setup;as data) {
+            <h2>{{profile['name']}}</h2><p>{{user?.displayName}} · {{user?.email}}</p>
+            <article class="box"><a href="#edit" (click)="$event.preventDefault();go(4)">Edit configuration</a>
+              <p>{{profile['country']}} · {{data.currency}} · {{data.timezone}}</p>
+              <p>{{activeServices}} · {{data.automatic?'Round robin':'Manual assignment'}}</p>
+              @for(s of live;track s.id){<span class="stage" [style.border-color]="s.colour">{{s.name}}</span>}
+            </article>
+            <article class="box"><button type="button" class="btn btn-link" (click)="go(5)">Edit team</button>{{invited}} invitations
+              <button type="button" class="btn btn-link" (click)="go(6)">Edit channels</button>{{connected || 'Optional setup outstanding'}}</article>
+            <h2>Launch readiness</h2>
+            <div class="grid">@for(check of checks;track check[0]){<strong [class.text-danger]="!check[1]">{{check[1]?'✓':'○'}} {{check[0]}}</strong>}</div>
+          }
+        }
+        @if(step===2 || mode==='verify' || (mode==='join' && !user && token)) {
+          <label>{{user || existingJoin || mode==='verify'?'Current password':'Password'}}
+            <input [type]="show?'text':'password'" name="password" [(ngModel)]="password" required minlength="12" maxlength="200" [attr.autocomplete]="user||existingJoin||mode==='verify'?'current-password':'new-password'">
+          </label>
+          <label class="check"><input type="checkbox" name="show" [(ngModel)]="show"> Show password</label>
+          @if(step===2) {
+            <p>{{strength(password)}}</p>
+            <label>Confirm password<input [type]="show?'text':'password'" name="confirmation" [(ngModel)]="confirmation" required autocomplete="new-password"></label>
+            @if(confirmation && confirmation!==password){<p role="alert" class="text-danger">Passwords must match.</p>}
+            <label class="check"><input type="checkbox" name="terms" [(ngModel)]="terms" required> I accept the <a [href]="policy()?.terms" target="_blank" rel="noopener">Terms and Conditions</a></label>
+            <label class="check"><input type="checkbox" name="privacy" [(ngModel)]="privacy" required> I accept the <a [href]="policy()?.privacy" target="_blank" rel="noopener">Privacy Policy</a></label>
+          }
+        }
+        @if((step!==1 || policy()?.enabled) && (step<4 || setup) && (mode!=='join'||token)){
+          @if(form.touched && form.invalid && form.submitted){<p class="text-danger" role="alert">Check the highlighted fields and confirm all required details.</p>}
+          <div class="actions">
+            @if(step===2 || step>4){<button type="button" class="btn btn-light" (click)="previous()">Previous</button>}
+            <button class="btn btn-primary" [disabled]="(step===7 && !ready)||(step===2 && password!==confirmation)">
+              {{busy()?'Working…':mode==='join'?(user?'Accept invitation':existingJoin?'Sign in':'Create account and join'):mode==='verify'?'Verify email':step===3?'Resend verification email':step===7?'Launch Workspace':step===5 && members.length?'Send invitations':(step===5 && !invited)||(step===6 && !connected)?'Skip for now':'Save and continue'}}
+            </button>
+          </div>
+        }
+        </fieldset>
+      </form>
+    }
+    @if(busy()){<progress aria-label="Loading"></progress>}
+    @if(error()){<div role="alert" class="alert alert-danger mt-3">{{error()}} @if(mode==='verify'){<a routerLink="/resend">Request another link</a>}</div>}
+    @if(note()){<p role="status" class="alert alert-success mt-3">{{note()}}</p>}
+    @if(!user && mode==='register'){<p class="mt-3">Already registered? <a routerLink="/login" [queryParams]="{next:'/register'}">Sign in to add a business</a></p>}
+  </section>
+</main>

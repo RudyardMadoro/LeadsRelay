@@ -58,14 +58,14 @@ All Spring filenames below are relative to [the existing IAM and CRM package](..
 
 See [reproduction commands and pending manual checks](PHASE_14_TESTING.md).
 
-## Known limits and Phase 15
+## Known limits and Phase 16
 
 - Historical stage IDs, pre-tracking ownership, handover context and off-platform conversations can be absent. A current stage distribution shows occupied stages. Historical reach only includes stages backed by evidence.
 - Sales performance uses creation cohorts and lifetime participation. A member's contacted and qualified totals describe leads they handled. They do not prove that member personally performed a contact or qualification. Earlier owner intervals do not grant current record access.
 - An export streams synchronously. SQL aggregates can still need substantial database memory. One small acquisition plan cannot predict production latency. Check representative high-volume tenants, compare plans and monitor connection use before adding caches, rollups or delayed downloads.
 - Commission defaults are one retained net award per opportunity and no self-approval. There is no retrospective calculation, external payment, currency conversion or advertising spend integration. Shared tier positioning and the treatment of reversals are documented in the plan guide.
 - Browser tests exercise components in Chrome Headless. Live provider traffic, full interactive desktop and mobile walkthroughs, deployment and restoration on customer data are pending.
-- Phase 15 priorities are pilot-scale workload validation, financial reconciliation review, stronger browser-session protections in the existing Spring security configuration, and historical team or activity snapshots if the pilot requires point-in-time reporting.
+- Phase 16 priorities are pilot-scale workload validation, financial reconciliation review, stronger browser-session protections in the existing Spring security configuration, and historical team or activity snapshots if the pilot requires point-in-time reporting.
 
 Suggested commit message
 

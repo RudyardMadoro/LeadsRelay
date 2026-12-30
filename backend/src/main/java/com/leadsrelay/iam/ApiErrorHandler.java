@@ -14,6 +14,7 @@ public class ApiErrorHandler {
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<?> validation(MethodArgumentNotValidException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", Map.of("code", "VALIDATION_FAILED", "message", "Request validation failed")));
+        return ResponseEntity.badRequest().body(Map.of("error", Map.of("code", "VALIDATION_FAILED", "message", e.getBindingResult().getFieldErrors().stream().findFirst()
+            .map(field->field.getField()+" "+field.getDefaultMessage()).orElse("Request validation failed"))));
     }
 }

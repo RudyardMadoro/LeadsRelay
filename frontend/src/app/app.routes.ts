@@ -1,10 +1,12 @@
 import { Route, Routes } from '@angular/router';
-import { authenticated, guestGuard, homeGuard, permissionGuard, workspaceGuard } from './core/guards/access';
+import { authenticated, onboardingGuard, platformGuard, guestGuard, homeGuard, permissionGuard, workspaceGuard } from './core/guards/access';
 import { pages } from './core/permissions/navigation';
 import { AuthLayoutComponent } from './layout/auth-layout/auth-layout.component';
 import type { SettingsComponent } from './features/settings/settings.component';
 import type { FacebookPageComponent } from './features/facebook/facebook-page.component';
 
+const wizard = () => import('./features/onboarding/wizard.component').then(m => m.WizardComponent);
+const platform = () => import('./features/platform/platform.component').then(m => m.PlatformComponent);
 const reports = () => import('./features/reports/reports.component').then(m => m.ReportsComponent);
 const auth = () => import('./features/authentication/auth.component').then(m => m.AuthComponent);
 const assignments = () => import('./features/assignments/assignments.component').then(m => m.AssignmentsComponent);
@@ -69,5 +71,11 @@ export const routes: Routes = [
       }
     ]
   },
+  ...['register','verify','resend','join'].map(path => ({path,loadComponent:wizard,title:'Get started · LeadsRelay'})),
+  {path:'onboarding',canActivate:[authenticated,onboardingGuard],loadComponent:wizard,title:'Workspace setup · LeadsRelay'},
+  {path:'status',canActivate:[authenticated],loadComponent:wizard,title:'Workspace status · LeadsRelay'},
+  {path:'platform/authenticate',canActivate:[platformGuard],loadComponent:platform},
+  {path:'platform',pathMatch:'full',redirectTo:'platform/overview'},
+  {path:'platform/:section',canActivate:[platformGuard],loadComponent:platform,runGuardsAndResolvers:'always',title:'Platform · LeadsRelay'},
   {path:'**', redirectTo:''}
 ];

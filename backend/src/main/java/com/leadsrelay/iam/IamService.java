@@ -25,11 +25,14 @@ public class IamService {
         "MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","EXPORT_DATA",
         "VIEW_SETTINGS","MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES","MANAGE_ROUTING",
         "PREVIEW_ROUTING","MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY");
+    private final List<WorkspaceEntitlements> entitlements;
     private final JdbcTemplate db; private final PasswordEncoder passwords; private final ObjectMapper json;
+    @Value("${app.test-invite-token:false}") private boolean testInviteToken;
     private final SecureRandom random = new SecureRandom(); private final String bootstrapSecret; private final long sessionHours; private final long inviteHours;
-    IamService(JdbcTemplate db, PasswordEncoder passwords, ObjectMapper json,
+    IamService(JdbcTemplate db, PasswordEncoder passwords, ObjectMapper json, List<WorkspaceEntitlements> entitlements,
         @Value("${app.bootstrap-secret}") String bootstrapSecret, @Value("${app.session-hours}") long sessionHours,
         @Value("${app.invitation-hours}") long inviteHours) {
+        this.entitlements=List.copyOf(entitlements);
         this.db=db; this.passwords=passwords; this.json=json; this.bootstrapSecret=bootstrapSecret; this.sessionHours=sessionHours; this.inviteHours=inviteHours;
     }
 
@@ -39,7 +42,7 @@ public class IamService {
 
     @Transactional
     public Map<String,Object> bootstrap(String supplied, String workspaceName, String slug, String email, String name, String password) {
-        if (!MessageDigest.isEqual(bootstrapSecret.getBytes(StandardCharsets.UTF_8), Objects.toString(supplied,"").getBytes(StandardCharsets.UTF_8)))
+        if (bootstrapSecret.isBlank() || !MessageDigest.isEqual(bootstrapSecret.getBytes(StandardCharsets.UTF_8), Objects.toString(supplied,"").getBytes(StandardCharsets.UTF_8)))
             throw new ApiException(HttpStatus.NOT_FOUND,"NOT_FOUND","Resource not found");
         email=normalizeEmail(email); slug=slug.trim().toLowerCase(Locale.ROOT);
         UUID uid, wid=UUID.randomUUID(), mid=UUID.randomUUID();
@@ -49,24 +52,37 @@ public class IamService {
             else { uid=(UUID)existing.getFirst()[0]; if(!passwords.matches(password,(String)existing.getFirst()[1])) throw conflict("Existing identity credentials do not match"); }
             db.update("insert into workspace(id,name,slug) values(?,?,?)",wid,workspaceName.trim(),slug);
             db.update("insert into workspace_membership(id,workspace_id,user_id,role) values(?,?,?,'WORKSPACE_ADMIN')",mid,wid,uid);
+            db.update("update workspace set owner_id=? where id=?",uid,wid);
             audit(wid,uid,"WORKSPACE_CREATED","workspace",wid,Map.of("name",workspaceName,"firstAdmin",email),null);
         } catch (DataIntegrityViolationException e) { throw conflict("Workspace slug or user email already exists"); }
         return Map.of("workspaceId",wid,"userId",uid,"membershipId",mid);
     }
 
     public Token login(String email, String password) {
-        var users=db.query("select id,email,display_name,password_hash from app_user where email=?",(rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4)},normalizeEmail(email));
+        var users=db.query("select id,email,display_name,password_hash from app_user where email=? and suspended_at is null",(rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4)},normalizeEmail(email));
         if(users.isEmpty() || !passwords.matches(password,(String)users.getFirst()[3])) throw unauthenticated();
-        UUID uid=(UUID)users.getFirst()[0]; String raw=randomToken(); OffsetDateTime expiry=OffsetDateTime.now().plusHours(sessionHours);
+        UUID uid=(UUID)users.getFirst()[0]; return session(uid);
+    }
+
+    Token session(UUID uid) {
+        db.update("update app_user set last_login_at=now() where id=?",uid);
+        String raw=randomToken(); OffsetDateTime expiry=OffsetDateTime.now().plusHours(sessionHours);
         db.update("insert into user_session(user_id,token_hash,expires_at) values(?,?,?)",uid,hash(raw),expiry);
         return new Token(raw,expiry);
+    }
+
+    boolean pending(String email,String password) {
+        return db.query("""
+            select password_hash from registration where email=? and password_hash is not null
+              and workspace_id is null and expires_at>now() order by created_at desc limit 1
+            """,(r,n)->passwords.matches(password,r.getString(1)),normalizeEmail(email)).stream().findFirst().orElse(false);
     }
 
     public void logout(String raw) { if(raw!=null) db.update("update user_session set revoked_at=current_timestamp where token_hash=? and revoked_at is null",hash(raw)); }
 
     public Identity identity(String raw) {
         if(raw==null) throw unauthenticated();
-        var result=db.query("select u.id,u.email,u.display_name from user_session s join app_user u on u.id=s.user_id where s.token_hash=? and s.revoked_at is null and s.expires_at>current_timestamp",
+        var result=db.query("select u.id,u.email,u.display_name from user_session s join app_user u on u.id=s.user_id where u.suspended_at is null and s.token_hash=? and s.revoked_at is null and s.expires_at>current_timestamp",
             (rs,n)->new Identity(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3)),hash(raw));
         if(result.isEmpty()) throw unauthenticated();
         if(!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly())
@@ -76,29 +92,62 @@ public class IamService {
 
     public Map<String,Object> me(String raw) {
         Identity u=identity(raw);
-        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id),w.timezone,w.commissions_enabled,w.show_own_commission from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
-            (rs,n)->Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7),"timezone",rs.getString(8),"commissionsEnabled",rs.getBoolean(9),"showOwnCommission",rs.getBoolean(10)),u.id());
+        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id),w.timezone,w.commissions_enabled,w.show_own_commission,w.lifecycle,w.owner_id=m.user_id,w.onboarding_step,w.date_format,w.time_format,w.launched_at is not null and (not exists(select from invitation i where i.workspace_id=w.id) or not exists(select from channel_health c where c.workspace_id=w.id and health='CONNECTED')) from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
+            (rs,n)->{var row=new LinkedHashMap<>(Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7),"timezone",rs.getString(8),"commissionsEnabled",rs.getBoolean(9),"showOwnCommission",rs.getBoolean(10)));
+                row.put("lifecycle",rs.getString(11));
+                row.put("owner",rs.getBoolean(12));
+                row.put("step",rs.getInt(13));
+                row.put("dateFormat",rs.getString(14));
+                row.put("timeFormat",rs.getString(15));
+                row.put("gettingStarted",rs.getBoolean(16));
+                return row;
+            },u.id());
         UUID active=db.queryForObject("select active_workspace_id from user_session where token_hash=?",UUID.class,hash(raw));
-        return Map.of("user",Map.of("id",u.id(),"email",u.email(),"displayName",u.name()),"activeWorkspaceId",active==null?"":active,"memberships",memberships);
+        var platform=db.queryForMap("""
+            select exists(select from platform_admin where user_id=s.user_id) as entitled,
+              coalesce(platform_mfa_at>now()-interval '30 minutes',false) as unlocked
+            from user_session s where token_hash=?
+            """,hash(raw));
+        return Map.of("platform",platform,"user",Map.of("id",u.id(),"email",u.email(),"displayName",u.name()),"activeWorkspaceId",active==null?"":active,"memberships",memberships);
     }
 
-    public void switchWorkspace(String raw, UUID wid) { Identity u=identity(raw); requireActive(u,wid,null); db.update("update user_session set active_workspace_id=? where token_hash=?",wid,hash(raw)); }
+    public void switchWorkspace(String raw, UUID wid) { Identity u=identity(raw); membershipAccess(u,wid,null); db.update("update user_session set active_workspace_id=? where token_hash=?",wid,hash(raw)); }
 
     Access require(String raw, UUID wid, String permission) { return requireActive(identity(raw),wid,permission); }
     UUID requireAdmin(String raw, UUID wid) {
-        var actor = require(raw, wid, null);
+        var actor = requireSetup(raw, wid, null);
         if (!"WORKSPACE_ADMIN".equals(actor.role()))
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Workspace administrator access is required.");
         return actor.user().id();
     }
     Access requireMembership(UUID wid, UUID membershipId, String permission) {
-        var rows=db.query("select m.user_id,u.email,u.display_name,m.role::text,m.delegated_permissions from workspace_membership m join app_user u on u.id=m.user_id where m.workspace_id=? and m.id=? and m.status='ACTIVE'",
+        var rows=db.query("select m.user_id,u.email,u.display_name,m.role::text,m.delegated_permissions from workspace_membership m join app_user u on u.id=m.user_id where u.suspended_at is null and exists(select from workspace where id=m.workspace_id and lifecycle='ACTIVE') and m.workspace_id=? and m.id=? and m.status='ACTIVE'",
             (rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),array(rs.getArray(5))},wid,membershipId);
         if(rows.isEmpty()) throw hidden(); Object[] r=rows.getFirst(); Set<String> p=effective((String)r[3],(Set<String>)r[4]);
         if(permission!=null && !p.contains(permission)) throw forbidden();
+        entitlements.forEach(policy->policy.check(wid,(UUID)r[0],permission));
         return new Access(new Identity((UUID)r[0],(String)r[1],(String)r[2]),membershipId,wid,(String)r[3],p);
     }
     private Access requireActive(Identity u, UUID wid, String permission) {
+        Access a=membershipAccess(u,wid,permission);
+        if(!db.queryForObject("select lifecycle='ACTIVE' from workspace where id=?",Boolean.class,wid))
+            throw new ApiException(HttpStatus.LOCKED,"WORKSPACE_INACTIVE","This workspace is currently unavailable.");
+        entitlements.forEach(policy->policy.check(wid,u.id(),permission));
+        return a;
+    }
+
+    Access requireSetup(String raw,UUID wid,String permission) {
+        Access a=membershipAccess(identity(raw),wid,permission);
+        var states=db.queryForList("""
+            select lifecycle from workspace where id=? and
+              (lifecycle='ACTIVE' or (lifecycle='ONBOARDING' and owner_id=? and ?='WORKSPACE_ADMIN'))
+            """,String.class,wid,a.user.id(),a.role);
+        if(states.isEmpty()) throw forbidden();
+        if(states.getFirst().equals("ACTIVE")) entitlements.forEach(policy->policy.check(wid,a.user.id(),permission));
+        return a;
+    }
+
+    private Access membershipAccess(Identity u, UUID wid, String permission) {
         var rows=db.query("select id,role::text,delegated_permissions from workspace_membership where workspace_id=? and user_id=? and status='ACTIVE'",
             (rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getString(2),array(rs.getArray(3))},wid,u.id());
         if(rows.isEmpty()) throw hidden(); Object[] r=rows.getFirst(); Set<String> p=effective((String)r[1],(Set<String>)r[2]);
@@ -156,22 +205,39 @@ public class IamService {
     @Transactional public void assignTeam(String raw,UUID wid,UUID team,UUID membership,boolean manager) { Access a=require(raw,wid,"MANAGE_TEAMS"); if(db.queryForObject("select count(*) from team where workspace_id=? and id=? and archived_at is null",Integer.class,wid,team)!=1)throw hidden(); String table=manager?"manager_team":"team_member"; String role=db.query("select role::text from workspace_membership where workspace_id=? and id=? and status='ACTIVE'",(rs,n)->rs.getString(1),wid,membership).stream().findFirst().orElseThrow(this::hidden);if(manager&&!role.equals("SALES_MANAGER"))throw bad("Managed teams require an active sales manager"); try{db.update("insert into "+table+"(workspace_id,team_id,"+(manager?"manager_membership_id":"membership_id")+") values(?,?,?) on conflict do nothing",wid,team,membership);}catch(DataIntegrityViolationException e){throw hidden();} audit(wid,a.user.id(),manager?"MANAGER_TEAM_ASSIGNED":"TEAM_MEMBER_ASSIGNED",manager?"manager_team":"team_member",team,Map.of("membershipId",membership),null); }
 
     @Transactional public Map<String,Object> invite(String raw,UUID wid,String email,String role,Set<String> permissions,List<UUID> teams) {
-        Access a=require(raw,wid,"MANAGE_INVITATIONS"); validateGrant(a,role,permissions); validateTeams(wid,teams); UUID id=UUID.randomUUID(); String token=randomToken(); OffsetDateTime expiry=OffsetDateTime.now().plusHours(inviteHours);
+        Access a=requireSetup(raw,wid,"MANAGE_INVITATIONS"); validateGrant(a,role,permissions); validateTeams(wid,teams);
+        lockWorkspace(wid);
+        requireSetup(raw,wid,"MANAGE_INVITATIONS");
+        if(db.queryForObject("""
+            select exists(select from invitation where workspace_id=? and email=? and revoked_at is null
+              and accepted_at is null and expires_at>now())
+            """,Boolean.class,wid,normalizeEmail(email))) throw conflict("An invitation is already pending. Resend it instead.");
+        UUID id=UUID.randomUUID(); String token=randomToken();
+        OffsetDateTime expiry=OffsetDateTime.now().plusHours(db.queryForObject("select coalesce(invite_hours,?) from platform_policy",Long.class,inviteHours));
         db.update("insert into invitation(id,workspace_id,email,role,delegated_permissions,token_hash,expires_at,created_by) values(?,?,?,?::workspace_role,?,?,?,?)",id,wid,normalizeEmail(email),role,permissions.toArray(String[]::new),hash(token),expiry,a.user.id());
         for(UUID t:teams)db.update("insert into invitation_team(workspace_id,invitation_id,team_id) values(?,?,?)",wid,id,t);
         audit(wid,a.user.id(),"INVITATION_ISSUED","invitation",id,Map.of("email",normalizeEmail(email),"role",role,"teamIds",teams),null);
-        return Map.of("id",id,"token",token,"expiresAt",expiry,"delivery","development-response");
+        db.update("insert into notification(kind,invitation_id,workspace_id) values('INVITE',?,?)",id,wid);
+        if(testInviteToken) return Map.of("id",id,"token",token,"expiresAt",expiry,"delivery","test");
+        return Map.of("id",id,"expiresAt",expiry,"delivery","queued");
     }
     @Transactional public Map<String,Object> resend(String raw,UUID wid,UUID oldId) {
-        Access a=require(raw,wid,"MANAGE_INVITATIONS"); var old=db.query("select email,role::text,delegated_permissions from invitation where workspace_id=? and id=? and accepted_at is null and revoked_at is null for update",(rs,n)->new Object[]{rs.getString(1),rs.getString(2),array(rs.getArray(3))},wid,oldId);if(old.isEmpty())throw hidden();
-        List<UUID> teams=db.query("select team_id from invitation_team where invitation_id=?",(rs,n)->rs.getObject(1,UUID.class),oldId); Object[] o=old.getFirst(); Map<String,Object> fresh=invite(raw,wid,(String)o[0],(String)o[1],(Set<String>)o[2],teams); UUID nid=(UUID)fresh.get("id"); db.update("update invitation set revoked_at=current_timestamp,replaced_by=? where id=?",nid,oldId); audit(wid,a.user.id(),"INVITATION_RESENT","invitation",oldId,Map.of("replacementId",nid),null); return fresh;
+        Access a=requireSetup(raw,wid,"MANAGE_INVITATIONS"); lockWorkspace(wid); var old=db.query("select email,role::text,delegated_permissions,full_name from invitation where workspace_id=? and id=? and accepted_at is null and revoked_at is null for update",(rs,n)->new Object[]{rs.getString(1),rs.getString(2),array(rs.getArray(3)),rs.getString(4)},wid,oldId);if(old.isEmpty())throw hidden();
+        List<UUID> teams=db.query("select team_id from invitation_team where invitation_id=?",(rs,n)->rs.getObject(1,UUID.class),oldId); Object[] o=old.getFirst(); db.update("update invitation set revoked_at=now() where id=?",oldId); Map<String,Object> fresh=invite(raw,wid,(String)o[0],(String)o[1],(Set<String>)o[2],teams); UUID nid=(UUID)fresh.get("id"); db.update("update invitation set full_name=? where id=?",o[3],nid); db.update("update invitation set revoked_at=current_timestamp,replaced_by=? where id=?",nid,oldId); audit(wid,a.user.id(),"INVITATION_RESENT","invitation",oldId,Map.of("replacementId",nid),null); return fresh;
     }
-    @Transactional public void revokeInvite(String raw,UUID wid,UUID id,String reason){Access a=require(raw,wid,"MANAGE_INVITATIONS");if(db.update("update invitation set revoked_at=current_timestamp where workspace_id=? and id=? and accepted_at is null and revoked_at is null",wid,id)==0)throw hidden();audit(wid,a.user.id(),"INVITATION_REVOKED","invitation",id,Map.of(),reason);}
+    @Transactional public void revokeInvite(String raw,UUID wid,UUID id,String reason){Access a=requireSetup(raw,wid,"MANAGE_INVITATIONS");if(db.update("update invitation set revoked_at=current_timestamp where workspace_id=? and id=? and accepted_at is null and revoked_at is null",wid,id)==0)throw hidden();audit(wid,a.user.id(),"INVITATION_REVOKED","invitation",id,Map.of(),reason);}
 
     @Transactional(isolation=Isolation.SERIALIZABLE) public Map<String,Object> accept(String raw,String token) {
-        Identity u=identity(raw); var rows=db.query("select id,workspace_id,email,role::text,delegated_permissions from invitation where token_hash=? and accepted_at is null and revoked_at is null and expires_at>current_timestamp for update",(rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),rs.getString(4),array(rs.getArray(5))},hash(token)); if(rows.isEmpty())throw new ApiException(HttpStatus.GONE,"INVITATION_INVALID","Invitation is expired, revoked, used or invalid");
+        return acceptIdentity(identity(raw),token);
+    }
+
+    Map<String,Object> acceptIdentity(Identity u,String token) {
+        var rows=db.query("select id,workspace_id,email,role::text,delegated_permissions from invitation where token_hash=? and accepted_at is null and revoked_at is null and expires_at>current_timestamp for update",(rs,n)->new Object[]{rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),rs.getString(4),array(rs.getArray(5))},hash(token)); if(rows.isEmpty())throw new ApiException(HttpStatus.GONE,"INVITATION_INVALID","Invitation is expired, revoked, used or invalid");
         Object[] i=rows.getFirst(); if(!u.email().equals(i[2]))throw forbidden(); UUID iid=(UUID)i[0],wid=(UUID)i[1]; UUID mid=UUID.randomUUID();
+        if(!db.queryForObject("select lifecycle in ('ACTIVE','ONBOARDING') from workspace where id=? for share",Boolean.class,wid)) throw forbidden();
+        db.update("update app_user set email_verified_at=coalesce(email_verified_at,now()) where id=?",u.id());
         try{db.update("insert into workspace_membership(id,workspace_id,user_id,role,delegated_permissions) values(?,?,?,?::workspace_role,?)",mid,wid,u.id(),i[3],((Set<String>)i[4]).toArray(String[]::new));}catch(DataIntegrityViolationException e){throw conflict("A membership already exists");}
+        if("SALES_MANAGER".equals(i[3])) db.update("insert into manager_team(workspace_id,team_id,manager_membership_id) select workspace_id,team_id,? from invitation_team where invitation_id=?",mid,iid);
         db.update("insert into team_member(workspace_id,team_id,membership_id) select workspace_id,team_id,? from invitation_team where invitation_id=?",mid,iid); db.update("update invitation set accepted_at=current_timestamp where id=?",iid); audit(wid,u.id(),"MEMBERSHIP_ACTIVATED","membership",mid,Map.of("role",i[3],"invitationId",iid),null); return Map.of("workspaceId",wid,"membershipId",mid);
     }
 
