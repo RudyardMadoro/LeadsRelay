@@ -97,6 +97,18 @@ public class LeadService {
         decorateAssignments(wid,List.of(result));
         result.put("customFields",leadFields(wid,id));
         pipelineService.detail(wid,id,result);
+        if("WON".equals(result.get("status")) && a.permissions().contains("VIEW_FINANCIALS")){
+            db.queryForList("""
+                select e.deal::text as deal,e.currency,e.reference,e.notes,owner.name as credited,
+                    original.name as original,closer.name as closer,actor.display_name as recorded_by
+                from sale_event e join lead l on l.workspace_id=e.workspace_id and l.id=e.lead_id and l.closed_at=e.occurred_at
+                left join report_member owner on owner.workspace_id=e.workspace_id and owner.id=e.owner_id
+                left join report_member original on original.workspace_id=e.workspace_id and original.id=e.original_id
+                left join report_member closer on closer.workspace_id=e.workspace_id and closer.id=e.closer_id
+                left join app_user actor on actor.id=e.actor_id
+                where e.workspace_id=? and e.lead_id=? and e.outcome='WON' order by e.lead_version desc limit 1
+                """,wid,id).stream().findFirst().ifPresent(sale->result.put("sale",sale));
+        }
         return result;
     }
 
@@ -203,6 +215,12 @@ public class LeadService {
     }
 
     @Transactional public Map<String,Object> moveAuthorized(String token,UUID wid,UUID id,String target,String qualification,long version){requireLeadAccess(iam.require(token,wid,"VIEW_SALES_DATA"),id);return move(token,wid,id,target,qualification,version);}
+    @Transactional public Map<String,Object> closeSale(String token,UUID wid,UUID id,String qualification,long version,CommissionPlan.Closing sale){
+        var actor=iam.require(token,wid,"VIEW_SALES_DATA");
+        requireLeadAccess(actor,id);
+        pipelineService.transition(actor,id,version,"LEAD_WON","WON",qualification,null,sale);
+        return detail(token,wid,id);
+    }
     @Transactional public Map<String,Object> winAuthorized(String token,UUID wid,UUID id,String qualification,long version){requireLeadAccess(iam.require(token,wid,"VIEW_SALES_DATA"),id);return win(token,wid,id,qualification,version);}
     @Transactional public Map<String,Object> loseAuthorized(String token,UUID wid,UUID id,String reason,long version){requireLeadAccess(iam.require(token,wid,"VIEW_SALES_DATA"),id);return lose(token,wid,id,reason,version);}
     @Transactional public Map<String,Object> reopenAuthorized(String token,UUID wid,UUID id,String reason,long version){requireLeadAccess(iam.require(token,wid,"VIEW_SALES_DATA"),id);return reopen(token,wid,id,reason,version);}
@@ -310,7 +328,7 @@ public class LeadService {
                                           String qualification,String reason) {
         var actor=iam.require(token,wid,"VIEW_SALES_DATA");
         requireLeadAccess(actor,id);
-        pipelineService.transition(actor,id,version,command,target,qualification,reason);
+        pipelineService.transition(actor,id,version,command,target,qualification,reason,null);
         return detail(token,wid,id);
     }
 
@@ -322,7 +340,11 @@ public class LeadService {
     private void ensureEligible(UUID wid,UUID lead,UUID member){UUID team=db.queryForObject("select queue_team_id from lead where workspace_id=? and id=?",UUID.class,wid,lead);if(!eligibleMember(wid,member,team) || !serviceEligible(wid,lead,member))throw bad("The assignee must be an active, eligible workspace sales member");}
     private UUID primary(UUID wid,UUID lead){return db.query("select membership_id from lead_assignment where workspace_id=? and lead_id=? and assignment_role='PRIMARY' and ended_at is null",(rs,n)->rs.getObject(1,UUID.class),wid,lead).stream().findFirst().orElse(null);}
     private int bump(UUID wid,UUID lead,long version){return db.update("update lead set updated_at=current_timestamp,version=version+1 where workspace_id=? and id=? and version=?",wid,lead,version);}
-    private void promoteOrInsert(UUID wid,UUID lead,UUID member,IamService.Access actor,String reason){int promoted=db.update("update lead_assignment set assignment_role='PRIMARY',assigned_by=?,reason=? where workspace_id=? and lead_id=? and membership_id=? and ended_at is null and assignment_role='COLLABORATOR'",actor==null?null:actor.user().id(),reason,wid,lead,member);if(promoted==0)db.update("insert into lead_assignment(workspace_id,lead_id,membership_id,assignment_role,assigned_by,reason) values(?,?,?,'PRIMARY',?,?)",wid,lead,member,actor==null?null:actor.user().id(),reason);}
+    private void promoteOrInsert(UUID wid,UUID lead,UUID member,IamService.Access actor,String reason) {
+        UUID by=actor==null?null:actor.user().id();
+        db.update("update lead_assignment set ended_at=current_timestamp,ended_by=? where workspace_id=? and lead_id=? and membership_id=? and ended_at is null and assignment_role='COLLABORATOR'",by,wid,lead,member);
+        db.update("insert into lead_assignment(workspace_id,lead_id,membership_id,assignment_role,assigned_by,reason) values(?,?,?,'PRIMARY',?,?)",wid,lead,member,by,reason);
+    }
 
     private boolean serviceEligible(UUID wid,UUID lead,UUID member){
         return Boolean.TRUE.equals(db.queryForObject("select sales_eligible(workspace_id,service_id,?) from lead where workspace_id=? and id=?",
@@ -337,6 +359,7 @@ public class LeadService {
         }
         if(target!=null) {
             promoteOrInsert(wid,lead,target,actor,reason);
+            db.update("update lead_assignment set entry_method='AUTOMATIC' where workspace_id=? and lead_id=? and membership_id=? and ended_at is null",wid,lead,target);
             work.notifyOwner(wid,lead,target);
         }
         if(previous!=null) work.applyTransfer(wid,lead,target,previous,false,List.of(),actor);

@@ -1,8 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { errorMessage } from '../../core/workspace/workspace-api';
+import { FormBuilder, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { SessionService } from '../../core/authentication/session.service';
+import { errorMessage, WorkspaceApi } from '../../core/workspace/workspace-api';
 import { WorkDialogComponent } from '../../shared/components/work-dialog.component';
 import { PipelineDefinition } from './lead-schema';
 import { LeadApi } from './lead-api.service';
@@ -20,7 +21,7 @@ export function destinations(status: string, pipeline?: PipelineDefinition, stag
 
 @Component({
   selector: 'app-transition',
-  imports: [ReactiveFormsModule, WorkDialogComponent],
+  imports: [FormsModule, ReactiveFormsModule, WorkDialogComponent],
   templateUrl: './transition.component.html'
 })
 export class TransitionComponent implements OnInit {
@@ -39,6 +40,15 @@ export class TransitionComponent implements OnInit {
   readonly title = stageTitle;
   readonly form = inject(FormBuilder).nonNullable.group({destination: '', qualification: '', reason: ''});
   choices: string[] = [];
+  readonly session = inject(SessionService);
+  readonly workspace = inject(WorkspaceApi);
+  members: {id:string;name:string}[] = [];
+  sale = {deal:null as number|null, currency:'', closer:null as string|null, shares:[] as {member:string;percent:number}[],
+    reason:'',reference:'',notes:''};
+  loadMembers() {
+    if (!this.members.length) this.workspace.get<{id:string;name:string}[]>('commissions/beneficiaries')
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({next:list=>this.members=list,error:e=>this.error.set(errorMessage(e))});
+  }
 
   ngOnInit() {
     const lead = this.lead();
@@ -94,7 +104,7 @@ export class TransitionComponent implements OnInit {
     const change: WorkflowChange = this.needsReason
       ? {action: this.category === 'REOPEN' ? 'reopen' : 'lost', reason: reason.trim(),
           ...(this.config() && qualificationSummary ? {qualificationSummary} : {})}
-      : this.category === 'WON' ? {action: 'won', qualificationSummary}
+      : this.category === 'WON' ? {action: 'won', qualificationSummary, ...(this.sale.deal != null || this.sale.reference || this.sale.notes || this.sale.closer || this.sale.shares.length ? {sale:this.sale} : {})}
         : {action: 'stage', stage: destination, qualificationSummary};
     this.busy.set(true);
     this.error.set('');

@@ -14,6 +14,38 @@
           </select>
         </label>
       }
+      @if (category === 'WON') {
+        <div class="row g-2 mb-3">
+          <label class="col-8">Final value <input type="number" min="0" step="any" class="form-control" [(ngModel)]="sale.deal" [ngModelOptions]="{standalone:true}"></label>
+          <label class="col-4">ISO currency <input class="form-control text-uppercase" maxlength="3" [ngModel]="sale.currency" (ngModelChange)="sale.currency=$event.toUpperCase()" [ngModelOptions]="{standalone:true}"></label>
+          <small>Optional unless a percentage plan applies.</small>
+          <label>Sales reference<input class="form-control" [(ngModel)]="sale.reference" [ngModelOptions]="{standalone:true}"></label>
+          <label>Closing notes<textarea class="form-control" [(ngModel)]="sale.notes" [ngModelOptions]="{standalone:true}"></textarea></label>
+        </div>
+        @if (session.can('COMMISSION_ATTRIBUTE') && session.membership()?.commissionsEnabled) {
+          <details class="mb-3" (toggle)="loadMembers()">
+            <summary>Manual commission attribution</summary>
+            <label class="d-block">Closing representative
+              <select class="form-select" [(ngModel)]="sale.closer" [ngModelOptions]="{standalone:true}">
+                <option [ngValue]="null">Use plan default</option>
+                @for(m of members;track m.id){<option [value]="m.id">{{m.name}}</option>}
+              </select>
+            </label>
+            @for(share of sale.shares;track $index){
+              <div class="d-flex gap-2 my-2">
+                <select class="form-select" aria-label="Beneficiary" [(ngModel)]="share.member" [ngModelOptions]="{standalone:true}">
+                  <option value="">Choose beneficiary</option>
+                  @for(m of members;track m.id){<option [value]="m.id">{{m.name}}</option>}
+                </select>
+                <input class="form-control w-25" type="number" aria-label="Allocation percent" [(ngModel)]="share.percent" [ngModelOptions]="{standalone:true}">
+                <button type="button" class="btn btn-light" (click)="sale.shares.splice($index,1)">Remove</button>
+              </div>
+            }
+            <button type="button" class="btn btn-link" (click)="sale.shares.push({member:'',percent:0})">Add share (%)</button>
+            <label class="d-block">Reason for override<input class="form-control" [(ngModel)]="sale.reason" [ngModelOptions]="{standalone:true}"></label>
+          </details>
+        }
+      }
       @if (needsReason) {
         <label class="d-block">{{category === 'LOST' ? 'Loss reason' : 'Reopening reason'}}
           @if (category === 'LOST' && config()?.lostReasons?.length) {

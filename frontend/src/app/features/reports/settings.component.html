@@ -1,0 +1,98 @@
+<h1>Reporting & commission plans</h1>
+@if(error()){<div class="alert alert-warning" role="alert">{{error()}} <button class="btn btn-link" (click)="load()">Reload</button></div>}
+@if(message()){<p role="status" class="alert alert-success">{{message()}}</p>}
+@if(config();as c){
+  <section class="card p-3 mb-3">
+    <h2>Workspace preferences</h2>
+    @if(session.can('MANAGE_REPORTS')){
+      <div class="grid">
+        <label>Response target (minutes)<input class="form-control" type="number" min="1" [(ngModel)]="c.settings.sla"></label>
+        <label>Stale after (hours)<input class="form-control" type="number" min="1" [(ngModel)]="c.settings.stale"></label>
+        <label>Age bands (hour boundaries)<input class="form-control" [(ngModel)]="bands"></label>
+        <label>Leaderboard minimum leads<input class="form-control" type="number" min="1" [(ngModel)]="c.settings.minimum"></label>
+      </div>
+      <label class="mt-3"><input type="checkbox" [(ngModel)]="c.settings.leaderboard"> Allow representatives with leaderboard access to see peer rankings</label>
+    }
+    @if(session.can('COMMISSION_CONFIGURE')){
+      <div class="checks">
+        <label><input type="checkbox" [(ngModel)]="c.settings.enabled"> Enable commissions for future wins</label>
+        <label><input type="checkbox" [(ngModel)]="c.settings.own"> Let beneficiaries see personal commissions</label>
+      </div>
+    }
+    <div><button class="btn btn-primary mt-2" (click)="save(c.settings)" [disabled]="busy()">Save preferences</button></div>
+  </section>
+  @if(session.can('COMMISSION_CONFIGURE')){
+    <section class="card p-3">
+      <div class="d-flex justify-content-between align-items-center"><h2>Commission plans</h2><button class="btn btn-outline-primary" (click)="edit()">New plan</button></div>
+      <p class="text-muted">Each save creates a version. The latest version whose start date has arrived applies to future wins. Overlapping matches block closing until resolved.</p>
+      @for(p of c.plans;track p.id){
+        <button class="btn btn-light text-start mb-2" (click)="edit(p)">{{p.name}} · v{{p.version}} · {{p.currency}} · {{p.model}} · {{p.active?'Active':'Inactive'}} · {{p.starts}} – {{p.ends||'ongoing'}}</button>
+      } @empty {<p>No plans yet. Start with a fixed amount or a percentage of final value.</p>}
+      @if(plan;as p){
+        <hr><h3>{{p.version?'Revise '+p.name:'Create a plan'}}</h3>
+        <div class="grid">
+          <label>Name<input class="form-control" [(ngModel)]="p.name"></label>
+          <label>Description<input class="form-control" [(ngModel)]="p.description"></label>
+          <label>From<input class="form-control" type="date" [(ngModel)]="p.starts"></label>
+          <label>Through (optional)<input class="form-control" type="date" [(ngModel)]="p.ends"></label>
+          <label>ISO currency<input class="form-control" maxlength="3" [ngModel]="p.currency" (ngModelChange)="p.currency=$event.toUpperCase()"></label>
+          <label>Calculation<select class="form-select" [(ngModel)]="p.model">
+            <option value="FIXED">Fixed per win</option><option value="PERCENT">Percentage of final value</option>
+            <option value="SERVICE">By service</option><option value="TIERED">Progressive tiers</option>
+          </select></label>
+          @if(p.model==='FIXED'||p.model==='PERCENT'){
+            <label>{{p.model==='FIXED'?'Amount':'Percentage'}}<input class="form-control" type="number" min="0" step="any" [(ngModel)]="p.rate"></label>
+          }
+          <label>Beneficiary<select class="form-select" [(ngModel)]="p.attribution">
+            <option value="OWNER">Primary owner at close</option><option value="ORIGINAL">Original owner</option>
+            <option value="CLOSER">Selected closer</option><option value="SHARED">Manual shares</option>
+          </select></label>
+          <label>Earning period<select class="form-select" [(ngModel)]="p.period">
+            @for(period of ['WEEK','MONTH','QUARTER','YEAR'];track period){<option>{{period}}</option>}
+          </select></label>
+          <label>When reopened<select class="form-select" [(ngModel)]="p.reopening"><option value="REVERSE">Reverse / offset paid</option><option value="KEEP">Keep original earning</option></select></label>
+        </div>
+        @if(p.model==='SERVICE'){
+          @for(price of p.prices;track $index){
+            <div class="line mt-2">
+              <label>Service<select class="form-select" [(ngModel)]="price.service">
+                @for(o of c.workspace_service;track o.id){<option [value]="o.id">{{o.name}}</option>}
+              </select></label>
+              <label>Rate<input type="number" class="form-control" [(ngModel)]="price.rate"></label>
+              <label><input type="checkbox" [(ngModel)]="price.percentage"> Percentage</label>
+              <button class="btn btn-link" (click)="p.prices.splice($index,1)">Remove</button>
+            </div>
+          }
+          <div><button class="btn btn-link" (click)="p.prices.push({service:'',rate:null,percentage:false})">Add service rate</button></div>
+        }
+        @if(p.model==='TIERED'){
+          @for(tier of p.tiers;track $index){
+            <div class="line mt-2">
+              <label>Starting win number<input type="number" class="form-control" [(ngModel)]="tier.first"></label>
+              <label>Amount per win<input type="number" class="form-control" [(ngModel)]="tier.rate"></label>
+              <button class="btn btn-link" (click)="p.tiers.splice($index,1)">Remove</button>
+            </div>
+          }
+          <div><button class="btn btn-link" (click)="p.tiers.push({first:0,rate:null})">Add tier</button></div>
+        }
+        <h3 class="mt-3">Eligibility</h3>
+        <p class="text-muted">Leave a list empty to include all. Use Ctrl or Cmd to select several.</p>
+        <div class="grid">
+          <label>Representatives<select multiple class="form-select" [(ngModel)]="p.reps">@for(o of c.reps;track o.id){<option [value]="o.id">{{o.name}}</option>}</select></label>
+          <label>Teams<select multiple class="form-select" [(ngModel)]="p.teams">@for(o of c.team;track o.id){<option [value]="o.id">{{o.name}}</option>}</select></label>
+          <label>Pipelines<select multiple class="form-select" [(ngModel)]="p.pipelines">@for(o of c.sales_pipeline;track o.id){<option [value]="o.id">{{o.name}}</option>}</select></label>
+          @if(p.model!=='SERVICE'){
+            <label>Services<select multiple class="form-select" [(ngModel)]="p.services">@for(o of c.workspace_service;track o.id){<option [value]="o.id">{{o.name}}</option>}</select></label>
+          }
+        </div>
+        <div class="checks"><label><input type="checkbox" [(ngModel)]="p.approval"> Require approval</label>
+          <label><input type="checkbox" [(ngModel)]="p.active"> Active</label>
+        </div>
+        <div>
+          <button class="btn btn-primary" [disabled]="busy()" (click)="publish(p)">Save version {{p.version+1}}</button>
+          <button class="btn btn-link" (click)="plan=null">Cancel</button>
+        </div>
+      }
+    </section>
+  }
+} @else if(!error()){<p role="status">Loading preferences…</p>}

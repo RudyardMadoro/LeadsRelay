@@ -7,6 +7,8 @@ export interface Membership {
   workspaceId: string;
   workspaceName: string;
   timezone?: string;
+  commissionsEnabled?: boolean;
+  showOwnCommission?: boolean;
   role: string;
   status: string;
   permissions: string[];
@@ -36,6 +38,12 @@ export class SessionService {
 
   can(permission: string): boolean {
     return !!this.membership()?.permissions.includes(permission);
+  }
+
+  updateCommissionVisibility(enabled:boolean, own:boolean) {
+    const current=this.workspaceId();
+    this.identity.update(me=>me&&({...me,memberships:me.memberships.map(m=>m.workspaceId===current
+      ? {...m,commissionsEnabled:enabled,showOwnCommission:own}:m)}));
   }
 
   updateWorkspace(workspaceName: string, timezone: string) {

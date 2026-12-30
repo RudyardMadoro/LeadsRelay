@@ -4,14 +4,18 @@
 
 The existing Angular CLI application starts once in `frontend/src/main.ts`. The standalone root renders one router outlet. `app.config.ts` registers HTTP with Angular's default XSRF support, a session interceptor, display preferences, initial session restoration and router scroll restoration. Keep the existing development proxy and same-origin /api URLs. Production hosts must serve index.html for client routes and pass /api through to Spring without an SPA fallback.
 
-`app.routes.ts` lazy loads business screens. `core/permissions/navigation.ts` supplies menu names, icons and privilege checks to both routing and navigation. A missing policy fails route construction. The root resolves to login, workspace choice, dashboard, users or profile according to session and effective access. A reporting-only member can see their profile and workspace selector. There is no report endpoint to populate a reporting dashboard.
+`app.routes.ts` lazy loads business screens. `core/permissions/navigation.ts` supplies menu names, icons and privilege checks to both routing and navigation. A missing policy fails route construction. The root resolves to login, workspace choice, dashboard, users or profile according to session and effective access. Reporting-only members have aggregate dashboards. Record-level links remain subject to current sales access.
 
 | Route | Scope and purpose |
 | --- | --- |
 | /login, /workspaces, /denied | Sign in, accept invitations or change workspace, recover from denied navigation |
 | /profile | Read-only identity, active role, workspace and effective permissions |
 | /settings | VIEW_SETTINGS. Workspace, teams, services, custom fields, pipelines, routing, availability, reminders, channels and history with section-specific grants |
-| /dashboard, /contacts | Sales visibility, contact search and related leads |
+| /dashboard | VIEW_SALES_DATA. Lead totals, acquisition, sources, pipeline, owner results and recent activity. /sales-snapshot redirects here. |
+| /analytics, /reports | Shared reporting component, workspace filter state, KPI comparisons, accessible charts, details and streamed CSV |
+| /commissions | Commission visibility and action grants. Session preferences hide disabled registers. |
+| /report-settings | MANAGE_REPORTS or COMMISSION_CONFIGURE, with separate controls |
+| /contacts | Sales visibility, contact search and related leads |
 | /leads, /leads/new, /leads/:id, /pipeline | Sales visibility, paged list, duplicate-aware intake, continuity and workflow actions |
 | /unassigned, /assignments | Sales visibility, queue and assigned work. Eligibility and management require server checks |
 | /tasks, /follow-ups, /reminders | Sales visibility, personal work, due filters and durable reminders |
@@ -35,9 +39,10 @@ The existing Angular CLI application starts once in `frontend/src/main.ts`. The 
 ## API boundaries
 
 - The [settings API](WORKSPACE_CONFIGURATION.md#settings-api) uses versioned writes. `/settings/lead-schema` supplies the service, pipeline, stage and field definitions for intake, boards and edits. The server enforces stage transitions and required answers. The [routing API](AUTOMATIC_ROUTING.md#api-and-access) supplies rule choices, version history, preview and explicit rerouting.
+- See [report API and metric definitions](REPORTING_METRICS.md) and [commission API](COMMISSION_MANAGEMENT.md). The dashboard reads aggregate endpoints. Filter changes are router navigation, requests are cancelled on scope changes, and exports link directly to an authenticated server download. The older sales snapshot remains available for inbox quick actions.
 - /pipeline provides visible stages and records and accepts pipeline, stage and field filters. KPI totals use the visible projection and stable reporting categories. Unassigned uses its separate scoped queue total. Acquisition and source filters use the workspace calendar and are independent of all-time KPIs. Current-owner counts are descriptive, with no historical conversion attribution.
 - /leads handles ordinary paging, filters and search. Arbitrary sorting, name-based representative matching and created-date ranges require a complete visible projection. The client uses the pipeline, or walks filtered pages when necessary. Large workspaces would benefit from server sorting, date/owner filters and aggregate reports. List projections do not supply next task times. The custom answer editor uses `/leads/{id}/fields`.
-- Contacts require a search and return up to 20 matches. There is no team-wide task endpoint or lead-name field on personal work items. The first task uses workspace-local input. The active membership from /auth/me supplies the timezone for workspace date formatting.
+- Contacts require a search and return up to 20 matches. The task report supplies a separate scoped team view with lead references. The first task uses workspace-local input. The active membership from /auth/me supplies the timezone for workspace date formatting.
 - Lead details and the inbox share `NotesComponent` and the workspace-scoped `/leads/{lead}/notes` endpoints. The inbox shows the latest three notes and expands the returned history in batches of ten. The server returns `canChange` for each note and checks authorship or sales management rights again on edit or redaction. Reporting viewers cannot write notes.
 - The inbox keeps non-empty note drafts in memory by workspace, conversation and lead. Session invalidation clears them. Switching threads cancels the old history read while the draft owns any pending create request. Retrying an unchanged draft reuses its `Idempotency-Key`. Note text never enters the reply form or message API.
 - The [Messenger integration](PHASE_11_FACEBOOK_MESSENGER.md) shares the existing inbox. The settings screen starts a server-side Facebook Login flow. The browser gets a return status and a list of authorised Pages. The backend holds the grant and Page tokens. The thread reuses lead context, reply eligibility, read cursors and the delivery state display. The document and media links use permission-checked application URLs.

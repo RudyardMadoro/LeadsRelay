@@ -60,6 +60,7 @@ export interface CreateLead {
 }
 
 export interface Lead {
+  sale?:{deal:string|null;currency:string;reference:string;notes:string;credited:string;original:string;closer:string;recorded_by:string};
   pipelineId?: string;
   stageId?: string;
   stageName?: string;
@@ -117,7 +118,7 @@ export interface LeadEvent {
 
 export type WorkflowChange =
   | {action: 'stage'; stage: string; qualificationSummary: string}
-  | {action: 'won'; qualificationSummary: string}
+  | {action: 'won'; qualificationSummary: string; sale?: {deal:number|null;currency:string;closer:string|null;shares:{member:string;percent:number}[];reason:string;reference:string;notes:string}}
   | {action: 'lost' | 'reopen'; reason: string; qualificationSummary?: string};
 
 export const stageIds = ['NEW', 'CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'WON', 'LOST'];

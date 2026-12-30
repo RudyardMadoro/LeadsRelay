@@ -20,7 +20,7 @@ public class LeadController {
             UUID ownerMembershipId,UUID pipelineId,@Size(max=500) Map<UUID,Object> customValues){}
     record FieldInput(@NotNull @PositiveOrZero Long version,@NotNull @Size(max=500) Map<UUID,Object> customValues){}
     record StageInput(@NotBlank String stage,@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version){}
-    record WinInput(@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version){}
+    record WinInput(@Size(max=10000) String qualificationSummary,@NotNull @PositiveOrZero Long version,CommissionPlan.Closing sale){}
     record ReasonInput(@NotBlank @Size(max=10000) String reason,@NotNull @PositiveOrZero Long version,@Size(max=10000) String qualificationSummary){}
     record AssignmentInput(@NotNull UUID membershipId,@NotNull @PositiveOrZero Long version){}
     record TaskTransfer(@NotNull UUID taskId,@NotNull UUID membershipId,@NotNull @PositiveOrZero Long version){}
@@ -57,7 +57,7 @@ public class LeadController {
     @DeleteMapping("/leads/{id}/collaborators/{membershipId}") Object removeCollaborator(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@PathVariable UUID membershipId,@RequestParam long version){return leads.removeCollaborator(token(r),wid,id,membershipId,version);}
     @PostMapping("/leads/{id}/transfer") Object transfer(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody TransferInput b){var changes=Objects.requireNonNullElse(b.taskReassignments,List.<TaskTransfer>of()).stream().map(x->new WorkService.TransferChange(x.taskId,x.membershipId,x.version)).toList();return leads.transfer(token(r),wid,id,b.membershipId,b.reason,b.retainPreviousAsCollaborator,b.version,changes);}
     @PostMapping("/leads/{id}/stage") Object stage(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody StageInput b){return leads.moveAuthorized(token(r),wid,id,b.stage,b.qualificationSummary,b.version);}
-    @PostMapping("/leads/{id}/won") Object won(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody WinInput b){return leads.winAuthorized(token(r),wid,id,b.qualificationSummary,b.version);}
+    @PostMapping("/leads/{id}/won") Object won(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody WinInput b){return leads.closeSale(token(r),wid,id,b.qualificationSummary,b.version,b.sale);}
     @PostMapping("/leads/{id}/lost") Object lost(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.lose(token(r),wid,id,b.reason,b.version,b.qualificationSummary);}
     @PostMapping("/leads/{id}/reopen") Object reopen(HttpServletRequest r,@PathVariable UUID wid,@PathVariable UUID id,@Valid @RequestBody ReasonInput b){return leads.reopen(token(r),wid,id,b.reason,b.version,b.qualificationSummary);}
     @GetMapping("/pipeline") Object pipeline(HttpServletRequest r,@PathVariable UUID wid,@RequestParam(required=false)String search,@RequestParam(required=false)UUID serviceId,@RequestParam(required=false)String intakeSource,@RequestParam(required=false)String campaign,

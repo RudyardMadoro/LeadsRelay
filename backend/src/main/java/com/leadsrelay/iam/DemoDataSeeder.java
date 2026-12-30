@@ -146,7 +146,62 @@ class DemoDataSeeder implements ApplicationRunner {
             "demo-thread-fibre", now.minusDays(3), "Please send the formal proposal when it is ready.",
             "Hello Thabo, your fibre proposal is ready for review.", true);
 
+        reporting(workspace,adminUser,repA,repB,solar,fibre,now);
+        conversation(workspace,connection,contactBattery,batteryLead,repB,repBUser,"27820000103",
+            "demo-thread-awaiting",now.minusHours(4),"Could we arrange a consultation?",null,false);
         audit(workspace, adminUser, now);
+    }
+
+    private void reporting(UUID wid,UUID admin,UUID a,UUID b,UUID service,UUID second,OffsetDateTime now) {
+        UUID team=team(wid,"Regional sales");
+        relation("team_member","membership_id",wid,team,b);
+        for(int i=0;i<3;i++){
+            UUID contact=contact(wid,admin,"Example buyer "+i,null,"example-"+i+"@demo.local","+2782000020"+i);
+            int days=6+i*40;
+            UUID lead=lead(wid,admin,contact,i==2?second:service,team,"Regional opportunity "+(i+1),"Demo sale","WON","MANUAL",
+                "REFERRAL","Regional launch","Confirmed scope",null,days,now);
+            UUID sale=stable("regional-sale-"+i),plan=stable("regional-plan-"+(i==2?2:1)),entry=stable("regional-commission-"+i);
+            if(db.queryForObject("select exists(select 1 from sale_event where id=?)",Boolean.class,sale))continue;
+            OffsetDateTime started=now.minusDays(days),handed=started.plusHours(1);
+            db.update("""
+                insert into lead_assignment(workspace_id,lead_id,membership_id,assignment_role,started_at,ended_at,assigned_by,reason)
+                values(?,?,?,'PRIMARY',?,?,?,'Intake'),(?,?,?,'PRIMARY',?,null,?,'Region change')
+                """,wid,lead,a,started,handed,admin,wid,lead,b,handed,admin);
+            db.update("update lead_assignment set entry_stage='New' where workspace_id=? and lead_id=?",wid,lead);
+            db.update("update lead set unassigned_since=null,unassigned_reason=null where id=?",lead);
+            activity(wid,lead,admin,"Demo Administrator","OWNER_TRANSFERRED",handed,
+                Map.of("previousOwnerMembershipId",a,"newOwnerMembershipId",b,"reason","Region change"));
+            if(i==0){
+                activity(wid,lead,admin,"Demo Administrator","LEAD_LOST",started.plusMinutes(15),Map.of("reason","Postponed"));
+                activity(wid,lead,admin,"Demo Administrator","LEAD_REOPENED",started.plusMinutes(30),Map.of("reason","Buyer returned"));
+                db.update("""
+                    insert into follow_up_task(workspace_id,lead_id,title,task_type,due_at,assignee_membership_id,status,created_by,created_at,completed_by,completed_at)
+                    values(?,?,'Confirm estimate','FOLLOW_UP',?,?,'COMPLETED',?,?,?,?)
+                    """,wid,lead,started.plusDays(1),b,admin,handed,admin,handed.plusHours(2));
+            }
+            var rule=new CommissionPlan(plan,1,i==2?"Regional percentage":"Regional flat","Synthetic example",false,
+                now.toLocalDate().minusYears(1),null,"USD",i==2?"PERCENT":"FIXED","OWNER","MONTH",true,"REVERSE",
+                null,null,java.util.Set.of(i==2?second:service),null,java.math.BigDecimal.valueOf(i==2?5:25),null,null);
+            db.update("""
+                insert into commission_plan(workspace_id,id,version,name,active,starts,rules,created_by)
+                values(?,?,1,?,false,?,?::jsonb,?) on conflict do nothing
+                """,wid,plan,rule.name(),rule.starts(),json(rule),admin);
+            db.update("""
+                insert into sale_event(id,workspace_id,lead_id,lead_version,outcome,occurred_at,owner_id,original_id,actor_id,team_id,
+                   service_id,pipeline_id,collaborators,deal,currency,decision,allocations)
+                select ?,workspace_id,id,version,'WON',closed_at,?,?,closed_by,queue_team_id,service_id,pipeline_id,'{}',500,'USD','OWNER',?::jsonb
+                from lead where id=?
+                """,sale,b,a,json(java.util.List.of(Map.of("member",b,"percent",100))),lead);
+            String state=java.util.List.of("PENDING","APPROVED","PAID").get(i);
+            db.update("""
+                insert into commission_entry(id,workspace_id,sale_id,plan_id,plan_version,rep_id,earned_at,period_start,currency,rate,allocation,amount,
+                  calculation,status,operation_id,approved_by,approved_at,payment_ref,paid_on)
+                select ?,workspace_id,id,?,1,?,occurred_at,date_trunc('month',occurred_at)::date,'USD',?,100,25,?,?,id,?,
+                    case when ? then occurred_at end,?,case when ? then occurred_at::date end from sale_event where id=?
+                """,entry,plan,b,rule.rate(),i==2?"5% of USD 500":"USD 25 per win",state,i==0?null:admin,i>0,i==2?"DEMO-PAID":null,i==2,sale);
+            for(String action:java.util.List.of("EARNED","APPROVED","PAID").subList(0,i+1))
+                db.update("insert into commission_history(workspace_id,entry_id,actor_id,action,recorded_at) select workspace_id,id,?,?,earned_at from commission_entry where id=?",admin,action,entry);
+        }
     }
 
     private UUID workspace() {
@@ -230,7 +285,12 @@ class DemoDataSeeder implements ApplicationRunner {
         activity(workspace, id, creator, "Demo Administrator", "LEAD_CREATED", created, Map.of("source", source, "seeded", true));
         if (!status.equals("NEW")) {
             String event = closed ? (status.equals("WON") ? "LEAD_WON" : "LEAD_LOST") : "STAGE_CHANGED";
-            activity(workspace, id, creator, "Demo Administrator", event, created.plusHours(2), Map.of("seeded", true, "status", status));
+            var stages=db.queryForMap("""
+                select l.stage_id,s.id as first_id from lead l join pipeline_stage s on s.workspace_id=l.workspace_id
+                and s.pipeline_id=l.pipeline_id and s.category='NEW' and not s.archived where l.id=?
+                """,id);
+            activity(workspace,id,creator,"Demo Administrator",event,closed?closedAt:created.plusHours(2),
+                Map.of("seeded",true,"newStage",status,"newStageId",stages.get("stage_id"),"previousStageId",stages.get("first_id")));
         }
         return id;
     }
@@ -323,6 +383,7 @@ class DemoDataSeeder implements ApplicationRunner {
             inbound, workspace, conversation, connection, "demo-in-" + threadKey, inboundBody, inboundAt, inboundAt, lead,
             participant, json(Map.of("seeded", true)));
 
+        if(outboundBody==null)return;
         String kind = templateMessage ? "TEMPLATE" : "FREE_FORM";
         String templateName = templateMessage ? "consultation_follow_up" : null;
         String templateLanguage = templateMessage ? "en_US" : null;

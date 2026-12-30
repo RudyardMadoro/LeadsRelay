@@ -1,6 +1,6 @@
 # Local demo database seed
 
-The demo seed provides representative, non-production data for manually exercising the implementation through Phase 9. It is an opt-in application runner rather than a Flyway migration, so ordinary development, test and production databases receive no sample records.
+The demo seed provides representative, non-production data for manually exercising the implementation through Phase 14. It is an opt-in application runner rather than a Flyway migration, so ordinary development, test and production databases receive no sample records.
 
 ## Safety boundary
 
@@ -61,14 +61,17 @@ The default local password is `LeadsRelayDemo!2026`. Change it through `DEMO_SEE
 
 The `LeadsRelay Demo` workspace has:
 
-- four active memberships and the `Johannesburg Sales` team;
+- four active memberships and two teams including `Johannesburg Sales`;
 - `Solar Installation` and `Business Fibre` services;
-- six leads covering New, Contacted, Qualified, Proposal Sent, Won and Lost;
+- nine leads across several months covering New, Contacted, Qualified, Proposal Sent, Won and Lost;
 - an unassigned queue example, primary assignments and one collaborator;
-- two internal notes, two open follow-up tasks and assignment reminders;
-- two simulated WhatsApp Cloud conversations, one inside and one outside the 24-hour service window;
+- two internal notes, two open follow-up tasks, a completed follow-up and assignment reminders;
+- three simulated WhatsApp Cloud conversations including one unanswered enquiry;
+- three transfers, a reopening, two inactive example plans and pending, approved and paid register entries;
 - consent evidence, one approved cached template, and two delivered outbound-history examples;
 - one aggregate `DEMO_DATA_SEEDED` audit event.
+
+Use a custom range spanning at least 100 days. Enable commission visibility from Reporting & plans in this disposable workspace to inspect the synthetic register. The plans remain inactive until revised. The sample records do not request payments or provider sends.
 
 The connection is deliberately labelled **Demo WhatsApp (simulated)**. The reply composer should show that outbound dispatch is paused. Use the automated Phase 8/9 integration tests or authorised live-pilot runbooks for provider protocol evidence.
 
@@ -89,7 +92,7 @@ from workspace w where w.slug='leadsrelay-demo';
 "@
 ```
 
-Expected counts are four members, six leads, two tasks, two conversations and two outbound-history rows.
+Expected counts are four members, nine leads, three tasks, three conversations and two outbound-history rows.
 
 The repeatability test is:
 

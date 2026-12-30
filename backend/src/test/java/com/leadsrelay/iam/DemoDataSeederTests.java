@@ -44,9 +44,10 @@ class DemoDataSeederTests {
 
         assertThat(count("workspace", "slug='leadsrelay-demo'")).isOne();
         assertThat(count("workspace_membership", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(4);
-        assertThat(count("lead", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(6);
-        assertThat(count("follow_up_task", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(2);
-        assertThat(count("conversation", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(2);
+        assertThat(count("lead", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(9);
+        assertThat(count("follow_up_task", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(3);
+        assertThat(count("conversation", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(3);
+        assertThat(count("commission_entry", "workspace_id=(select id from workspace where slug='leadsrelay-demo')")).isEqualTo(3);
         assertThat(count("outbound_send", "workspace_id=(select id from workspace where slug='leadsrelay-demo') and state='DELIVERED'")).isEqualTo(2);
         assertThat(count("integration_connection", "workspace_id=(select id from workspace where slug='leadsrelay-demo') and display_name like '%simulated%'")).isOne();
     }

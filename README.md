@@ -2,6 +2,8 @@
 
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, Facebook Messenger Page enquiries and replies, Instagram professional messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
+Phase 14 adds the [dashboard and reports](docs/REPORTING_METRICS.md), [commission management](docs/COMMISSION_MANAGEMENT.md) and audited CSV downloads. Commissions start disabled. See [permissions](docs/REPORTING_PERMISSIONS.md), [testing](docs/PHASE_14_TESTING.md) and the [delivery log](docs/PHASE_14_PROGRESS.md).
+
 Phase 13 adds [workspace configuration](docs/WORKSPACE_CONFIGURATION.md), configurable pipelines, custom lead fields, availability, escalation policies and [automatic routing](docs/AUTOMATIC_ROUTING.md). Routing starts off. Use **Workspace settings** to simulate rules before enabling them. The [Phase 13 report](docs/PHASE_13_PROGRESS.md) covers migration, verification and manual acceptance.
 
 For Instagram Business and Creator accounts linked to a Facebook Page, start with the [Instagram setup guide](docs/INSTAGRAM_SETUP_GUIDE.md). See the [Phase 12 architecture and endpoints](docs/PHASE_12_INSTAGRAM_MESSAGING.md), [testing and pilot checklist](docs/PHASE_12_TESTING.md) and [progress report](docs/PHASE_12_PROGRESS.md). Instagram uses Facebook Login, its own signed callback and the existing shared inbox. An entered username alone cannot start a DM. Live verification requires authorised test accounts.
@@ -57,7 +59,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V21` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V23` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -103,7 +105,7 @@ Set-Location C:\codes\LeadsRelay\backend
 .\mvnw.cmd spring-boot:run
 ```
 
-The idempotent seed creates the `LeadsRelay Demo` workspace, four role-based users, six leads across the pipeline, assignments, notes, follow-up tasks, reminders and two simulated WhatsApp conversations with delivered outbound history. Sign in with `admin@demo.local` and `LeadsRelayDemo!2026`. The simulated connection is not live Meta evidence and must never be used with outbound dispatch enabled. See the [local demo seed guide](docs/local-demo-seed.md) for all users, contents, verification and reset instructions.
+The idempotent seed creates the `LeadsRelay Demo` workspace, four role-based users, nine leads across two teams, assignments, notes, follow-up tasks, reminders, commission examples and three simulated WhatsApp conversations including two with delivered outbound history. Sign in with `admin@demo.local` and `LeadsRelayDemo!2026`. The simulated connection is not live Meta evidence and must never be used with outbound dispatch enabled. See the [local demo seed guide](docs/local-demo-seed.md) for all users, contents, verification and reset instructions.
 
 ## Tests and builds
 

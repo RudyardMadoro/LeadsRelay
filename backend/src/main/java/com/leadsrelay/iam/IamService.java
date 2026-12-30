@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class IamService {
     public static final String COOKIE = "LR_SESSION";
     private static final Set<String> ROLES = Set.of("WORKSPACE_ADMIN","SALES_MANAGER","SALES_REPRESENTATIVE","REPORTING_VIEWER");
-    private static final Set<String> DELEGATIONS = Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","EXPORT_DATA",
+    private static final Set<String> DELEGATIONS = Set.of("REPORT_WORKSPACE","VIEW_FINANCIALS","EXPORT_FINANCIALS","VIEW_LEADERBOARD","COMMISSION_ALL","COMMISSION_CONFIGURE","COMMISSION_APPROVE","COMMISSION_REJECT","COMMISSION_PAY","COMMISSION_ADJUST","COMMISSION_ATTRIBUTE","COMMISSION_EXPORT","MANAGE_REPORTS","REPORT_TEAM","COMMISSION_OWN","REPORT_OWN","COMMISSION_TEAM",
+        "MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","EXPORT_DATA",
         "VIEW_SETTINGS","MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES","MANAGE_ROUTING",
         "PREVIEW_ROUTING","MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY");
     private final JdbcTemplate db; private final PasswordEncoder passwords; private final ObjectMapper json;
@@ -75,8 +76,8 @@ public class IamService {
 
     public Map<String,Object> me(String raw) {
         Identity u=identity(raw);
-        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id),w.timezone from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
-            (rs,n)->Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7),"timezone",rs.getString(8)),u.id());
+        var memberships=db.query("select m.workspace_id,w.name,w.slug,m.role::text,m.status::text,m.delegated_permissions,(select count(*) from manager_team mt join team t on t.workspace_id=mt.workspace_id and t.id=mt.team_id and t.archived_at is null where mt.manager_membership_id=m.id),w.timezone,w.commissions_enabled,w.show_own_commission from workspace_membership m join workspace w on w.id=m.workspace_id where m.user_id=? order by w.name",
+            (rs,n)->Map.<String,Object>of("workspaceId",rs.getObject(1,UUID.class),"workspaceName",rs.getString(2),"slug",rs.getString(3),"role",rs.getString(4),"status",rs.getString(5),"permissions",effective(rs.getString(4),array(rs.getArray(6))),"managedTeamCount",rs.getInt(7),"timezone",rs.getString(8),"commissionsEnabled",rs.getBoolean(9),"showOwnCommission",rs.getBoolean(10)),u.id());
         UUID active=db.queryForObject("select active_workspace_id from user_session where token_hash=?",UUID.class,hash(raw));
         return Map.of("user",Map.of("id",u.id(),"email",u.email(),"displayName",u.name()),"activeWorkspaceId",active==null?"":active,"memberships",memberships);
     }
@@ -196,13 +197,14 @@ public class IamService {
     private Set<String> effective(String role, Set<String> delegated) {
         Set<String> p = new TreeSet<>(delegated);
         switch (role) {
-            case "WORKSPACE_ADMIN" -> p.addAll(Set.of("MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT",
+            case "WORKSPACE_ADMIN" -> p.addAll(Set.of("REPORT_WORKSPACE","VIEW_FINANCIALS","EXPORT_FINANCIALS","EXPORT_DATA","VIEW_REPORTS","VIEW_LEADERBOARD","COMMISSION_ALL","COMMISSION_CONFIGURE","COMMISSION_APPROVE","COMMISSION_REJECT","COMMISSION_PAY","COMMISSION_ADJUST","COMMISSION_ATTRIBUTE","COMMISSION_EXPORT","MANAGE_REPORTS",
+                "MANAGE_USERS","MANAGE_TEAMS","MANAGE_INVITATIONS","VIEW_AUDIT",
                 "VIEW_SETTINGS","MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES","MANAGE_ROUTING",
                 "PREVIEW_ROUTING","MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY"));
-            case "SALES_MANAGER" -> p.addAll(Set.of("VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","VIEW_SETTINGS",
+            case "SALES_MANAGER" -> p.addAll(Set.of("REPORT_TEAM","VIEW_LEADERBOARD","COMMISSION_OWN","VIEW_SALES_DATA","MANAGE_SALES","VIEW_REPORTS","VIEW_SETTINGS",
                 "MANAGE_AVAILABILITY","REROUTE_LEADS","VIEW_ROUTING_HISTORY"));
-            case "SALES_REPRESENTATIVE" -> p.addAll(Set.of("VIEW_SALES_DATA","VIEW_ROUTING_HISTORY"));
-            case "REPORTING_VIEWER" -> p.add("VIEW_REPORTS");
+            case "SALES_REPRESENTATIVE" -> p.addAll(Set.of("REPORT_OWN","COMMISSION_OWN","VIEW_SALES_DATA","VIEW_ROUTING_HISTORY"));
+            case "REPORTING_VIEWER" -> p.addAll(Set.of("VIEW_REPORTS","REPORT_WORKSPACE"));
         }
         if (!Collections.disjoint(p,Set.of("MANAGE_CONFIGURATION","MANAGE_FIELDS","MANAGE_PIPELINES",
                 "MANAGE_ROUTING","PREVIEW_ROUTING","MANAGE_AVAILABILITY"))) p.add("VIEW_SETTINGS");

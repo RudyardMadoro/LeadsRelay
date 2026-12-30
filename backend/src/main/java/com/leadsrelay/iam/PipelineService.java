@@ -31,7 +31,10 @@ class PipelineService {
     private final LeadFields fields;
     private final ObjectMapper json;
 
-    PipelineService(JdbcTemplate db, LeadFields fields, ObjectMapper json) {
+    private final CommissionEngine commissions;
+
+    PipelineService(JdbcTemplate db, LeadFields fields, ObjectMapper json, CommissionEngine commissions) {
+        this.commissions=commissions;
         this.db=db;
         this.fields=fields;
         this.json=json;
@@ -108,6 +111,7 @@ class PipelineService {
         if(target.qualificationRequired() && LeadService.blank(state.qualification())==null
                 || !fields.issues(wid,lead,state.service(),target,null,false).isEmpty()) return "REVIEW";
         apply(wid,lead,state,target,state.qualification(),"Customer sent a new message",null,"LEAD_REOPENED");
+        commissions.transition(wid,lead,null,null,"Customer sent a new message",null);
         return "REOPEN";
     }
 
@@ -126,7 +130,7 @@ class PipelineService {
     }
 
     void transition(IamService.Access actor,UUID lead,long version,String command,String requested,
-                    String qualification,String reason) {
+                    String qualification,String reason,CommissionPlan.Closing sale) {
         UUID wid=actor.workspaceId();
         var state=position(wid,lead,true);
         checkVersion(state,version);
@@ -147,6 +151,7 @@ class PipelineService {
         List<String> missing=fields.issues(wid,lead,state.service(),target,null,false);
         if(!missing.isEmpty()) throw incomplete(missing);
         apply(wid,lead,state,target,summary,why,actor,command);
+        if(reopen||target.terminal())commissions.transition(wid,lead,actor,reopen?null:target.category(),why,sale);
     }
 
     private void apply(UUID wid,UUID lead,Position from,Stage target,String summary,String reason,

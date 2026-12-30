@@ -1,0 +1,225 @@
+<div class="d-flex gap-2 align-items-center flex-wrap mb-3">
+  <div class="me-auto">
+    <h1>{{dashboard ? (q['scope']==='mine'?'My dashboard':q['scope']==='team'?'Team dashboard':'Overview') : titles[name]}}</h1>
+    @if(result();as data){
+      <small class="text-muted">{{data.scope}} · {{data.basis}} · {{data.period.start}} to {{data.period.end}} (exclusive) · {{data.period.zone}} · Updated {{data.updated|workspaceDate:'short'}}</small>
+    }
+  </div>
+  @if(dashboard&&session.can('REPORT_WORKSPACE')||dashboard&&session.can('REPORT_TEAM')){
+    <button class="btn btn-outline-primary" (click)="update({scope:q['scope']==='mine'?null:'mine'})">
+      {{q['scope']==='mine'?'Full overview':'My dashboard'}}
+    </button>
+  }
+  @if(!dashboard){
+    <select class="form-select w-auto" aria-label="Report" [ngModel]="name" (ngModelChange)="switch($event)">
+      @for(item of catalog();track item){<option [value]="item">{{titles[item]}}</option>}
+    </select>
+  }
+  <button class="btn btn-outline-secondary" (click)="refresh()"><i class="ti ti-refresh"></i> Refresh</button>
+  @if(result()?.exportable&&!dashboard){<a [href]="csv" class="btn btn-primary" download><i class="ti ti-download"></i> Export CSV</a>}
+</div>
+<section class="card p-3 mb-3">
+  <div class="filters">
+    <label>Period<select class="form-select" [(ngModel)]="draft['period']">
+      @for(key of keys(periods);track key){<option [value]="key">{{periods[key]}}</option>}
+    </select></label>
+    @if(draft['period']==='custom'){
+      <label>From<input type="date" class="form-control" [(ngModel)]="draft['from']"></label>
+      <label>Through<input type="date" class="form-control" [(ngModel)]="draft['to']"></label>
+    }
+    <label>Scope<select class="form-select" [(ngModel)]="draft['scope']">
+      <option value="default">My full access</option><option value="mine">My records</option>
+      @if(session.can('REPORT_TEAM')||session.can('COMMISSION_TEAM')){<option value="team">Managed teams</option>}
+    </select></label>
+    <label>Interval<select class="form-select" [(ngModel)]="draft['interval']"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></label>
+    @if(extra[name]){
+      <label>Group by<select class="form-select" [(ngModel)]="draft['group']">
+        @for(group of extra[name];track group){<option [value]="group">{{label(group)}}</option>}
+      </select></label>
+    }
+    @if(ledger){
+      <label>Status<select class="form-select" [(ngModel)]="draft['state']"><option value="">All</option>
+        @for(state of ['PENDING','APPROVED','PAID','REJECTED','REVERSED'];track state){<option>{{state}}</option>}
+      </select></label>
+    }
+    @if(ledger||name==='sales'||name==='leaderboard'){
+      <label>ISO currency<input class="form-control" maxlength="3" placeholder="All" [ngModel]="draft['currency']" (ngModelChange)="draft['currency']=$event.toUpperCase()"></label>
+    }
+    @if(name==='stage-ageing'||name==='age-bands'||name==='age-summary'){
+      <label class="mb-2"><input type="checkbox" [ngModel]="draft['closed']==='true'" (ngModelChange)="draft['closed']=$event?'true':null"> Include closed</label>
+    }
+    <button class="btn btn-primary" (click)="apply()">Apply</button>
+    <button class="btn btn-link" (click)="reset()">Reset filters</button>
+  </div>
+  <details class="mt-2" (toggle)="advanced.open && lookup()" #advanced>
+    <summary>More filters</summary>
+    <div class="filters mt-2">
+      <label>Field<select class="form-select" [(ngModel)]="field" (ngModelChange)="search='';lookup()">
+        @for(f of filters;track f){<option [value]="f">{{label(f)}}</option>}
+      </select></label>
+      <label>Search<input type="search" class="form-control" [(ngModel)]="search" (ngModelChange)="lookup()"></label>
+      <label>Matches<select class="form-select" [(ngModel)]="choice">
+        <option value="">Choose a value</option>
+        @for(option of options();track option.value){<option [value]="option.value">{{option.label}}</option>}
+      </select></label>
+      <button class="btn btn-outline-primary" (click)="add()" [disabled]="!choice">Add filter</button>
+    </div>
+  </details>
+  @if(chips.length){<div class="d-flex gap-2 flex-wrap mt-2">
+    @for(k of chips;track k){<button class="btn btn-sm btn-light" (click)="remove(k)">{{label(k)}} · {{q[k]}} ×</button>}
+  </div>}
+</section>
+@if(error()){
+  <div class="alert alert-warning" role="alert">{{error()}} @if(ledger){Check that commissions are enabled and visible to you.}
+    <button class="btn btn-link" (click)="reset()">Clear filters</button><button class="btn btn-link" (click)="refresh()">Try again</button></div>
+} @else if(result();as data){
+  @if(q['focus']){
+    <section class="card p-3 mb-3"><h2>{{q['focus']}}</h2>
+      <nav class="d-flex flex-wrap gap-2">
+        <button class="btn btn-light" (click)="switch('sales')">Overview</button>
+        <button class="btn btn-light" (click)="switch('assignments')">Assigned</button>
+        <button class="btn btn-light" (click)="switch('leads',{metric:'won'})">Won</button>
+        <button class="btn btn-light" (click)="switch('leads',{metric:'lost'})">Lost</button>
+        <button class="btn btn-light" (click)="switch('handovers',{kind:'Transfer'})">Transferred</button>
+        <button class="btn btn-light" (click)="switch('tasks')">Follow-ups</button>
+        <button class="btn btn-light" (click)="switch('response-times')">Responses</button>
+        @if(data.commissions){<button class="btn btn-light" (click)="switch('commissions')">Commission history</button>}
+        <button class="btn btn-link" (click)="switch('sales',{rep:null,focus:null})">All representatives</button>
+      </nav>
+    </section>
+  }
+  @if(ledger){
+    <div class="d-flex gap-2 flex-wrap mb-3">
+      <button class="btn btn-light" (click)="switch('commissions',{scope:'mine'})">My commissions</button>
+      <button class="btn btn-light" (click)="switch('commissions',{state:'PENDING'})">Pending approvals</button>
+      <button class="btn btn-light" (click)="switch('commissions',{state:'PAID'})">Payment history</button>
+      <button class="btn btn-light" (click)="switch('commissions',{metric:'adjustments'})">Adjustments</button>
+    </div>
+  }
+  @if(!ledger&&(!data.records||data.scope!=='Workspace')){
+    <p class="text-muted small">Record lists require current sales access. Historical totals can include leads you can no longer open.</p>
+  }
+  @if(name==='leaderboard'){
+    <div class="d-flex gap-3 align-items-center flex-wrap mb-3">
+      <label>Rank by
+        <select class="form-select" [ngModel]="q['sort']||'won'" (ngModelChange)="update({sort:$event,dir:$event==='response_seconds'?'asc':'desc'})">
+          @for(k of ranking;track k){@if(data.columns.includes(k)){<option [value]="k">{{label(k)}}</option>}}
+        </select>
+      </label>
+      <small>Minimum {{data.settings.min_sample}} assigned leads. Apply an ISO currency to rank authorised amounts.</small>
+    </div>
+  }
+  <div class="stats mb-3">
+    @for(card of cards;track card.report+card.key){
+      <button class="card stat" [title]="(tips[card.key]||card.title)+' · '+card.basis" (click)="drill(card.report,{},card.key)">
+        <span>{{card.title}} <i [class]="'ti ti-'+(card.key==='won'?'trophy':card.key.includes('seconds')?'clock':card.key.includes('paid')?'receipt':'chart-bar')"></i></span>
+        <strong>{{pretty(card.value)}}</strong>
+        @if(dashboard&&card.report!=='overview'){<small>{{card.basis}}</small>}
+        @if(dashboard){
+          <small class="text-muted">Prior {{pretty(card.previous)}}
+            @if(card.change!=null){<b>{{card.change>0?'↑':card.change<0?'↓':'→'}} {{card.change}}%</b>}
+          </small>
+        }
+      </button>
+    }
+  </div>
+  @if(dashboard){
+    <nav class="d-flex gap-2 mb-3 flex-wrap">
+      @for(item of keys(panels);track item){
+        <button class="btn" [class.btn-primary]="item===panel" [class.btn-light]="item!==panel" (click)="update({panel:item})">{{item}}</button>
+      }
+      @if(session.can('VIEW_SALES_DATA')){<a routerLink="/dashboard" class="btn btn-link">Inbox & quick actions</a>}
+    </nav>
+    @if(errors()['task-trend']||errors()['response-trend']||errors()['commission-groups']||errors()['assignments']){
+      <p class="alert alert-warning" role="alert">Some dashboard totals are unavailable. <button class="btn btn-link" (click)="refresh()">Retry</button></p>
+    }
+    <div class="charts">
+      @for(tile of panelsShown;track tile){
+        <section class="card p-3">
+          <div class="d-flex justify-content-between align-items-center"><h2>{{panel==='Operations'?operations[tile].title:titles[tile]}}</h2>
+            <button class="btn btn-link" (click)="openTile(tile)">View report →</button>
+          </div>
+          @if(tiles()[tile];as t){
+            <small class="text-muted">{{t.basis}} · Showing {{t.rows.length}} of {{t.total}}</small>
+            @if(!t.rows.length){<p class="text-muted my-3">No matching data in this period.</p>}
+            @else if(panel==='Operations'){
+              @for(row of t.rows;track $index){
+                <a class="record" [routerLink]="['/leads',row['lead_id']]">{{row['title']||row['lead']}} · {{row['stage']||row['kind']||row['medium']||row['status']}}</a>
+              }
+            } @else {
+              <app-report-chart [name]="tile" [rows]="t.rows" [bands]="data.settings.bands" (pick)="drill(tile,$event.row,$event.key)"/>
+            }
+          } @else if(errors()[tile]){<p role="alert">{{errors()[tile]}}</p>} @else {<div class="skeleton"></div>}
+        </section>
+      }
+    </div>
+  } @else {
+    @if(series[name]&&data.rows.length&&!q['view']){
+      <section class="card mb-3 p-3"><h2>{{titles[name]}} · current page</h2>
+        <app-report-chart [name]="name" [rows]="data.rows" [bands]="data.settings.bands" (pick)="drill(name,$event.row,$event.key)"/>
+      </section>
+    }
+    <section class="card p-3">
+      <div class="d-flex align-items-center flex-wrap gap-3 mb-2"><h2>{{data.total}} results</h2>
+        <details><summary>Columns</summary>
+          @for(col of data.columns;track col){<label class="me-2"><input type="checkbox" [checked]="!hidden.has(col)" (change)="toggle(hidden,col)"> {{label(col)}}</label>}
+        </details>
+        @if(checked.size){<button class="btn btn-primary" (click)="startAction('APPROVED')">Approve {{checked.size}}</button>}
+        @if(notice()&&!action){<span role="status">{{notice()}}</span>}
+      </div>
+      @if(data.rows.length){
+        <div class="table-responsive">
+          <table class="table table-hover align-middle">
+            <thead><tr><th>Actions</th>@for(col of cols;track col){
+              <th><button (click)="sort(col)" [title]="tips[col]||label(col)">{{label(col)}} {{q['sort']===col?(q['dir']==='asc'?'↑':'↓'):'↕'}}</button></th>
+            }</tr></thead>
+            <tbody>@for(row of data.rows;track $index){
+              <tr><td>
+                @if(row['lead_id']){<a [routerLink]="['/leads',row['lead_id']]">Open lead</a>
+                  @if(row['conversation_id']){<a class="ms-2" [routerLink]="['/inbox',row['conversation_id']]">Open conversation</a>}}
+                @else if(row['commission_id']){
+                  @if(row['status']==='PENDING'){
+                    @if(session.can('COMMISSION_APPROVE')){
+                      <input type="checkbox" aria-label="Select for approval" [checked]="checked.has(row['commission_id'])" (change)="toggle(checked,row['commission_id'])">
+                      <button class="btn btn-link btn-sm" (click)="startAction('APPROVED',row['commission_id'])">Approve</button>
+                    }
+                    @if(session.can('COMMISSION_REJECT')){<button class="btn btn-link btn-sm" (click)="startAction('REJECTED',row['commission_id'])">Reject</button>}
+                  }
+                  @if(row['status']==='APPROVED'&&session.can('COMMISSION_PAY')){<button class="btn btn-link btn-sm" (click)="startAction('PAID',row['commission_id'])">Record payment</button>}
+                  @if(!row['parent_id']&&!row['reversed_at']&&session.can('COMMISSION_ADJUST')&&['APPROVED','PAID'].includes(row['status'])){
+                    <button class="btn btn-link btn-sm" (click)="startAction('ADJUST',row['commission_id'])">Adjust</button>
+                    <button class="btn btn-link btn-sm" (click)="startAction('REVERSED',row['commission_id'])">Reverse</button>
+                  }
+                } @else if(navigable(row)){<button class="btn btn-link p-0" (click)="drill(name,row)">Details →</button>}
+              </td>
+              @for(col of cols;track col){
+                <td>
+                  @if(isDate(row[col])){ {{row[col]|workspaceDate:'short'}} }
+                  @else if(col==='representative'&&row['rep_id']){<button class="btn btn-link p-0" (click)="drill(name,row)">{{row[col]}}</button>}
+                  @else{ {{pretty(row[col],col,data.settings.bands)}} }
+                </td>
+              }</tr>
+            }</tbody>
+          </table>
+        </div>
+      } @else {<p class="py-4 text-muted">No matching records. Try a wider period or reset filters.</p>}
+      <div class="d-flex align-items-center justify-content-end gap-2">
+        <button class="btn btn-light" [disabled]="!pageIndex" (click)="update({page:pageIndex-1})">Previous</button>
+        <span>Page {{pageIndex+1}}</span>
+        <button class="btn btn-light" [disabled]="(pageIndex+1)*size>=data.total" (click)="update({page:pageIndex+1})">Next</button>
+      </div>
+    </section>
+  }
+} @else {<div class="skeleton" role="status">Loading report…</div>}
+@if(action){
+  <app-work-dialog [heading]="action+' · '+checked.size+' selected'" [busy]="busy()" (dismissed)="action=''">
+    @if(action==='PAID'){
+      <label>Payment reference<input class="form-control" [(ngModel)]="reference"></label>
+      <label>Payment date<input type="date" class="form-control" [(ngModel)]="paidOn"></label>
+    }
+    @if(action==='ADJUST'){<label>Signed amount<input type="number" step="any" class="form-control" [(ngModel)]="amount"></label>}
+    <label class="d-block">Reason<textarea class="form-control" [(ngModel)]="reason"></textarea></label>
+    @if(notice()){<p role="alert">{{notice()}}</p>}
+    <button class="btn btn-primary mt-3" [disabled]="busy()" (click)="save()">Confirm</button>
+  </app-work-dialog>
+}

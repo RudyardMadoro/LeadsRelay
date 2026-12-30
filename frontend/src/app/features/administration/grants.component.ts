@@ -14,7 +14,7 @@ export class GrantsComponent {
   readonly role = linkedSignal(() => this.initial()?.role ?? 'SALES_REPRESENTATIVE');
   readonly roles = Object.keys(builtIn).filter(role => role !== 'WORKSPACE_ADMIN' || this.session.admin());
   readonly inherited = computed(() => builtIn[this.role()]);
-  readonly options = [...new Set([...Object.values(builtIn).flat(), 'EXPORT_DATA'])]
+  readonly options = [...new Set([...Object.values(builtIn).flat(), 'EXPORT_DATA', 'COMMISSION_TEAM'])]
     .filter(permission => this.session.admin() || this.session.can(permission));
 
   // /members returns the union of role defaults and explicit grants.

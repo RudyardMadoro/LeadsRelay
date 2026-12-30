@@ -103,6 +103,19 @@ describe('Session and tenant boundaries', () => {
     other.flush({});
   });
 
+  it('opens the sales summary by default and keeps reporting-only members on analytics', () => {
+    const reporting = {...member, permissions:['REPORT_TEAM']};
+    const both = {...member, permissions:['VIEW_SALES_DATA', 'REPORT_TEAM']};
+    const paths = (current: typeof member) => navigation(current).flatMap(group => group.items.map(item => item.path));
+    expect(landing(member)).toBe('/dashboard');
+    expect(paths(member)).toContain('dashboard');
+    expect(paths(member)).not.toContain('analytics');
+    expect(landing(reporting)).toBe('/analytics');
+    expect(paths(reporting)).not.toContain('dashboard');
+    expect(landing(both)).toBe('/dashboard');
+    expect(paths(both)).toEqual(jasmine.arrayContaining(['dashboard', 'analytics', 'reports']));
+  });
+
   it('limits menu visibility and guards every configured destination', () => {
     const items = navigation(admin).flatMap(group => group.items.map(page => page.path));
     expect(items).toContain('users');

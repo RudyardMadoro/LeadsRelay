@@ -60,6 +60,15 @@
           <dt>Qualification</dt><dd>{{current.qualificationSummary || 'Not recorded'}}</dd>
           @if (current.closedAt) {
             <dt>Closed</dt><dd>{{current.closedAt | workspaceDate:'medium'}}</dd>
+            @if (current.sale; as sale) {
+              <dt>Owner at win</dt><dd>{{sale.credited || 'Unknown'}}</dd>
+              <dt>Original owner</dt><dd>{{sale.original || 'Unknown'}}</dd>
+              <dt>Recorded by</dt><dd>{{sale.recorded_by || 'Unknown'}}</dd>
+              @if (sale.closer) { <dt>Selected closer</dt><dd>{{sale.closer}}</dd> }
+              @if (sale.deal != null) { <dt>Won value</dt><dd>{{sale.currency}} {{sale.deal}}</dd> }
+              @if (sale.reference) { <dt>Sales reference</dt><dd>{{sale.reference}}</dd> }
+              @if (sale.notes) { <dt>Closing notes</dt><dd>{{sale.notes}}</dd> }
+            }
             @if (current.lossReason) { <dt>Loss reason</dt><dd>{{current.lossReason}}</dd> }
           }
         </dl>
