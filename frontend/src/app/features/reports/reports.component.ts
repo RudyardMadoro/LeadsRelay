@@ -80,7 +80,12 @@ export class ReportsComponent {
       .pipe(catchError(()=>of([])))),takeUntilDestroyed()).subscribe(list=>this.options.set(list));
     this.destroy.onDestroy(()=>this.loading.unsubscribe());
   }
-  catalog(){return this.ledger?ledgerNames:Object.keys(titles).filter(k=>!ledgerNames.includes(k)&&k!=='overview'&&(k!=='leaderboard'||this.session.can('VIEW_LEADERBOARD')&&(this.result()?.leaderboard??true)));}
+  included(name:string){
+    const flags=this.session.membership?.()?.billing?.features;
+    if(ledgerNames.includes(name))return flags?.['COMMISSION_REPORTING']!==0;
+    return flags?.['ADVANCED_REPORTING']!==0 || ['overview','leads','channels','pipeline','volume','conversions','outcomes','tasks','services'].includes(name);
+  }
+  catalog(){return this.ledger?ledgerNames:Object.keys(titles).filter(k=>this.included(k)&&!ledgerNames.includes(k)&&k!=='overview'&&(k!=='leaderboard'||this.session.can('VIEW_LEADERBOARD')&&(this.result()?.leaderboard??true)));}
   refresh(){
     this.loading.unsubscribe();this.loading=new Subscription();this.action='';
     this.error.set('');this.result.set(null);this.tiles.set({});this.errors.set({});this.checked.clear();this.hidden.clear();
@@ -93,6 +98,7 @@ export class ReportsComponent {
         if(result.scope==='Personal')widgets.push('assignments');
         for(const name of new Set(widgets)){
           const operation=this.panel==='Operations'?this.operations[name]:undefined;
+          if(!this.included(operation?.name||name))continue;
           const overrides:Params={size:operation?5:100,...operation?.filters};
           if(name==='commission-groups')overrides['group']='period';
           if(name==='commission-groups'||name==='task-trend'||name==='response-trend'||name==='assignments')overrides['compare']='true';
@@ -104,7 +110,7 @@ export class ReportsComponent {
       },error:e=>this.error.set(errorMessage(e))
     }));
   }
-  get panelsShown(){return [...this.panels[this.panel],...(this.result()?.commissions&&this.panel==='Productivity'?['commission-groups']:[])];}
+  get panelsShown(){return [...this.panels[this.panel],...(this.result()?.commissions&&this.panel==='Productivity'?['commission-groups']:[])].filter(k=>this.included(this.operations[k]?.name||k));}
   get pageIndex(){return Number(this.q['page']||0);}
   get size(){return Number(this.q['size']||25);}
   get csv(){return '/api/workspaces/'+encodeURIComponent(this.session.workspaceId())+'/'+path(this.name,this.q,true);}

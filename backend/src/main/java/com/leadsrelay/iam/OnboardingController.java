@@ -118,7 +118,9 @@ class OnboardingController {
         if(input.services.stream().noneMatch(ServiceCatalogue.Item::active)) throw bad("Enable at least one service.");
         if(input.pipeline.archived() || !Objects.equals(input.pipeline.id(),
             db.queryForObject("select default_pipeline_id from workspace where id=?",UUID.class,wid))) throw bad("Select the default pipeline.");
-        pipelines.save(actor,wid,input.pipeline);
+        if(input.automatic) iam.feature(wid,"AUTOMATIC_ROUTING");
+        if(iam.enabled(wid,"CUSTOM_PIPELINES")) pipelines.save(actor,wid,input.pipeline);
+        else if(!input.pipeline.equals(pipelines.pipelines(wid).getFirst())) iam.feature(wid,"CUSTOM_PIPELINES");
         for(var item:input.services) catalogue.persist(actor,item);
         if(input.automatic && routing.load(wid,false).isEmpty()) {
             UUID team=db.queryForObject("select id from team where workspace_id=? and name='Sales'",UUID.class,wid);

@@ -3,7 +3,16 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom, Subject } from 'rxjs';
 
+export interface BillingSummary {
+  features: Record<string,number>;
+  status: string;
+  held: boolean;
+  trialEnd?: string;
+  graceEnd?: string;
+  plan: string;
+}
 export interface Membership {
+  billing?: BillingSummary;
   workspaceId: string;
   workspaceName: string;
   timezone?: string;
@@ -41,6 +50,7 @@ export class SessionService {
   readonly admin = computed(() => this.membership()?.role === 'WORKSPACE_ADMIN');
   readonly busy = signal(false);
   readonly message = signal('');
+  readonly billingRestriction=signal<{key:string;message:string}|null>(null);
   private revision = 0;
 
   can(permission: string): boolean {
@@ -52,6 +62,11 @@ export class SessionService {
     const current=this.workspaceId();
     this.identity.update(me=>me&&({...me,memberships:me.memberships.map(m=>m.workspaceId===current
       ? {...m,commissionsEnabled:enabled,showOwnCommission:own}:m)}));
+  }
+
+  updateBilling(id:string,billing:BillingSummary) {
+    if(this.workspaceId()!==id)return;
+    this.identity.update(me=>me && {...me,memberships:me.memberships.map(m=>m.workspaceId===id?{...m,billing}:m)});
   }
 
   updateWorkspace(workspaceName: string, timezone: string) {
@@ -106,6 +121,7 @@ export class SessionService {
     await this.perform(async () => {
       // Leave the scoped router outlet first. This also runs the mapping editor's dirty guard.
       if (!await this.leaveWorkspace()) return;
+      this.billingRestriction.set(null);
       this.reset.next();
       await this.post('/api/auth/workspace', {workspaceId});
       await this.restore();
@@ -125,6 +141,7 @@ export class SessionService {
   }
 
   async unavailable() {
+    this.billingRestriction.set(null);
     this.reset.next();
     await this.restore();
     await this.router.navigateByUrl(this.me() ? '/status' : '/login');
@@ -145,6 +162,7 @@ export class SessionService {
 
   private clear() {
     this.revision++;
+    this.billingRestriction.set(null);
     this.reset.next();
     this.identity.set(null);
   }

@@ -1,0 +1,190 @@
+<h1>Subscriptions &amp; billing</h1>
+<nav class="tabs mt-3" aria-label="Commercial">
+  @for(t of tabs;track t){<button [disabled]="busy()" [class.active]="tab===t" (click)="switchTab(t)">{{t}}</button>}
+</nav>
+@if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
+@if(success()){<p role="status" class="alert alert-success">{{success()}}</p>}
+@if(busy()){<p role="status">Updating…</p>}
+@if(!selected && tab!=='Plans' && tab!=='Settings'){
+  <div class="bar">
+    @if(tab!=='Analytics'){
+      <label>Search<input type="search" class="form-control" placeholder="Business or reference" [(ngModel)]="filters['q']"></label>
+      <label>Status<input class="form-control" placeholder="e.g. ACTIVE" [(ngModel)]="filters['status']"></label>
+      <label>Currency<input class="form-control" placeholder="USD" [(ngModel)]="filters['currency']"></label>
+    }
+    <label>From<input class="form-control" type="date" [(ngModel)]="filters['start']"></label>
+    <label>Through<input class="form-control" type="date" [(ngModel)]="filters['end']"></label>
+    <button class="btn btn-primary" (click)="load()" [disabled]="busy()">Apply filters</button>
+  </div>
+}
+@if(report;as r){
+  <h2>Current accounts</h2>
+  <div class="metrics">@for(k of keys(r.summary);track k){<article><small>{{label(k)}}</small><strong>{{r.summary[k]}}</strong></article>}</div>
+  <h2>Changes in range</h2>
+  <div class="metrics">@for(k of keys(r.changes);track k){<article><small>{{label(k)}}</small><strong>{{r.changes[k]??'—'}}</strong></article>}</div>
+  <section class="card table-responsive">
+    <h2>Contracted revenue and cash</h2>
+    <table class="table"><thead><tr><th>Currency</th><th>MRR</th><th>ARR</th><th>ARPA</th><th>Outstanding</th><th>Collected in range</th><th>Refunds in range</th></tr></thead>
+    <tbody>@for(row of r.revenue;track row.currency){<tr><th>{{row.currency}}</th>
+      @for(k of ['mrr','arr','arpa','outstanding','collected','refunds'];track k){<td>{{row[k]|number:'1.2-2'}}</td>}</tr>}
+      @empty{<tr><td colspan="7">No contracts yet.</td></tr>}</tbody></table>
+  </section>
+  <div class="grid">
+    <figure class="card"><h2>Plan mix · accounts</h2>
+      @for(p of r.distribution;track $index){<div><button class="btn btn-link text-truncate" [title]="p.code" (click)="switchTab('Subscriptions',p.code)">{{p.code}}</button>
+        <progress [attr.aria-label]="p.code" [value]="p.businesses" [max]="max(r.distribution,'businesses')"></progress><span>{{p.businesses}}</span></div>
+        <small>{{p.currency}} {{p.mrr}} MRR</small>}
+    </figure>
+    @for(k of charts;track k){
+      <figure class="card"><h2>{{k==='mrr'?'MRR':label(k)}} by month</h2>
+        @for(t of r.trend;track $index){<div><small>{{t.month}} {{t.currency}}</small>
+          <progress [attr.aria-label]="k+' '+t.month" [value]="t[k]||0" [max]="max(r.trend,k)"></progress><span>{{t[k]??'—'}}</span></div>}
+        @empty {<p>No activity for this period.</p>}
+      </figure>
+    }
+  </div>
+  <section class="card"><h2>At least 80% used</h2>
+    @for(n of r.near;track $index){<div><button class="btn btn-link" (click)="switchTab('Subscriptions',n.id)">{{n.name}}</button> {{n.metric}} · {{n.used}} / {{n.allowance}}</div>}
+    @empty{<p>No accounts near capacity.</p>}
+  </section>
+}
+@if(tab==='Plans' && catalog){
+  @if(!plan){
+    <div class="bar"><h2>Plan catalogue</h2><button class="btn btn-primary" (click)="edit()">New plan</button></div>
+    @for(p of catalog.plans;track p.code){
+      <section class="card">
+        <div class="bar"><strong>{{p.code}} · {{p.status}} {{p.draft?'· Draft saved':''}}</strong>
+          <button class="btn btn-outline-primary" (click)="edit(p)">{{p.status==='ARCHIVED'?'Inspect':'Edit plan'}}</button></div>
+        @for(v of versions(p.code);track v.id){
+          <details><summary>Version {{v.version}} · {{v.starts|date}} · {{v.subscribers}} subscribers</summary>
+            <button class="btn btn-link" (click)="switchTab('Subscriptions',v.id)">View businesses</button>
+            <button class="btn btn-link" (click)="edit(p,v)">Use as draft</button>
+            <pre>{{v.terms|json}}</pre>
+          </details>
+        }
+      </section>
+    }
+  }@else{
+    <section class="card">
+      <div class="bar"><h2>Plan version</h2><button class="btn btn-light" (click)="plan=null">Close</button></div>
+      <div class="grid">
+        <label>Code<input class="form-control" [(ngModel)]="plan.code" [disabled]="!!plan.revision" placeholder="BUSINESS"></label>
+        @for(k of fields;track k){<label>{{label(k)}}<input class="form-control" [type]="k==='rank'||k==='trialDays'?'number':'text'"
+          [ngModel]="terms[k]" (ngModelChange)="terms[k]=k==='rank'||k==='trialDays'?+$event:$event"></label>}
+        <label>Effective from<input type="datetime-local" class="form-control" [(ngModel)]="starts"></label>
+        <label>Until<input type="datetime-local" class="form-control" [(ngModel)]="ends"></label>
+      </div>
+      <div class="bar">@for(k of flags;track k){<label><input type="checkbox" [(ngModel)]="terms[k]"> {{label(k)}}</label>}</div>
+      <h2>Prices</h2><p>Leave both intervals empty for negotiated pricing. Auto annual applies the configured discount to twelve months.</p>
+      @for(c of keys(terms.prices);track c){<div class="grid">
+        @for(cycle of ['MONTHLY','ANNUAL'];track cycle){<label>{{c}} · {{cycle}}
+          <input class="form-control" type="number" min="0" step=".01" [(ngModel)]="terms.prices[c][cycle]" [disabled]="terms.autoAnnual && cycle==='ANNUAL'"></label>}
+      </div>}
+      <h2>Allowances · −1 is unlimited</h2>
+      <div class="grid">@for(k of keys(terms.limits);track k){<label>{{k}}<input class="form-control" type="number" min="-1" [(ngModel)]="terms.limits[k]"></label>}</div>
+      <h2>Included features</h2>
+      <div class="grid">@for(f of catalog.features;track f.key){@if(f.kind==='FLAG'){
+        <label><input type="checkbox" #check [checked]="terms.features.includes(f.key)" (change)="toggle(f.key,check.checked)"> {{f.key}}</label>}}</div>
+      <label>Compare with<select class="form-select" [(ngModel)]="compare"><option [ngValue]="null">Choose version</option>
+        @for(v of versions(plan.code);track v.id){<option [ngValue]="v">Version {{v.version}}</option>}</select></label>
+      @if(compare){<div class="grid compare"><pre>{{compare.terms|json}}</pre><pre>{{terms|json}}</pre></div>}
+      @if(plan.status!=='ARCHIVED'){
+        <label>Reason<input class="form-control" [(ngModel)]="reason"></label>
+        <div class="bar toolbar">
+          @for(a of plan.revision?['DRAFT','PUBLISH',plan.status==='ACTIVE'?'INACTIVE':'ACTIVE','ARCHIVED']:['DRAFT','PUBLISH'];track a){
+            <button class="btn btn-outline-primary" [disabled]="!reason.trim()||busy()" (click)="ask(a)">{{a==='DRAFT'?'Save draft':a==='ARCHIVED'?'Archive':a}}</button>}
+        </div>
+      }
+    </section>
+  }
+}
+@if(tab==='Settings' && settings){
+  <section class="card"><h2>Billing policy</h2>
+    <div class="grid">@for(k of ['free','trial'];track k){
+      <label>Default {{k}} plan<select class="form-select" [(ngModel)]="settings.config[k]">
+        @for(p of catalog.plans;track p.code){@if(p.status==='ACTIVE'){<option>{{p.code}}</option>}}</select></label>}
+      @for(k of configFields;track k){
+        <label>{{label(k)}}{{k==='tax'||k==='annualDiscount'?' (%)':''}}
+          @if(['trialDays','graceDays','annualDiscount','tax'].includes(k)){
+            <input class="form-control" type="number" [(ngModel)]="settings.config[k]">
+          }@else{<input class="form-control" [(ngModel)]="settings.config[k]">}
+        </label>}
+      @for(k of currencies;track k){<label>{{label(k)}} · comma separated<input class="form-control" [(ngModel)]="configLists[k]"></label>}
+    </div>
+    <label><input type="checkbox" [(ngModel)]="settings.config.fallback"> Move expired trials to the default free plan</label>
+    <label>Manual payment instructions<textarea class="form-control" [(ngModel)]="settings.config.instructions"></textarea></label>
+    <label>Reason<input class="form-control" [(ngModel)]="reason"></label>
+    <button class="btn btn-primary align-self-start" [disabled]="busy()||!reason.trim()" (click)="config()">Save policy</button>
+  </section>
+}
+@if(['Payments','Subscriptions','Invoices'].includes(tab)){
+  @if(!selected){
+    <section class="card table-responsive"><table class="table"><thead><tr>
+      <th>Business</th><th>Status</th>
+      @if(tab==='Subscriptions'){<th>Owner</th><th>Plan</th><th>Trial end</th><th>Interval</th><th>Monthly</th><th>Next boundary</th><th>Outstanding</th><th>Registered</th>}
+      @else{<th>Invoice</th><th>Date</th><th>Amount</th><th>{{tab==='Invoices'?'Balance':'Reference'}}</th>}
+    </tr></thead><tbody>
+    @for(r of rows;track $index){<tr>
+      <td><button class="btn btn-link" (click)="select(r)">{{r.name}}</button></td><td>{{r.status}} {{r.held?'· HOLD':''}}</td>
+      @if(tab==='Subscriptions'){
+        <td>{{r.email||'Unassigned'}}</td><td>{{r.code}} v{{r.version}}</td><td>{{r.trial_end|date}}</td><td>{{r.cycle}}</td>
+        <td>{{r.currency}} {{r.monthly}}</td><td>{{r.period_end|date}}</td><td>{{format(r.outstanding)}}</td><td>{{r.stamp|date}}</td>
+      }@else{
+        <td>{{r.number}}</td><td>{{r.stamp|date}}</td><td>{{r.currency}} {{r.amount??r.total}}</td><td>{{r.reference??r.balance}}</td>
+      }
+    </tr>}@empty{<tr><td colspan="6">No matches.</td></tr>}
+    </tbody></table></section>
+    <div class="bar"><button class="btn btn-light" [disabled]="busy()||!page" (click)="load(page-1)">Previous</button>
+      <span>Page {{page+1}} · {{rows[0]?.matches||0}} results</span>
+      <button class="btn btn-light" [disabled]="busy()||(page+1)*25>=(rows[0]?.matches||0)" (click)="load(page+1)">Next</button></div>
+  }@else{
+    @let r=selected;
+    <div class="bar"><h2>{{r.name}} · {{r.status}}</h2><button class="btn btn-light" (click)="selected=null">Back to results</button></div>
+    <section class="card">
+      <div class="grid">@for(k of keys(r);track k){@if(!['matches','search','workspace_id','id'].includes(k)){
+        <article><small>{{label(k)}}</small><p>{{format(r[k])}}</p></article>}}</div>
+      @if(tab==='Subscriptions'){
+        <h2>Contract changes</h2>
+        <div class="grid">
+          <label>Plan<select class="form-select" [(ngModel)]="choice.plan" (ngModelChange)="preview=null">
+            @for(v of details.plans;track v.id){<option [value]="v.id">{{v.code}} v{{v.version}}</option>}</select></label>
+          <label>Interval<select class="form-select" [(ngModel)]="choice.cycle" (ngModelChange)="preview=null"><option>MONTHLY</option><option>ANNUAL</option></select></label>
+          <label>Currency<select class="form-select" [(ngModel)]="choice.currency" (ngModelChange)="preview=null">@for(c of details.currencies;track c){<option>{{c}}</option>}</select></label>
+          <label>Custom price · 0 for complimentary<input type="number" step=".01" class="form-control" [(ngModel)]="choice.negotiated" (ngModelChange)="preview=null"></label>
+        </div>
+        <button class="btn btn-light" (click)="manage('PREVIEW')">Preview impact</button>
+        @if(preview){<pre>{{preview|json}}</pre>}
+        <h2>Override or extend</h2>
+        <div class="grid">
+          <label>Feature or limit<select class="form-select" [(ngModel)]="grant.key">@for(k of keys(details.features);track k){<option>{{k}}</option>}</select></label>
+          <label>Value · 0 off, 1 on, −1 unlimited<input type="number" class="form-control" [(ngModel)]="grant.value"></label>
+          <label>Starts<input type="datetime-local" class="form-control" [(ngModel)]="starts"></label>
+          <label>Expires<input type="datetime-local" class="form-control" [(ngModel)]="ends"></label>
+          @if(r.status==='TRIALING'){<label>Additional trial days<input type="number" class="form-control" [(ngModel)]="days"></label>}
+        </div>
+        @for(k of ['history','overrides','usage'];track k){<details><summary>{{label(k)}}</summary><pre>{{details[k]|json}}</pre></details>}
+      }@else{
+        <div class="bar"><a [href]="prefix+'invoices/'+(r.invoice_id||r.id)+'/pdf'">Download invoice</a>
+          @if(r.evidence){<a [href]="prefix+'payments/'+r.id+'/evidence'">Download private proof</a>}</div>
+        <details><summary>Adjustments and refunds</summary><pre>{{details.adjustments|json}}</pre></details>
+        <label>Adjustment amount ({{r.currency}})<input inputmode="decimal" class="form-control" [(ngModel)]="amount"></label>
+      }
+      <label>Review reason<input class="form-control" [(ngModel)]="reason"></label>
+      <div class="bar toolbar">
+        @for(a of tab==='Subscriptions'?['CHANGE','SCHEDULE','OVERRIDE','EXTEND',r.held?'RESTORE':'SUSPEND',r.cancel_at_end||r.next_plan?'REACTIVATE':'CANCEL']:
+          tab==='Invoices'?['CREDIT','VOID','UNCOLLECTIBLE']:r.status==='PENDING'?['APPROVED','REJECTED']:r.status==='APPROVED'?['REFUND','REVERSAL']:[];track a){
+          @if(a!=='EXTEND'||r.status==='TRIALING'){
+            <button class="btn btn-outline-primary" [disabled]="busy()||!reason.trim()||((a==='CHANGE'||a==='SCHEDULE')&&!preview)" (click)="ask(a)">{{a}}</button>}
+        }
+      </div>
+    </section>
+  }
+}
+@if(confirm){
+  <app-work-dialog [heading]="'Confirm '+confirm.toLowerCase()" [busy]="busy()" (dismissed)="confirm=''">
+    <p>{{selected?.name||plan?.code}} · {{reason}}</p>
+    @if(amount){<p>{{selected?.currency}} {{amount}}</p>}
+    @if(error()){<p role="alert">{{error()}}</p>}
+    <button class="btn btn-primary" [disabled]="busy()" (click)="tab==='Plans'?publish(confirm):manage(confirm)">Confirm</button>
+  </app-work-dialog>
+}

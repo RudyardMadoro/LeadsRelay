@@ -56,6 +56,7 @@ public class IntegrationService {
  // Paused channels keep the signed, deduplicated item pending. Delivery, consent,
  // deletion and read events still reconcile messages sent before the pause.
  private static final String CHANNEL_ACTIVE="""
+    and not billing_expired and (billing_blocked_at is null or exists(select from webhook_receipt r where r.id=webhook_item.receipt_id and r.expires_at>now()))
     and exists(select from workspace where id=webhook_item.workspace_id and lifecycle='ACTIVE')
     and (provider='FIXTURE' or
         (provider='WHATSAPP_CLOUD' and item_payload->>'kind'='STATUS') or
@@ -79,11 +80,24 @@ public class IntegrationService {
     Work result=tx.execute(s->processClaim(id));
     if(result!=Work.NEXT_PHASE) return result==Work.COMPLETE;
    } catch(Exception e) {
-    log.error("webhook.processing_failed item={} type={}",id,e.getClass().getSimpleName());
+    var restriction=EntitlementService.restriction(e);
+    if(restriction==null) log.error("webhook.processing_failed item={} type={}",id,e.getClass().getSimpleName());
     // The failed transaction rolled back. A different worker may already have completed its claim.
     tx.executeWithoutResult(s->{
      Item item=claim(id);
      if(item==null)return;
+     if(restriction!=null) {
+      db.update("""
+          update webhook_item set state='QUARANTINED',processing_started_at=null,failure_reason=?,
+          billing_blocked_at=coalesce(billing_blocked_at,now()) where id=?
+          """,restriction.code()+": "+restriction.getMessage(),id);
+      db.update("""
+          insert into notification(workspace_id,kind,billing_key,message)
+          values(?,'BILLING','blocked:'||(now() at time zone 'UTC')::date,'Inbound events are waiting for subscription review.')
+          on conflict do nothing
+          """,item.workspace());
+      return;
+     }
      if(FacebookWebhookService.PROVIDER.equals(item.provider())) {
       facebook.rolledBackAttempt(item.workspace(),id);
       facebookFailure(id,item,new FacebookLeadAdsClient.Failure("PROCESSING",redact(e),true,0));
@@ -116,6 +130,7 @@ public class IntegrationService {
     if(text(item.get("messageId"))==null || text(item.get("participantId"))==null) {
      fail(id,claim.attempt(),"Missing message or participant identity",false); return Work.INCOMPLETE;
     }
+    iam.feature(claim.workspace(),"SHARED_INBOX","LEAD_MANAGEMENT");
     ingest(claim.workspace(),claim.connection(),item);
    }
    case "WHATSAPP_CLOUD" -> whatsApp.process(claim.workspace(),claim.connection(),item);
@@ -133,6 +148,7 @@ public class IntegrationService {
     }
    }
    case FacebookWebhookService.PROVIDER -> {
+    iam.feature(claim.workspace(),"FACEBOOK_LEAD_ADS","LEAD_MANAGEMENT");
     try {
      if(!facebook.process(claim.workspace(),claim.connection(),id,item))return Work.NEXT_PHASE;
     } catch(FacebookLeadAdsClient.Failure failure) {
@@ -142,7 +158,7 @@ public class IntegrationService {
    }
    default -> { fail(id,claim.attempt(),"Unsupported integration provider",false); return Work.INCOMPLETE; }
   }
-  db.update("update webhook_item set state='COMPLETED',completed_at=current_timestamp,processing_started_at=null,failure_reason=null where id=?",id);
+  db.update("update webhook_item set state='COMPLETED',completed_at=current_timestamp,processing_started_at=null,failure_reason=null,billing_blocked_at=null where id=?",id);
   if (!FacebookWebhookService.PROVIDER.equals(claim.provider()) || Boolean.TRUE.equals(db.queryForObject(
           "select exists(select 1 from facebook_lead_submission where id=? and status='COMPLETED')",Boolean.class,id)))
    db.update("update integration_connection set last_success_at=current_timestamp,latest_error=case when provider in ('FACEBOOK_MESSENGER','INSTAGRAM') then latest_error when test_ready or provider<>'FACEBOOK_LEAD_ADS' then null else latest_error end where id=?",claim.connection());
@@ -396,7 +412,7 @@ public class IntegrationService {
  }
  public List<Map<String,Object>> health(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select c.id,c.provider,c.display_name,c.external_asset_id,c.environment::text,c.verification_state,c.enabled,c.last_receipt_at,c.last_success_at,c.latest_error,count(*) filter(where i.state='RETRY_SCHEDULED'),count(*) filter(where i.state='QUARANTINED'),c.waba_id,c.business_display_number,c.api_version,c.required_permissions,c.webhook_subscribed,c.test_ready,c.production_ready,c.verified_at,c.last_inbound_at from integration_connection c left join webhook_item i on i.connection_id=c.id where c.workspace_id=? group by c.id order by c.environment,c.display_name",(r,n)->map("id",r.getObject(1),"channel",r.getString(2),"name",r.getString(3),"assetId",r.getString(4),"environment",r.getString(5),"verificationState",r.getString(6),"enabled",r.getBoolean(7),"lastReceiptAt",r.getObject(8),"lastSuccessAt",r.getObject(9),"latestError",r.getString(10),"retryCount",r.getLong(11),"quarantineCount",r.getLong(12),"wabaId",r.getString(13),"businessDisplayNumber",r.getString(14),"apiVersion",r.getString(15),"permissions",Arrays.asList((String[])r.getArray(16).getArray()),"webhookSubscribed",r.getBoolean(17),"testReady",r.getBoolean(18),"productionReady",r.getBoolean(19),"verifiedAt",r.getObject(20),"lastInboundAt",r.getObject(21)),wid);}
  public List<Map<String,Object>> failures(String token,UUID wid){iam.require(token,wid,"MANAGE_SALES");return db.query("select id,external_asset_id,state::text,attempt_count,next_attempt_at,failure_reason,created_at,connection_id,provider,provider<>'INSTAGRAM' or item_payload->>'event' is not null from webhook_item where workspace_id=? and state in('RETRY_SCHEDULED','QUARANTINED') order by created_at desc",(r,n)->map("id",r.getObject(1),"assetId",r.getString(2),"state",r.getString(3),"attemptCount",r.getInt(4),"nextAttemptAt",r.getObject(5),"failureReason",r.getString(6),"createdAt",r.getObject(7),"connectionId",r.getObject(8),"provider",r.getString(9),"replayable",r.getBoolean(10)),wid);}
- @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',attempt_count=case when i.provider in ('FACEBOOK_MESSENGER','INSTAGRAM') then 0 else attempt_count end,next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.provider<>'FACEBOOK_LEAD_ADS' and (i.provider<>'INSTAGRAM' or (i.item_payload->>'event' is not null and ?)) and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled and (i.provider<>'INSTAGRAM' or (c.provider=i.provider and c.external_asset_id=i.external_asset_id and c.webhook_subscribed and c.verified_at is not null)))",id,wid,"WORKSPACE_ADMIN".equals(a.role()));if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
+ @Transactional public void replay(String token,UUID wid,UUID id,String reason){var a=iam.require(token,wid,"MANAGE_SALES");int n=db.update("update webhook_item i set state='PENDING',attempt_count=case when i.provider in ('FACEBOOK_MESSENGER','INSTAGRAM') then 0 else attempt_count end,next_attempt_at=current_timestamp,failure_reason=null where i.id=? and i.workspace_id=? and i.provider<>'FACEBOOK_LEAD_ADS' and (i.provider<>'INSTAGRAM' or (i.item_payload->>'event' is not null and ?)) and not i.billing_expired and i.billing_blocked_at is null and i.state='QUARANTINED' and exists(select 1 from integration_connection c where c.id=i.connection_id and c.workspace_id=i.workspace_id and c.enabled and (i.provider<>'INSTAGRAM' or (c.provider=i.provider and c.external_asset_id=i.external_asset_id and c.webhook_subscribed and c.verified_at is not null)))",id,wid,"WORKSPACE_ADMIN".equals(a.role()));if(n==0)throw hidden();db.update("insert into webhook_replay_audit(webhook_item_id,workspace_id,actor_user_id,reason,outcome) values(?,?,?,?, 'SCHEDULED')",id,wid,a.user().id(),reason);iam.audit(wid,a.user().id(),"WEBHOOK_REPLAY_REQUESTED","webhook_item",id,Map.of("outcome","SCHEDULED"),reason);}
  @Transactional public Map<String,Object> createFixtureConnection(String token,UUID wid,String appEnvironment,String asset,String name){var a=iam.require(token,wid,"MANAGE_SALES");UUID id=UUID.randomUUID();db.update("insert into integration_connection(id,workspace_id,provider,app_environment,environment,external_asset_id,display_name,secret_ciphertext) values(?,?,'FIXTURE',?,'FIXTURE',?,?,?)",id,wid,appEnvironment,asset,name,"configured-by-server");iam.audit(wid,a.user().id(),"INTEGRATION_CONNECTED","integration_connection",id,Map.of("provider","FIXTURE","assetId",asset),null);return Map.of("id",id,"assetId",asset);}
  public int processDueMedia(){return media.processDue();}
  public ResponseEntity<byte[]> attachment(String token,UUID wid,UUID id){return media.attachment(token,wid,id);}

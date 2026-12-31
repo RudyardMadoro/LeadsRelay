@@ -54,6 +54,7 @@ class MessengerOutboundService {
     Map<String,Object> queue(String token,UUID wid,UUID conversation,WhatsAppOutboundService.Reply reply) {
         var actor=iam.require(token,wid,"VIEW_SALES_DATA");
         var c=policy.context(actor,conversation);
+        iam.feature(wid,"SHARED_INBOX",c.route().instagram()?"INSTAGRAM_MESSAGING":"FACEBOOK_MESSENGER");
         if(!"FREE_FORM".equalsIgnoreCase(reply.kind())||reply.templateName()!=null||reply.templateVersion()!=null
                 ||reply.language()!=null||reply.parameters()!=null&&!reply.parameters().isEmpty())
             throw bad("Replies support text or an attachment only.");
@@ -74,6 +75,7 @@ class MessengerOutboundService {
                                        UUID replyToMessageId) {
         var actor=iam.require(token,wid,"VIEW_SALES_DATA");
         var c=policy.context(actor,conversation);
+        iam.feature(wid,"SHARED_INBOX",c.route().instagram()?"INSTAGRAM_MESSAGING":"FACEBOOK_MESSENGER");
         if(file==null||file.isEmpty()||file.getSize()>25L*1024*1024) throw bad("Choose an attachment of up to 25 MB.");
         try {
             var media=policy.validate(c.route(),file.getOriginalFilename(),file.getContentType(),file.getBytes());
@@ -142,6 +144,7 @@ class MessengerOutboundService {
 
     private String recheck(Work work) {
         var actor=iam.requireMembership(work.wid,work.membership,"VIEW_SALES_DATA");
+        iam.feature(work.wid,"SHARED_INBOX",work.route.instagram()?"INSTAGRAM_MESSAGING":"FACEBOOK_MESSENGER");
         var current=policy.context(actor,work.route.conversation());
         if(!work.route.equals(current.route())) throw blocked("The conversation or recipient changed. Review the lead before replying.");
         if(work.route.instagram()&&"TEXT".equals(work.type)) InstagramOutboundService.validateText(work.body);

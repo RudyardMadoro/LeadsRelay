@@ -12,6 +12,21 @@
       @if (crumb().name === 'Lead details' || crumb().name === 'Add lead') { <a routerLink="/leads">Leads</a> }
       <span aria-current="page">{{crumb().name}}</span>
     </nav>
+    @if(billing.banner(); as message){
+      <div class="alert alert-warning" role="status">{{message}}
+        @if(billing.session.admin()){ <a routerLink="/billing">Review billing</a> }
+        @else { Contact your workspace administrator. }
+      </div>
+    }
+    @if(billing.session.billingRestriction();as issue){
+      <div class="alert alert-info d-flex align-items-center gap-2 flex-wrap" role="status">
+        <i class="ti ti-lock" aria-hidden="true"></i> {{issue.message}}
+        @if(billing.session.admin()){
+          <a routerLink="/billing" [queryParams]="{feature:issue.key}" (click)="billing.session.billingRestriction.set(null)">Compare plans</a>
+        }@else{ Contact your workspace administrator. }
+        <button class="btn-close ms-auto" aria-label="Dismiss" (click)="billing.session.billingRestriction.set(null)"></button>
+      </div>
+    }
     <main #main tabindex="-1" id="main"><router-outlet /></main>
   </div>
 </div>

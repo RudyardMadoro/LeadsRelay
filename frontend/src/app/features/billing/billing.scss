@@ -1,0 +1,20 @@
+:host{display:block;min-width:0}
+h1{font-size:1.45rem;margin:0}h2{font-size:1.08rem;margin:0 0 .7rem}
+small{color:var(--bs-secondary-color);font-size:.78rem}
+.card{border:1px solid var(--bs-border-color);padding:1.25rem;gap:.6rem;margin-bottom:1rem;min-width:0}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));margin-bottom:1rem}
+.grid .card{margin:0}
+.bar,.tabs{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;margin-bottom:1rem}
+.bar{justify-content:space-between}.tabs{border-bottom:1px solid var(--bs-border-color)}
+.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:inherit;padding:.7rem;font-weight:500}
+.tabs button.active{color:var(--bs-link-color);border-color:#1677ff}
+.plan h2,.hero h2,.price{font-size:1.55rem;font-weight:650}
+.plan .btn,.plan a{margin-top:auto}.plan p{min-height:2.6em}
+.recommended{border:2px solid #1677ff}.recommended small,.hero small{font-weight:700;color:var(--bs-link-color)}
+.hero{background:linear-gradient(120deg,rgba(22,119,255,.09),transparent),var(--bs-body-bg)}
+progress{width:100%;height:.75rem;accent-color:#1677ff}
+article .bar{margin-bottom:.3rem}
+label{display:block;font-weight:500;min-width:0}
+input,select,textarea{margin-top:.35rem}
+.table{vertical-align:middle;white-space:nowrap}p{overflow-wrap:anywhere;margin-bottom:.55rem}
+@media(max-width:600px){.card{padding:.95rem}.tabs{gap:.1rem}.tabs button{padding:.6rem .4rem}.bar label{width:100%}}

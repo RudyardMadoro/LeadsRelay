@@ -3,9 +3,10 @@
     <h2 class="h6 m-0" id="ownership-title">Ownership</h2>
     @if (manager) {
       @if (lead().primaryOwner) {
+        <app-feature-gate feature="LEAD_HANDOVER" label="Ownership transfer">
         <button class="btn btn-sm btn-outline-primary" [disabled]="tasks() === null" (click)="open('transfer')">
           <i class="ti ti-arrows-right-left" aria-hidden="true"></i> Transfer ownership
-        </button>
+        </button></app-feature-gate>
       } @else {
         <button class="btn btn-sm btn-primary" (click)="open('owner')">Assign owner</button>
       }
@@ -23,9 +24,10 @@
     <div class="d-flex flex-wrap align-items-center gap-2 justify-content-between">
       <strong>Collaborators</strong>
       @if (manager) {
+        <app-feature-gate feature="MULTI_REP_ASSIGNMENT" label="Adding collaborators">
         <button class="btn btn-sm btn-outline-secondary" (click)="open('collaborators')">
           <i class="ti ti-plus" aria-hidden="true"></i> Add collaborator
-        </button>
+        </button></app-feature-gate>
       }
     </div>
     @for (person of lead().collaborators; track person.membershipId) {
@@ -61,10 +63,10 @@
             <label>Reason for transfer
               <textarea class="form-control" rows="2" formControlName="reason" required maxlength="1000"></textarea>
             </label>
-            <label class="d-flex gap-2 align-items-start">
+            @if(multiRep){<label class="d-flex gap-2 align-items-start">
               <input type="checkbox" class="form-check-input flex-shrink-0" formControlName="retain" (change)="changes.clear()">
               Keep {{ snapshot.primaryOwner?.displayName }} as a collaborator
-            </label>
+            </label>}
             <div>
               <strong>Open tasks ({{ openTasks.length }})</strong>
               @if (openTasks.length) {

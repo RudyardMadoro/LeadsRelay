@@ -1,0 +1,11 @@
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.75rem;margin-bottom:1rem}
+.metrics article{border:1px solid var(--bs-border-color);border-radius:.6rem;background:var(--bs-body-bg);padding:1rem}
+.metrics strong{display:block;font-size:1.35rem}
+.compare{max-height:19rem;overflow:auto}
+figure{min-width:0}figure div{display:grid;grid-template-columns:7rem 1fr auto;align-items:center;gap:.6rem}
+figure progress{height:1.1rem}
+details{max-width:100%;margin-bottom:1rem}summary{cursor:pointer;color:var(--bs-link-color)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+input[type=checkbox]{accent-color:#1677ff}
+textarea{width:100%}
+.toolbar{position:sticky;bottom:0;background:var(--bs-body-bg);padding:.75rem;border-top:1px solid var(--bs-border-color)}

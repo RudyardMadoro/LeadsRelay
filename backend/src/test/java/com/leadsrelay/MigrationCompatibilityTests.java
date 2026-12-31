@@ -64,6 +64,8 @@ class MigrationCompatibilityTests {
         assertThat(db.queryForObject("select lifecycle from workspace where id=?",String.class,workspace)).isEqualTo("ACTIVE");
         assertThat(db.queryForObject("select owner_id from workspace where id=?",UUID.class,workspace)).isNull();
         assertThat(db.queryForObject("select count(*) from registration",Integer.class)).isZero();
+        assertThat(db.queryForObject("select v.code from subscription s join plan_version v on v.id=s.plan_id where workspace_id=?",String.class,workspace)).isEqualTo("LEGACY");
+        assertThat(db.queryForObject("select billing_terms(?,now())->>'LEADS'",String.class,workspace)).isEqualTo("-1");
         assertThat(db.queryForObject("select id from follow_up_task where id=?", UUID.class, task)).isEqualTo(task);
         assertThat(db.queryForObject("select task_id from in_app_reminder where id=?", UUID.class, reminder)).isEqualTo(task);
         assertThat(db.queryForObject("select deduplication_key from webhook_item where id=?", String.class, item)).isEqualTo("local:asset-legacy:legacy-event");

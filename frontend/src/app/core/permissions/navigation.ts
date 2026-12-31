@@ -29,6 +29,7 @@ export const pages: Page[] = [
   {group:'Integrations', path:'integrations/instagram', name:'Instagram', icon:'brand-instagram', access:'instagram'},
   {group:'Integrations', path:'integrations/webhooks', name:'Webhook activity', icon:'activity', access:'MANAGE_SALES'},
   {group:'Integrations', path:'integrations/reviews', name:'Review queue', icon:'clipboard-list', access:'MANAGE_SALES'},
+  {group:'Administration', path:'billing', name:'Billing & Subscription', icon:'receipt', access:'billing'},
   {group:'Administration', path:'settings', name:'Workspace settings', icon:'adjustments', access:'VIEW_SETTINGS'},
   {group:'Administration', path:'users', name:'Users and roles', icon:'user-check', access:'MANAGE_USERS'},
   {group:'Administration', path:'teams', name:'Teams', icon:'affiliate', access:'MANAGE_TEAMS'},
@@ -46,7 +47,7 @@ export function allowed(member: Membership | undefined, access: string): boolean
   if (!member || member.status !== 'ACTIVE') return false;
   if (member.lifecycle && member.lifecycle!=='ACTIVE') {
     return member.lifecycle==='ONBOARDING' && !!member.owner && member.role==='WORKSPACE_ADMIN'
-      && ['messenger','facebook','instagram'].includes(access);
+      && ['messenger','facebook','instagram','billing'].includes(access);
   }
   switch (access) {
     case 'analytics': return member.permissions.some(p => ['VIEW_REPORTS','REPORT_OWN','REPORT_TEAM','REPORT_WORKSPACE'].includes(p));
@@ -57,15 +58,23 @@ export function allowed(member: Membership | undefined, access: string): boolean
     case 'whatsapp': return member.role === 'WORKSPACE_ADMIN' || member.permissions.includes('MANAGE_SALES');
     case 'facebook': return member.role === 'WORKSPACE_ADMIN' || canReviewFacebook(member);
     case 'instagram': case 'messenger': return member.role === 'WORKSPACE_ADMIN';
+    case 'billing': return member.role==='WORKSPACE_ADMIN';
     case 'profile': return true;
     default: return member.permissions.includes(access);
   }
 }
 
+export function billingAllows(member: Membership | undefined, feature?: string): boolean {
+  const billing = member?.billing;
+  if (!billing) return true;
+  return !billing.held && !['EXPIRED', 'CANCELLED', 'SUSPENDED'].includes(billing.status)
+    && (!feature || billing.features[feature] !== 0);
+}
+
 export function navigation(member: Membership | undefined) {
   const groups = new Map<string, Page[]>();
   for (const page of pages) {
-    if (!allowed(member, page.access)) continue;
+    if (!allowed(member, page.access) || (!billingAllows(member) && page.access !== 'billing')) continue;
     if (!groups.has(page.group)) groups.set(page.group, []);
     groups.get(page.group)!.push(page);
   }
@@ -76,6 +85,7 @@ export function landing(member: Membership | undefined) {
   if (!member) return '/workspaces';
   if (member.lifecycle === 'ONBOARDING' && member.owner) return '/onboarding';
   if (member.lifecycle && member.lifecycle !== 'ACTIVE') return '/status';
+  if (!billingAllows(member)) return allowed(member, 'billing') ? '/billing' : '/restricted';
   if (allowed(member, 'VIEW_SALES_DATA')) return '/dashboard';
   if (allowed(member, 'analytics')) return '/analytics';
   if (allowed(member, 'MANAGE_USERS')) return '/users';

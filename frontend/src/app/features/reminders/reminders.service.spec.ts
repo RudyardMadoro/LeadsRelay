@@ -18,7 +18,7 @@ describe('Workspace reminders', () => {
     allowed.set(true);
     TestBed.configureTestingModule({providers: [
       provideHttpClient(), provideHttpClientTesting(), RemindersService,
-      {provide: SessionService, useValue: {workspaceId: workspace, can: allowed}}
+      {provide: SessionService, useValue: {workspaceId: workspace, can: allowed, membership: () => undefined}}
     ]});
     http = TestBed.inject(HttpTestingController);
   });

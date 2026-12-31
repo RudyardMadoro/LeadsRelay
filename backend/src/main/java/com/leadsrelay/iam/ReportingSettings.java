@@ -28,7 +28,7 @@ class ReportingSettings {
         if(!a.permissions().contains("COMMISSION_CONFIGURE")&&!a.permissions().contains("MANAGE_REPORTS"))throw ReportScope.denied();
         var result=new LinkedHashMap<String,Object>();
         result.put("settings",settings(wid));
-        if(a.permissions().contains("COMMISSION_CONFIGURE")){
+        if(a.permissions().contains("COMMISSION_CONFIGURE") && iam.enabled(wid,"COMMISSION_REPORTING")){
             result.put("currency",db.queryForObject("select currency from workspace where id=?",String.class,wid));
             result.put("plans",plans(wid,null));
             result.put("reps",members(wid));
@@ -51,6 +51,7 @@ class ReportingSettings {
         if(!actor.permissions().contains("MANAGE_REPORTS")&&(!actor.permissions().contains("COMMISSION_CONFIGURE")||
             old.sla!=in.sla||old.stale!=in.stale||old.minimum!=in.minimum||old.leaderboard!=in.leaderboard||!old.bands.equals(in.bands)))throw ReportScope.denied();
         if((old.enabled!=in.enabled||old.own!=in.own)&&!actor.permissions().contains("COMMISSION_CONFIGURE"))throw ReportScope.denied();
+        if(in.enabled && (!old.enabled || old.own!=in.own)) iam.feature(wid,"COMMISSION_REPORTING");
         if(in.sla<1||in.stale<1||in.minimum<1||in.bands==null||in.bands.isEmpty()||in.bands.size()>12||
            !in.bands.equals(in.bands.stream().filter(x->x!=null&&x>0).sorted().distinct().toList()))throw bad("Use positive targets and increasing hour boundaries.");
         if(db.update("""

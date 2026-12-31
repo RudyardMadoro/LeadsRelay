@@ -54,6 +54,7 @@ class PlatformDemo implements ApplicationRunner {
                 values(?,?,?,?::jsonb,?,?,now(),now(),?,?,case when ? then null else now() end,case when ? then now() end)
                 """,wid,name,"demo-"+wid,profile,status,status.equals("ONBOARDING")?4:8,
                 za?"Africa/Johannesburg":"Africa/Harare",za?"ZAR":"USD",status.equals("ONBOARDING"),za);
+            if(status.equals("ONBOARDING")) db.query("select legacy_subscription(?)",r->{},wid);
             db.update("""
                 insert into workspace_membership(workspace_id,user_id,role,delegated_permissions)
                 values(?,?,'WORKSPACE_ADMIN',array['VIEW_SALES_DATA','MANAGE_SALES'])

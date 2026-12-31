@@ -2,7 +2,7 @@
   <div><h1>Workspace settings</h1><p>{{session.membership()?.workspaceName}}</p></div>
   @if (data(); as workspace) {
     <span class="status-badge" [attr.data-tone]="workspace.automaticRouting ? 'success' : 'neutral'">
-      Automatic routing {{workspace.automaticRouting ? 'on' : 'off'}}{{dirty ? ' · unsaved' : ''}}
+      Automatic routing {{locked('routing') ? 'unavailable' : workspace.automaticRouting ? 'on' : 'off'}}{{dirty ? ' · unsaved' : ''}}
     </span>
   }
 </div>
@@ -23,7 +23,11 @@
       </p>
     }
     @if (data(); as s) {
-      @switch (tab) {
+      @if(locked(tab)){
+        <p class="alert alert-info">This configuration is preserved. Editing requires {{required[tab].replaceAll('_',' ').toLowerCase()}}.
+          @if(session.membership()?.role==='WORKSPACE_ADMIN'){<a routerLink="/billing" [queryParams]="{feature:required[tab]}">Compare plans</a>}
+        </p>
+      }@else { @switch (tab) {
         @case ('team') {
           <section class="card">
             <div class="card-header"><h2>Teams and members</h2></div>
@@ -147,7 +151,7 @@
                       <option value="REOPEN">Reopen automatically</option>
                     </select>
                   </label>
-                  <label class="d-block mt-3"><input type="checkbox" [(ngModel)]="s.automaticRouting"> Route new leads automatically</label>
+                  <label class="d-block mt-3"><input type="checkbox" [(ngModel)]="s.automaticRouting" [disabled]="locked('routing')"> Route new leads automatically</label>
                   <label class="d-block mt-2"><input type="checkbox" [(ngModel)]="s.manualClaiming"> Allow eligible representatives to claim leads</label>
                 </div>
               } @else if (tab === 'channels') {
@@ -208,7 +212,7 @@
             }
           </section>
         }
-      }
+      } }
     } @else if (!error()) { <div class="skeleton" role="status" aria-label="Loading settings"></div> }
   </div>
 </div>

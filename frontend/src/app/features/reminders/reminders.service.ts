@@ -1,5 +1,6 @@
 import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { tap } from 'rxjs';
+import { billingAllows } from '../../core/permissions/navigation';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage, WorkspaceApi } from '../../core/workspace/workspace-api';
 
@@ -19,13 +20,15 @@ export class RemindersService {
   private readonly api = inject(WorkspaceApi);
   private readonly session = inject(SessionService);
   private readonly revision = signal(0);
+  private readonly available = computed(() => this.session.can('VIEW_SALES_DATA')
+    && billingAllows(this.session.membership(), 'REMINDERS'));
   private lastFetch = 0;
   private readonly data = signal<{workspace: string; items: Reminder[]} | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
   readonly items = computed(() => {
     const current = this.data();
-    return current && current.workspace === this.session.workspaceId() && this.session.can('VIEW_SALES_DATA')
+    return current && current.workspace === this.session.workspaceId() && this.available()
       ? current.items : [];
   });
   readonly unread = computed(() => this.items().filter(item => !item.readAt).length);
@@ -35,7 +38,7 @@ export class RemindersService {
       const workspace = this.session.workspaceId();
       this.revision();
       this.error.set('');
-      if (!workspace || !this.session.can('VIEW_SALES_DATA')) {
+      if (!workspace || !this.available()) {
         this.data.set(null);
         this.loading.set(false);
         return;

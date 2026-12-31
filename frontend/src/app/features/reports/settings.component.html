@@ -13,7 +13,7 @@
       </div>
       <label class="mt-3"><input type="checkbox" [(ngModel)]="c.settings.leaderboard"> Allow representatives with leaderboard access to see peer rankings</label>
     }
-    @if(session.can('COMMISSION_CONFIGURE')){
+    @if(session.can('COMMISSION_CONFIGURE') && session.membership()?.billing?.features?.['COMMISSION_REPORTING']!==0){
       <div class="checks">
         <label><input type="checkbox" [(ngModel)]="c.settings.enabled"> Enable commissions for future wins</label>
         <label><input type="checkbox" [(ngModel)]="c.settings.own"> Let beneficiaries see personal commissions</label>
@@ -21,7 +21,7 @@
     }
     <div><button class="btn btn-primary mt-2" (click)="save(c.settings)" [disabled]="busy()">Save preferences</button></div>
   </section>
-  @if(session.can('COMMISSION_CONFIGURE')){
+  @if(session.can('COMMISSION_CONFIGURE') && session.membership()?.billing?.features?.['COMMISSION_REPORTING']!==0){
     <section class="card p-3">
       <div class="d-flex justify-content-between align-items-center"><h2>Commission plans</h2><button class="btn btn-outline-primary" (click)="edit()">New plan</button></div>
       <p class="text-muted">Each save creates a version. The latest version whose start date has arrived applies to future wins. Overlapping matches block closing until resolved.</p>

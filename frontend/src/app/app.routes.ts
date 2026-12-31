@@ -33,6 +33,9 @@ export const routes: Routes = [
     path:'', canActivate:[workspaceGuard],
     loadComponent: () => import('./layout/admin-layout/admin-layout.component').then(m => m.AdminLayoutComponent),
     children:[
+      feature('billing', () => import('./features/billing/billing.component').then(m => m.BillingComponent)),
+      {path:'restricted',loadComponent:()=>import('./features/billing/billing.component').then(m=>m.RestrictedComponent),
+        data:{group:'Account',name:'Subscription access',access:'profile'},canActivate:[permissionGuard]},
       feature('profile', () => import('./features/authentication/profile.component').then(m => m.ProfileComponent)),
       feature('dashboard', () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent)),
       {path:'sales-snapshot', pathMatch:'full', redirectTo:'dashboard'},

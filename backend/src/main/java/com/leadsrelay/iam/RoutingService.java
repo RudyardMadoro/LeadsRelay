@@ -64,6 +64,11 @@ class RoutingService {
 
     private void automatic(Lead lead,String correlation,int attempt) {
         String trigger=attempt==0?"INTAKE":"RETRY";
+        if(!iam.enabled(lead.wid,"AUTOMATIC_ROUTING")) {
+            record(lead,trigger,correlation,null,lead.previous,lead.team,"DISABLED","Subscription restriction",
+                "Automatic routing unavailable",null,null,false);
+            return;
+        }
         Settings settings=planner.settings(lead.wid);
         if (!settings.automatic() || lead.previous!=null || lead.closed) {
             String outcome=!settings.automatic()?"DISABLED":"PRESERVED";

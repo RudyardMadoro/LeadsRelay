@@ -3,6 +3,12 @@
   @if(mode!=='status' && mode!=='join') {
     <aside>
       <small>WORKSPACE SETUP</small>
+      @if(session.membership()?.billing; as plan) {
+        @if(plan.status==='TRIALING') {
+          <p>{{plan.plan}} trial ends {{plan.trialEnd?.slice(0,10)}} UTC. No payment details needed.</p>
+        }
+        <a routerLink="/billing">Compare plans</a>
+      }
       <progress [value]="step" max="7" aria-label="Setup progress"></progress>
       <ol>@for(title of steps;track title;let i=$index) {
         <li [class.done]="i+1 < step" [attr.aria-current]="step===i+1?'step':null"><span>{{i+1 < step?'✓':i+1}}</span>{{title}}</li>
@@ -110,6 +116,7 @@
               </div>
             }
             <button class="btn btn-outline-primary" type="button" (click)="addService()">+ Add service</button>
+            @if(session.membership()?.billing?.features?.['CUSTOM_PIPELINES']!==0){
             <h2>Sales pipeline</h2><p>Use the default or edit stages below. Stages link to their neighbours and both outcomes.</p>
             @for(s of live;track s.id;let i=$index) {
               <div class="line">
@@ -122,8 +129,9 @@
               </div>
             }
             <button type="button" class="btn btn-outline-primary" (click)="addStage()">+ Add stage</button>
+            }@else{<p>Your plan includes the standard sales pipeline.</p>}
             <h2>Lead assignment</h2>
-            <label>Strategy<select name="automatic" [(ngModel)]="data.automatic"><option [ngValue]="false">Manual assignment</option><option [ngValue]="true">Round robin · Sales team</option></select></label>
+            <label>Strategy<select name="automatic" [(ngModel)]="data.automatic"><option [ngValue]="false">Manual assignment</option><option [disabled]="session.membership()?.billing?.features?.['AUTOMATIC_ROUTING']===0" [ngValue]="true">Round robin · Sales team</option></select></label>
             <p>Leads stay unassigned when no eligible representative is available.</p>
           }
           @if(step===5 && setup;as data) {

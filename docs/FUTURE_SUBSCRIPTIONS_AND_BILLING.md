@@ -1,4 +1,6 @@
-# Commercial extension point
+# Original Phase 15 commercial extension point
+
+This historical design is superseded by the [Phase 16 implementation](PHASE_16_SUBSCRIPTIONS_BILLING_ENTITLEMENTS.md) and [current architecture](BILLING_ARCHITECTURE.md).
 
 Phase 15 has no plan, trial or commercial limits. A business is identified by workspace.id. Keep a future billing account independent of this ID so branches can share billing without sharing lead history, assignments or grants.
 

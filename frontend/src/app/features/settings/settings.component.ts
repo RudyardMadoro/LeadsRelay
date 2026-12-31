@@ -55,6 +55,8 @@ export class SettingsComponent {
   private readonly services = viewChild(ServicesSettingsComponent);
   private readonly fields = viewChild(FieldsSettingsComponent);
   readonly session = inject(SessionService);
+  readonly required:Record<string,string>={pipeline:'CUSTOM_PIPELINES',fields:'CUSTOM_FIELDS',routing:'AUTOMATIC_ROUTING'};
+  locked(tab:string) {return this.session.membership()?.billing?.features[this.required[tab]]===0;}
   readonly canManage = this.session.can('MANAGE_CONFIGURATION');
   readonly label = label;
   readonly channels = channels.filter(c => !['MANUAL','META'].includes(c.id));

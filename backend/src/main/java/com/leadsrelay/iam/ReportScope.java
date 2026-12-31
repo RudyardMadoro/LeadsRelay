@@ -19,7 +19,7 @@ final class ReportScope {
     final Map<String,Object> settings;
 
     ReportScope(IamService.Access a, JdbcTemplate db, LeadAccessPolicy policy, MultiValueMap<String,String> q,
-                boolean exporting,boolean commissionReport) {
+                boolean exporting,boolean commissionReport,boolean commissionAccess) {
         actor=a;
         query=q;
         export=exporting;
@@ -30,7 +30,7 @@ final class ReportScope {
             """,a.workspaceId());
         boolean all=has(ledger?"COMMISSION_ALL":"REPORT_WORKSPACE");
         boolean managed=has(ledger?"COMMISSION_TEAM":"REPORT_TEAM");
-        commissions=(boolean)settings.get("commissions_enabled") && (has("COMMISSION_ALL")||has("COMMISSION_TEAM")
+        commissions=commissionAccess && (boolean)settings.get("commissions_enabled") && (has("COMMISSION_ALL")||has("COMMISSION_TEAM")
                 || has("COMMISSION_OWN")&&(boolean)settings.get("show_own_commission"));
         if(ledger?!commissions:!(all||managed||has("REPORT_OWN")||has("VIEW_REPORTS"))) throw denied();
         if(export && (!has("EXPORT_DATA")||ledger&&(!has("EXPORT_FINANCIALS")||!has("COMMISSION_EXPORT")))) throw denied();

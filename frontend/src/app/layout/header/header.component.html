@@ -6,7 +6,7 @@
       <option [value]="item.workspaceId" [selected]="item.workspaceId === session.workspaceId()">{{item.workspaceName}}</option>
     }
   </select>
-  @if (session.can('VIEW_SALES_DATA')) {
+  @if (sales() && feature('LEAD_MANAGEMENT')) {
     <form role="search" class="header-search" (submit)="$event.preventDefault(); search(query.value)">
       <i class="ti ti-search" aria-hidden="true"></i>
       <input #query type="search" aria-label="Search leads" placeholder="Search leads…" class="form-control">
@@ -14,8 +14,10 @@
   }
   @if (session.membership()?.lifecycle === 'ONBOARDING') { <a class="btn btn-primary" routerLink="/onboarding">Return to setup</a> }
   <div class="actions">
-    @if (session.can('VIEW_SALES_DATA')) {
+    @if (sales() && feature('LEAD_MANAGEMENT') && feature('MANUAL_LEAD_CAPTURE')) {
       <a routerLink="/leads/new" class="btn btn-primary quick-add" aria-label="Add lead" title="Add lead"><i class="ti ti-plus" aria-hidden="true"></i><span>Add lead</span></a>
+    }
+    @if (sales() && feature('REMINDERS')) {
       <a class="icon-button notifications" routerLink="/reminders" [attr.aria-label]="'Notifications, ' + reminders.unread() + ' unread'" title="Reminders">
         <i class="ti ti-bell" aria-hidden="true"></i>
         @if (reminders.unread()) { <small>{{reminders.unread()}}</small> }

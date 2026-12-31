@@ -148,6 +148,7 @@ class RoutingCatalog {
     /** The workspace lock serializes rank changes, including two concurrent additions to an empty list. */
     private IamService.Access editor(String token,UUID wid) {
         var a=iam.require(token,wid,"MANAGE_ROUTING");
+        iam.feature(wid,"AUTOMATIC_ROUTING");
         db.queryForObject("select id from workspace where id=? for no key update",UUID.class,wid);
         return a;
     }

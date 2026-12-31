@@ -175,7 +175,7 @@ export class WizardComponent {
         else await this.requestEmail();
       } else if(this.step===4) {
         const {timezone,currency,dateFormat,timeFormat,automatic,pipeline,services}=this.setup!;
-        connectStages(pipeline.stages);
+        if(this.session.membership()?.billing?.features['CUSTOM_PIPELINES']!==0)connectStages(pipeline.stages);
         await firstValueFrom(this.http.put(this.base,{profile:this.profile,timezone,currency,dateFormat,timeFormat,automatic,pipeline,services}));
         await this.load();this.go(5);
       } else if(this.step===5 && this.members.length) {

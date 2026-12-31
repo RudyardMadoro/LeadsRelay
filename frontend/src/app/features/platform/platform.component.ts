@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { combineLatest, firstValueFrom } from 'rxjs';
 import { SessionService } from '../../core/authentication/session.service';
+import { PlatformBillingComponent } from '../billing/platform-billing.component';
 import { BrandComponent } from '../../shared/components/ui';
 
 type Row=Record<string,any>;
@@ -29,7 +30,7 @@ export function period(key:string,now=new Date()) {
 }
 
 @Component({
-  selector:'app-platform',imports:[BrandComponent,FormsModule,RouterLink],
+  selector:'app-platform',imports:[BrandComponent,FormsModule,RouterLink,PlatformBillingComponent],
   templateUrl:'./platform.component.html',styleUrl:'./platform.component.scss'
 })
 export class PlatformComponent {
@@ -58,7 +59,7 @@ export class PlatformComponent {
       this.filters={};this.page=0;this.range='';this.sort='registered';this.direction='desc';
       for(const k of ['country','industry','status','completion','start','end','q']) if(query.get(k)) this.filters[k]=query.get(k)!;
       if(this.filters['start']) this.range='custom';
-      if(this.section!=='authenticate' && !Object.hasOwn(menus,this.section)) {void this.router.navigateByUrl('/platform');return;}
+      if(!['authenticate','billing'].includes(this.section) && !Object.hasOwn(menus,this.section)) {void this.router.navigateByUrl('/platform');return;}
       this.toast.set('');void this.load();
     });
   }
@@ -105,7 +106,7 @@ export class PlatformComponent {
   async load(page=0) {
     this.page=page;this.rows=[];this.dashboard={};this.policy={};this.detail={};this.selection=undefined;
     const request=++this.revision;
-    if(this.section==='authenticate') return;
+    if(['authenticate','billing'].includes(this.section)) return;
     await this.run(async()=>{
       const params={...this.filters,page,sort:this.sort,direction:this.direction};
       const data=await firstValueFrom(this.http.get<any>(this.api+this.section,{params}));

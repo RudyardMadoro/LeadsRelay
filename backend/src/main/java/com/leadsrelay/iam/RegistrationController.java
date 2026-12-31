@@ -22,6 +22,7 @@ class RegistrationController {
     private final PasswordEncoder passwords;
     private final PlatformEvents events;
     private final RegistrationCodes codes;
+    private final SubscriptionService subscriptions;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
     @Value("${app.terms-url}") String terms;
@@ -31,7 +32,8 @@ class RegistrationController {
     @Value("${app.draft-hours}") int draftHours;
 
     RegistrationController(JdbcTemplate db,IamService iam,IamController auth,PasswordEncoder passwords,
-                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx,RegistrationCodes codes) {
+                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx,RegistrationCodes codes,SubscriptionService subscriptions) {
+        this.subscriptions=subscriptions;
         this.db=db; this.iam=iam; this.auth=auth; this.passwords=passwords;
         this.events=events; this.json=json; this.tx=tx;
         this.codes=codes;
@@ -217,6 +219,7 @@ class RegistrationController {
               case lower(profile->>'country') when 'south africa' then 'ZAR' else 'USD' end
             from registration where id=?
             """,wid,"business-"+wid,id);
+        subscriptions.provision(wid,uid);
         db.update("""
             insert into workspace_membership(workspace_id,user_id,role,delegated_permissions)
             values(?,?,'WORKSPACE_ADMIN',array['VIEW_SALES_DATA','MANAGE_SALES'])

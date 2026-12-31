@@ -16,6 +16,10 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     takeUntil(session.invalidate),
     catchError(error => {
       if (error instanceof HttpErrorResponse && error.status === 401) session.expire();
+      if (error instanceof HttpErrorResponse && error.status===402) {
+        const problem=error.error?.error;
+        if(problem?.feature||problem?.metric)session.billingRestriction.set({key:problem.feature||problem.metric,message:problem.message});
+      }
       if (error instanceof HttpErrorResponse && error.status === 423) void session.unavailable();
       return throwError(() => error);
     })

@@ -10,7 +10,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiErrorHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<?> api(ApiException e) {
-        return ResponseEntity.status(e.status()).body(Map.of("error", Map.of("code", e.code(), "message", e.getMessage())));
+        var error=new java.util.LinkedHashMap<>(e.details);
+        error.put("code",e.code()); error.put("message",e.getMessage());
+        return ResponseEntity.status(e.status()).body(Map.of("error",error));
+    }
+    @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+    ResponseEntity<?> data(org.springframework.dao.DataAccessException e) {
+        var restriction=EntitlementService.restriction(e);
+        if(restriction!=null) return api(restriction);
+        throw e;
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<?> validation(MethodArgumentNotValidException e) {

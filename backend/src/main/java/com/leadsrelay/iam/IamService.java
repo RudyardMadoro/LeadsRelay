@@ -100,6 +100,10 @@ public class IamService {
                 row.put("dateFormat",rs.getString(14));
                 row.put("timeFormat",rs.getString(15));
                 row.put("gettingStarted",rs.getBoolean(16));
+                if("ACTIVE".equals(rs.getString(5)) && ("ACTIVE".equals(rs.getString(11)) ||
+                    ("ONBOARDING".equals(rs.getString(11)) && rs.getBoolean(12)))) {
+                    for(var policy:entitlements) row.put("billing",policy.summary(rs.getObject(1,UUID.class)));
+                }
                 return row;
             },u.id());
         UUID active=db.queryForObject("select active_workspace_id from user_session where token_hash=?",UUID.class,hash(raw));
@@ -113,6 +117,21 @@ public class IamService {
 
     public void switchWorkspace(String raw, UUID wid) { Identity u=identity(raw); membershipAccess(u,wid,null); db.update("update user_session set active_workspace_id=? where token_hash=?",wid,hash(raw)); }
 
+    Access billingAccess(String raw,UUID wid,boolean admin) {
+        var a=membershipAccess(identity(raw),wid,null);
+        if(admin && !"WORKSPACE_ADMIN".equals(a.role())) throw forbidden();
+        if(!db.queryForObject("""
+            select lifecycle='ACTIVE' or (lifecycle='ONBOARDING' and owner_id=?) from workspace where id=?
+            """,Boolean.class,a.user.id(),wid)) throw forbidden();
+        return a;
+    }
+    void feature(UUID wid,String...keys) {
+        for(var policy:entitlements) policy.require(wid,keys);
+    }
+    boolean enabled(UUID wid,String key) {
+        try { feature(wid,key); return true; }
+        catch(ApiException e) { if(e.status()!=HttpStatus.PAYMENT_REQUIRED) throw e; return false; }
+    }
     Access require(String raw, UUID wid, String permission) { return requireActive(identity(raw),wid,permission); }
     UUID requireAdmin(String raw, UUID wid) {
         var actor = requireSetup(raw, wid, null);
@@ -143,7 +162,7 @@ public class IamService {
               (lifecycle='ACTIVE' or (lifecycle='ONBOARDING' and owner_id=? and ?='WORKSPACE_ADMIN'))
             """,String.class,wid,a.user.id(),a.role);
         if(states.isEmpty()) throw forbidden();
-        if(states.getFirst().equals("ACTIVE")) entitlements.forEach(policy->policy.check(wid,a.user.id(),permission));
+        entitlements.forEach(policy->policy.check(wid,a.user.id(),permission));
         return a;
     }
 
@@ -236,9 +255,11 @@ public class IamService {
         Object[] i=rows.getFirst(); if(!u.email().equals(i[2]))throw forbidden(); UUID iid=(UUID)i[0],wid=(UUID)i[1]; UUID mid=UUID.randomUUID();
         if(!db.queryForObject("select lifecycle in ('ACTIVE','ONBOARDING') from workspace where id=? for share",Boolean.class,wid)) throw forbidden();
         db.update("update app_user set email_verified_at=coalesce(email_verified_at,now()) where id=?",u.id());
+        feature(wid);
+        db.update("update invitation set accepted_at=current_timestamp where id=?",iid);
         try{db.update("insert into workspace_membership(id,workspace_id,user_id,role,delegated_permissions) values(?,?,?,?::workspace_role,?)",mid,wid,u.id(),i[3],((Set<String>)i[4]).toArray(String[]::new));}catch(DataIntegrityViolationException e){throw conflict("A membership already exists");}
         if("SALES_MANAGER".equals(i[3])) db.update("insert into manager_team(workspace_id,team_id,manager_membership_id) select workspace_id,team_id,? from invitation_team where invitation_id=?",mid,iid);
-        db.update("insert into team_member(workspace_id,team_id,membership_id) select workspace_id,team_id,? from invitation_team where invitation_id=?",mid,iid); db.update("update invitation set accepted_at=current_timestamp where id=?",iid); audit(wid,u.id(),"MEMBERSHIP_ACTIVATED","membership",mid,Map.of("role",i[3],"invitationId",iid),null); return Map.of("workspaceId",wid,"membershipId",mid);
+        db.update("insert into team_member(workspace_id,team_id,membership_id) select workspace_id,team_id,? from invitation_team where invitation_id=?",mid,iid); audit(wid,u.id(),"MEMBERSHIP_ACTIVATED","membership",mid,Map.of("role",i[3],"invitationId",iid),null); return Map.of("workspaceId",wid,"membershipId",mid);
     }
 
     @Transactional(isolation=Isolation.SERIALIZABLE) public void membershipState(String raw,UUID wid,UUID mid,boolean suspend,String reason) { Access a=require(raw,wid,"MANAGE_USERS"); lockWorkspace(wid); var row=membership(wid,mid); if(suspend && row.role.equals("WORKSPACE_ADMIN"))ensureAnotherAdmin(wid,mid); String status=suspend?"SUSPENDED":"ACTIVE"; db.update("update workspace_membership set status=?::membership_status,suspended_at="+(suspend?"current_timestamp":"null")+",suspended_by=?,updated_at=current_timestamp where workspace_id=? and id=?",status,suspend?a.user.id():null,wid,mid); if(suspend){revokeSalesAssignments(wid,mid,a,"Membership suspended");flagTasksForReassignment(wid,mid);} audit(wid,a.user.id(),suspend?"MEMBERSHIP_SUSPENDED":"MEMBERSHIP_REACTIVATED","membership",mid,Map.of("status",status),reason); }

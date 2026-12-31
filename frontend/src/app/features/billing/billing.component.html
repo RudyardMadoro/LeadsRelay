@@ -1,0 +1,188 @@
+<div class="bar">
+  <h1>Billing &amp; Subscription</h1>
+  @if(session.membership()?.lifecycle==='ONBOARDING'){<a routerLink="/onboarding">Continue setup</a>}
+  <button class="btn btn-light" [disabled]="busy()" (click)="load()">Refresh</button>
+</div>
+@if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
+@if(notice()){<p role="status" class="alert alert-success">{{notice()}}</p>}
+@if(busy()){<p role="status">Updating billing…</p>}
+@if(data; as d){
+  @let s=d.subscription;
+  @if(feature && tab==='Plans'){
+    <p class="alert alert-info"><i class="ti ti-lock" aria-hidden="true"></i> {{label(feature)}} ·
+      @if(recommendations.length){ {{recommendations.join(', ')}} may meet this requirement. Check the comparison below. }
+      @else{ Contact platform support about this requirement. }
+    </p>
+  }
+  <nav class="tabs" aria-label="Billing sections">
+    @for(t of tabs;track t){<button [class.active]="tab===t" (click)="tab=t">{{t}}</button>}
+  </nav>
+  @if(tab==='Overview'){
+    <div class="grid">
+      <section class="card hero"><small>CURRENT PLAN · {{s.status}}</small>
+        <h2>{{s.terms.name}}</h2>
+        <strong>{{s.currency}} {{s.price|number:'1.2-2'}} / {{label(s.cycle)}}</strong>
+        <p>{{s.period_start|date:'mediumDate':'UTC'}} – {{s.period_end|date:'mediumDate':'UTC'}}</p>
+        @if(s.status==='TRIALING'){<p>{{days}} trial days left</p>}
+        @if(d.next){<p>Scheduled for {{s.period_end|date:'mediumDate':'UTC'}} · {{d.next.terms.name}} {{label(s.next_cycle)}}</p>}
+        @if(s.cancel_at_end){<p>Cancellation scheduled at period end.</p>}
+        <div class="bar">
+          <button class="btn btn-primary" (click)="tab='Plans'">Compare plans</button>
+          @if(d.next || s.cancel_at_end){<button class="btn btn-light" (click)="confirmation='REACTIVATE'">Keep plan</button>}
+          @else if(s.price>0 && s.status==='ACTIVE'){<button class="btn btn-link" (click)="confirmation='CANCEL'">Cancel renewal</button>}
+        </div>
+      </section>
+      <section class="card"><small>OUTSTANDING BALANCE</small>
+        @if(outstanding;as i){
+          <h2>{{i.currency}} {{i.balance|number:'1.2-2'}}</h2><p>Due {{i.due|date:'mediumDate':'UTC'}} · {{i.number}}</p>
+          <button class="btn btn-primary" (click)="open(i)">Review &amp; pay</button>
+        }@else{<h2>All clear</h2><p>No open invoices</p>}
+        @if(s.price>0 && !s.cancel_at_end){<p>Next renewal · {{s.period_end|date:'mediumDate':'UTC'}}</p>}
+        <button class="btn btn-link" (click)="tab='Invoices'">Invoice history</button>
+      </section>
+    </div>
+    @if(d.blocked.length){
+      <section class="card"><h2>Inbound events awaiting recovery</h2>
+        <p>Eligible events resume automatically. Unresolved events expire under provider retention rules.</p>
+        @for(i of d.blocked;track i.id){
+          <div class="bar"><strong>{{i.provider}} · {{i.billing_blocked_at|date:'medium'}}</strong>
+            <span>{{i.failure_reason || 'Replay pending'}}</span><button class="btn btn-outline-primary" [disabled]="busy() || i.state!=='QUARANTINED'" (click)="replay(i.id)">Replay</button></div>
+        }
+      </section>
+    }
+  }
+  @if(tab==='Usage'||tab==='Overview'){
+    <section class="card"><div class="bar"><h2>Usage and limits</h2><button class="btn btn-link" (click)="tab='Plans'">Explore upgrades</button></div>
+      <div class="grid">
+        @for(key of keys(d.usage);track key){
+          @let u=d.usage[key];
+          <article><div class="bar"><strong>{{label(key)}}</strong><span>{{u.used|number}} / {{u.unlimited?'Unlimited':(u.limit|number)}}</span></div>
+            @if(!u.unlimited){
+              <progress [attr.aria-label]="label(key)" [value]="u.percent" max="100"></progress>
+              <small>{{u.remaining|number}} remaining · {{u.percent}}%</small>
+              @if(u.used>u.limit){<p class="text-danger">Reduce by {{u.used-u.limit}} or increase allowance. Existing records are retained.</p>}
+            }
+            @if(u.reset){<small> Resets {{u.reset|date:'mediumDate':'UTC'}} UTC</small>}
+            @if(key==='USERS'){<small> Includes pending invitations</small>}
+          </article>
+        }
+      </div>
+    </section>
+    <section class="card"><h2>Recent updates</h2>
+      @for(n of d.notifications;track $index){<p><small>{{n.created_at|date:'medium'}}</small> · {{n.message}}</p>}
+      @empty{<p>No billing updates yet.</p>}
+    </section>
+  }
+  @if(tab==='Plans'){
+    <div class="bar">
+      <div class="tabs">@for(c of ['MONTHLY','ANNUAL'];track c){
+        <button [class.active]="cycle===c" (click)="annual=c==='ANNUAL'">{{label(c)}}</button>}</div>
+      <label>Currency<select class="form-select" [(ngModel)]="currency" [disabled]="s.price>0">
+        @for(c of d.currencies;track c){<option>{{c}}</option>}</select></label>
+    </div>
+    <div class="grid">
+      @for(p of d.plans;track p.id){
+        <article class="card plan" [class.recommended]="p.terms.featured">
+          <small>{{current(p)?'CURRENT PLAN':p.terms.featured?'RECOMMENDED':p.code}}</small>
+          <h2>{{p.terms.name}}</h2><p>{{p.terms.marketing}}</p>
+          @if(price(p)!=null){
+            <strong class="price">{{currency}} {{price(p)|number:'1.0-2'}}</strong>
+            <p>per {{annual?'year':'month'}} @if(savings(p)>0){ · Save {{savings(p)}}% }</p>
+          }@else{<strong class="price">Custom quote</strong>}
+          @for(k of ['USERS','LEADS','CHANNELS'];track k){
+            <div>{{p.terms.limits[k]===-1?'Unlimited':(p.terms.limits[k]|number)}} {{k==='LEADS'?'monthly leads':k.toLowerCase()}}</div>}
+          @if(price(p)!=null){
+            <button class="btn" [class.btn-primary]="p.terms.featured" [class.btn-outline-primary]="!p.terms.featured"
+              [disabled]="current(p)||busy()" (click)="choose(p)">{{current(p)?'Current plan':'Review '+p.terms.name}}</button>
+          }@else if(d.contact){<a [href]="'mailto:'+d.contact+'?subject=Quote%20for%20'+p.code">Request a quote</a>}
+          @else {<p>Contact platform support for pricing.</p>}
+        </article>
+      }
+    </div>
+    <section class="card table-responsive"><table class="table"><caption>Plan comparison</caption><thead><tr><th>Included features</th>
+      @for(p of d.plans;track p.id){<th>{{p.terms.name}}</th>}</tr></thead>
+      <tbody>@for(f of features;track f){<tr><th>{{label(f)}}</th>
+        @for(p of d.plans;track p.id){<td>{{p.terms.features.includes(f)?'Yes':'—'}}</td>}</tr>}</tbody></table></section>
+  }
+  @if(tab==='Invoices'){
+    <section class="card"><div class="bar">
+      <label>Search<input class="form-control" [(ngModel)]="query" placeholder="Invoice or plan"></label>
+      <label>Status<select class="form-select" [(ngModel)]="status"><option value="">All</option>
+        @for(st of ['OPEN','PAID','PARTIALLY_PAID','OVERDUE','VOID','UNCOLLECTIBLE'];track st){<option>{{st}}</option>}</select></label>
+      <label>Issued from<input type="date" class="form-control" [(ngModel)]="from"></label>
+      <label>Through<input type="date" class="form-control" [(ngModel)]="to"></label>
+    </div>
+    <div class="table-responsive"><table class="table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Status</th><th>Total</th><th>Balance</th><th>Actions</th></tr></thead>
+      <tbody>@for(i of invoices;track i.id){
+        <tr><td>{{i.number}}</td><td>{{i.issued|date:'mediumDate':'UTC'}}</td><td>{{i.due|date:'mediumDate':'UTC'}}</td><td>{{label(i.status)}}</td>
+        <td>{{i.currency}} {{i.total|number:'1.2-2'}}</td><td>{{i.balance|number:'1.2-2'}}</td>
+        <td><button class="btn btn-link" (click)="open(i)">{{payable(i)?'Pay now':'Details'}}</button> <a [href]="url+'invoices/'+i.id+'/pdf'">PDF</a></td></tr>
+      }@empty{<tr><td colspan="7">No matching invoices.</td></tr>}</tbody></table></div></section>
+  }
+  @if(tab==='Payments'){
+    <section class="card table-responsive"><table class="table"><thead><tr><th>Date</th><th>Invoice</th><th>Method</th><th>Reference</th><th>Amount</th><th>Review</th></tr></thead>
+      <tbody>@for(p of d.payments;track p.id){<tr><td>{{p.payment_date}}</td><td>{{p.number}}</td><td>{{p.method}}</td>
+        <td>{{p.reference}} @if(p.evidence){<a [href]="url+'payments/'+p.id+'/evidence'">Proof</a>}</td>
+        <td>{{p.currency}} {{p.amount|number:'1.2-2'}} @if(p.refunded){ · Refunded {{p.refunded}} }</td>
+        <td>{{label(p.status)}} @if(p.status==='REJECTED'){ · {{p.reason}} }
+          @if(d.sandbox && p.provider==='SANDBOX' && p.status==='PENDING'){
+            @for(outcome of ['APPROVED','FAILED','CANCELLED'];track outcome){
+              <button class="btn btn-link" (click)="simulate(p.id,outcome)" [disabled]="busy()">{{label(outcome)}}</button>}
+          }</td></tr>}@empty{<tr><td colspan="6">No payment history yet.</td></tr>}</tbody></table>
+    </section>
+  }
+  @if(tab==='Billing profile'){
+    <form class="card" (ngSubmit)="save()" ngNativeValidate>
+      <h2>Invoice details</h2><p>Updates apply to future invoices.</p>
+      <div class="grid">@for(k of keys(fields);track k){
+        <label>{{fields[k]}}<input class="form-control" [name]="k" [(ngModel)]="d.profile[k]" [type]="k==='email'?'email':'text'" maxlength="500" [required]="k==='email'||k==='legalName'"></label>}
+        <label>Preferred currency<select name="currency" class="form-select" [(ngModel)]="d.profile['currency']">@for(c of d.currencies;track c){<option>{{c}}</option>}</select></label>
+      </div><button class="btn btn-primary align-self-start" [disabled]="busy()">Save billing profile</button>
+    </form>
+  }
+  @if(preview;as p){
+    <app-work-dialog heading="Review plan change" [busy]="busy()" (dismissed)="preview=null">
+      <h2>{{p.name}} · {{label(p.cycle)}}</h2>
+      <p>{{p.effective|date:'mediumDate':'UTC'}} – {{p.end|date:'mediumDate':'UTC'}} UTC</p>
+      <p>Price {{p.price}} · Unused service credit {{p.discount}} · Tax {{p.tax}}</p>
+      <strong>{{p.scheduled?'At renewal':'Due now'}} · {{p.currency}} {{p.total|number:'1.2-2'}}</strong>
+      @if(p.lost.length){<p>Features ending · {{label(p.lost.join(', '))}}</p>}
+      @for(k of keys(p.excess);track k){<p class="alert alert-warning">{{label(k)}} over limit by {{p.excess[k]}}. Additions pause until usage drops or capacity increases. Existing data stays available.</p>}
+      <p>{{p.scheduled?'Your current plan continues until the change date.':'Paid changes start after confirmed settlement. Prices are recalculated on confirmation.'}}</p>
+      @if(error()){<p role="alert">{{error()}}</p>}
+      <button class="btn btn-primary" (click)="change()" [disabled]="busy()">{{p.scheduled?'Schedule change':'Confirm selection'}}</button>
+    </app-work-dialog>
+  }
+  @if(confirmation){
+    <app-work-dialog heading="Confirm subscription update" [busy]="busy()" (dismissed)="confirmation=''">
+      <p>{{confirmation==='CANCEL'?'Keep access until the period ends, then move to the free plan?':confirmation==='ABANDON'?'Void this unpaid change invoice?':'Remove the scheduled change and retain your plan?'}}</p>
+      @if(error()){<p role="alert">{{error()}}</p>}<button class="btn btn-primary" [disabled]="busy()" (click)="act()">Confirm</button>
+    </app-work-dialog>
+  }
+  @if(invoice;as i){
+    <app-work-dialog [heading]="i.number+' · '+label(i.status)" [busy]="busy()" (dismissed)="invoice=undefined">
+      <p>{{i.description}} · {{i.currency}} {{i.subtotal}} · Discount {{i.discount}} · Tax {{i.tax}}</p>
+      <p>Paid {{i.paid}} · Credit {{i.credit}} · <strong>Balance {{i.currency}} {{i.balance|number:'1.2-2'}}</strong> · <a [href]="url+'invoices/'+i.id+'/pdf'">Download PDF</a></p>
+      @if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
+      @if(payable(i)){
+        <h2>Record a manual payment</h2><p>{{d.instructions}}</p>
+        <form (ngSubmit)="submit(i)" ngNativeValidate>
+          <div class="grid">
+            <label>Method<select class="form-select" name="method" [(ngModel)]="method">@for(m of d.methods;track m){<option>{{m}}</option>}</select></label>
+            <label>Payment date<input class="form-control" type="date" name="date" [(ngModel)]="date" required></label>
+            <label>Amount ({{i.currency}})<input class="form-control" name="amount" inputmode="decimal" [(ngModel)]="amount" required></label>
+            <label>Reference<input class="form-control" name="reference" [(ngModel)]="reference" maxlength="100" required></label>
+          </div>
+          <label>Proof · PDF, JPEG or PNG up to 4 MiB<input type="file" class="form-control" #file accept="application/pdf,image/png,image/jpeg" (change)="proof=file.files?.[0]"></label>
+          <button class="btn btn-primary my-3" [disabled]="busy()">Submit for review</button>
+        </form>
+        @if(d.sandbox){
+          <h2>Local sandbox</h2>
+          @for(o of ['APPROVED','PENDING','FAILED','CANCELLED'];track o){
+            <button class="btn btn-light" [disabled]="busy()" (click)="sandbox(i,o)">{{label(o)}}</button>}
+        }
+        @if(i.kind==='CHANGE'&&!i.paid){<button class="btn btn-link" (click)="invoice=undefined;confirmation='ABANDON'">Withdraw change</button>}
+      }
+    </app-work-dialog>
+  }
+}

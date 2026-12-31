@@ -122,6 +122,7 @@ class WorkspaceSettings {
         var a=iam.require(token,wid,"MANAGE_CONFIGURATION");
         lock(wid);
         var before=current(wid);
+        if(input.automaticRouting()&&!Boolean.TRUE.equals(before.get("automaticRouting"))) iam.feature(wid,"AUTOMATIC_ROUTING");
         if(!ZoneId.getAvailableZoneIds().contains(input.timezone())) throw bad("Choose a valid business timezone.");
         String currency=input.currency().trim().toUpperCase(Locale.ROOT);
         try { Currency.getInstance(currency); }

@@ -28,6 +28,10 @@ The existing Angular CLI application starts once in `frontend/src/main.ts`. The 
 | /users, /teams, /invitations, /audit | MANAGE_USERS, MANAGE_TEAMS, MANAGE_INVITATIONS and VIEW_AUDIT respectively. Team user selection also requires member access |
 | /services | VIEW_SALES_DATA to list. MANAGE_SALES to create. Deactivation uses the selected list entry and requires both grants |
 
+## Subscription access
+
+The active membership carries a billing summary. Permission checks precede commercial route guards. The admin layout provides SubscriptionStore, which refreshes the summary during visible sessions. Billing administrators use /billing during onboarding, active service and billing recovery. Platform operators use /platform/billing. A 402 response can show a scoped explanation and a plan comparison link. A 403 remains a role error. See [Phase 16](PHASE_16_SUBSCRIPTIONS_BILLING_ENTITLEMENTS.md).
+
 ## Data and session lifecycle
 
 - Spring issues an opaque HttpOnly cookie. The client loads /api/auth/me on startup, after login, invitation acceptance and successful workspace changes. An unauthenticated session probe can return 401. A 401 during scoped work clears identity, cancels pending workspace calls and redirects to sign-in. Role and assignment checks remain authoritative in Spring.
@@ -47,5 +51,5 @@ The existing Angular CLI application starts once in `frontend/src/main.ts`. The 
 - The inbox keeps non-empty note drafts in memory by workspace, conversation and lead. Session invalidation clears them. Switching threads cancels the old history read while the draft owns any pending create request. Retrying an unchanged draft reuses its `Idempotency-Key`. Note text never enters the reply form or message API.
 - The [Messenger integration](PHASE_11_FACEBOOK_MESSENGER.md) shares the existing inbox. The settings screen starts a server-side Facebook Login flow. The browser gets a return status and a list of authorised Pages. The backend holds the grant and Page tokens. The thread reuses lead context, reply eligibility, read cursors and the delivery state display. The document and media links use permission-checked application URLs.
 - The server filters conversations by channel, Page connection and search text before pagination and returns a latest message preview. An unread counter refreshes while the layout is visible, subject to the same workspace and assignment checks. A lead inspects one visible inbox page with an explicit option to check older pages. Historical ownership names may be unavailable after assignment ends. Timeline evidence remains on the server.
-- The API has no public registration, profile update, invitation listing, calendar or standalone template library. The menu omits unavailable destinations. Role updates submit the chosen role and additional grants. The member list gives effective grants only, so redundant explicit grants that duplicate role defaults cannot be distinguished.
+- Public registration follows the platform registration policy. The API has no profile update, invitation listing, calendar or standalone template library. The menu omits unavailable destinations. Role updates submit the chosen role and additional grants. The member list gives effective grants only, so redundant explicit grants that duplicate role defaults cannot be distinguished.
 - Spring SecurityConfig disables server-side CSRF validation in this checkout. The migration preserves existing cookie, HTTP and proxy behavior. Review that backend configuration separately before production.

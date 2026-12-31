@@ -3,6 +3,7 @@ import { Component, DestroyRef, inject, input, output, signal } from '@angular/c
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { catchError, EMPTY, Observable, Subject, switchMap, timer } from 'rxjs';
+import { FeatureGateComponent } from '../billing/feature-gate.component';
 import { SessionService } from '../../core/authentication/session.service';
 import { errorMessage } from '../../core/workspace/workspace-api';
 import { AvatarComponent } from '../../shared/components/ui';
@@ -23,7 +24,7 @@ export function futureAssignees(lead: Lead, next: Assignee | undefined, retain: 
 
 @Component({
   selector: 'app-ownership',
-  imports: [AvatarComponent, ReactiveFormsModule, WorkDialogComponent],
+  imports: [FeatureGateComponent, AvatarComponent, ReactiveFormsModule, WorkDialogComponent],
   templateUrl: './ownership.component.html'
 })
 export class OwnershipComponent {
@@ -35,6 +36,7 @@ export class OwnershipComponent {
   readonly lead = input.required<Lead>();
   readonly tasks = input.required<readonly WorkTask[] | null>();
   readonly changed = output<Lead>();
+  get multiRep() {return this.session.membership?.()?.billing?.features['MULTI_REP_ASSIGNMENT']!==0;}
   readonly manager = this.session.can('MANAGE_SALES');
   readonly mode = signal<Action | null>(null);
   readonly headings = {owner: 'Assign owner', collaborators: 'Add collaborator', transfer: 'Transfer ownership', remove: 'Remove collaborator'};
@@ -95,7 +97,7 @@ export class OwnershipComponent {
     this.openTasks = this.tasks()?.filter(t => t.status === 'OPEN') ?? [];
     this.removing = removing;
     this.mode.set(mode);
-    this.form.reset();
+    this.form.reset({retain:this.multiRep});
     this.search.reset('', {emitEvent: false});
     if (!removing) this.lookup.next('');
   }

@@ -36,6 +36,7 @@ class CommissionLedger {
             case "APPROVED" -> "COMMISSION_APPROVE";case "PAID" -> "COMMISSION_PAY";case "REJECTED" -> "COMMISSION_REJECT";
             case "ADJUST","REVERSED" -> "COMMISSION_ADJUST";default -> throw bad("Unknown commission action.");};
         var actor=iam.require(token,wid,grant);
+        iam.feature(wid,"COMMISSION_REPORTING");
         boolean all=actor.permissions().contains("COMMISSION_ALL");
         if(!all&&!actor.permissions().contains("COMMISSION_TEAM"))throw ReportScope.denied();
         if(input.ids==null||input.ids.isEmpty()||input.ids.size()>100||input.ids.stream().anyMatch(Objects::isNull)||

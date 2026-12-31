@@ -6,16 +6,18 @@ import { DisplayService } from '../../core/services/display.service';
 import { RemindersService } from '../../features/reminders/reminders.service';
 import { InboxUnread } from '../../features/inbox/inbox-unread.service';
 import { SidebarComponent } from '../sidebar/sidebar.component';
+import { SubscriptionStore } from '../../features/billing/subscription.store';
 import { HeaderComponent } from '../header/header.component';
 
 @Component({
   selector:'app-admin-layout',
-  providers: [RemindersService, InboxUnread],
+  providers: [RemindersService, InboxUnread, SubscriptionStore],
   imports: [RouterOutlet, RouterLink, SidebarComponent, HeaderComponent],
   templateUrl:'./admin-layout.component.html',
   styleUrl:'./admin-layout.component.scss'
 })
 export class AdminLayoutComponent {
+  readonly billing=inject(SubscriptionStore);
   private readonly route = inject(ActivatedRoute);
   private readonly display = inject(DisplayService);
   private readonly media = matchMedia('(max-width: 991px)');

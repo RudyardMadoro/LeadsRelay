@@ -129,6 +129,7 @@ class WhatsAppOutboundService {
     Map<String,Object> queue(String token,UUID wid,UUID conversation,Reply input){
         IamService.Access access=iam.require(token,wid,"VIEW_SALES_DATA");
         Context c=context(access,conversation);
+        iam.feature(wid,"SHARED_INBOX","WHATSAPP_INTEGRATION");
         String requestId=text(input.requestId);
         if(requestId==null||requestId.length()>120) throw bad("A client request ID of at most 120 characters is required");
         String kind=Objects.requireNonNullElse(text(input.kind),"FREE_FORM").toUpperCase(Locale.ROOT);
@@ -220,6 +221,7 @@ class WhatsAppOutboundService {
             Work work=loadWork(id);
             if(work==null) return null;
             IamService.Access access=iam.requireMembership(rows.getFirst()[0],rows.getFirst()[1],"VIEW_SALES_DATA");
+            iam.feature(rows.getFirst()[0],"SHARED_INBOX","WHATSAPP_INTEGRATION");
             var current=eligibility(access,work.context,null);
             boolean isTemplate="TEMPLATE".equals(work.kind);
             if(!Boolean.TRUE.equals(current.get(isTemplate?"templateAllowed":"freeFormAllowed")))

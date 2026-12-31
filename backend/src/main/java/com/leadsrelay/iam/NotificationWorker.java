@@ -43,7 +43,7 @@ class NotificationWorker {
         var jobs=db.queryForList("""
             select n.* from notification n where n.finished_at is null and n.due_at<=now() and n.attempts<8
               and (n.kind<>'INVITE' or not exists(select from workspace w where w.id=n.workspace_id and w.lifecycle='PENDING_APPROVAL'))
-            order by n.created_at limit 1 for update skip locked
+            order by (n.kind='BILLING'),n.created_at limit 1 for update skip locked
             """);
         if(jobs.isEmpty()) return false;
         var job=jobs.getFirst();
@@ -91,6 +91,18 @@ class NotificationWorker {
             return new Message((String)r.get("email"),(String)r.get("full_name"),(String)r.get("name"),
                 "Join your team","You are invited as "+r.get("role").toString().replace('_',' ')+". Accept by "+r.get("expires_at")+".",
                 "/join#"+token,"Review invitation",null);
+        }
+        if(kind.equals("BILLING")) {
+            var admins=db.queryForList("""
+                select w.name,u.email,u.display_name from workspace w
+                join workspace_membership m on m.workspace_id=w.id and m.role='WORKSPACE_ADMIN' and m.status='ACTIVE'
+                join app_user u on u.id=m.user_id and u.suspended_at is null
+                where w.id=? order by (u.id=w.owner_id) desc nulls last,m.created_at,m.id limit 1
+                """,job.get("workspace_id"));
+            if(admins.isEmpty()) return null;
+            var admin=admins.getFirst();
+            return new Message((String)admin.get("email"),(String)admin.get("display_name"),
+                (String)admin.get("name"),"Billing and subscription update",(String)job.get("message"),"/billing","Review billing",null);
         }
         var rows=db.queryForList("""
             select w.name,u.email,u.display_name from workspace w join app_user u on u.id=w.owner_id where w.id=?

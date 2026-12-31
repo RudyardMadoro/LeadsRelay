@@ -19,9 +19,11 @@ class MessengerIntake {
     private final InstagramMedia instagramMedia;
     private final InstagramOutboundService instagramOutbound;
 
-    MessengerIntake(JdbcTemplate db, ObjectMapper json, InboundLeads leads, MessengerOutboundService outbound,
+    private final IamService iam;
+    MessengerIntake(IamService iam,JdbcTemplate db, ObjectMapper json, InboundLeads leads, MessengerOutboundService outbound,
                     MessengerMedia media,InstagramMedia instagramMedia,InstagramOutboundService instagramOutbound) {
         this.db=db;
+        this.iam=iam;
         this.json=json;
         this.leads=leads;
         this.outbound=outbound;
@@ -56,6 +58,9 @@ class MessengerIntake {
         var at=time.atOffset(ZoneOffset.UTC);
         var received=receipt.atOffset(ZoneOffset.UTC);
         var content=instagram?instagramContent(kind,event):content(kind,event);
+        boolean withdrawal=kind==Kind.OPTOUT || EntitlementService.withdrawal(content.body);
+        if(!withdrawal && Set.of(Kind.MESSAGE,Kind.POSTBACK,Kind.REFERRAL).contains(kind))
+            iam.feature(wid,"SHARED_INBOX","LEAD_MANAGEMENT",instagram?"INSTAGRAM_MESSAGING":"FACEBOOK_MESSENGER");
         var referral=referral(event,page,time,instagram);
         var contact=identity(wid,connection,psid,at,instagram);
         var existing=db.query("""
@@ -63,7 +68,7 @@ class MessengerIntake {
             from conversation where workspace_id=? and connection_id=? and external_thread_id=? for update
             """,(r,n)->new Thread(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),
                 r.getString(4),r.getObject(5,OffsetDateTime.class)),wid,connection,psid).stream().findFirst().orElse(null);
-        boolean enquiry=kind==Kind.MESSAGE || kind==Kind.POSTBACK;
+        boolean enquiry=!withdrawal && (kind==Kind.MESSAGE || kind==Kind.POSTBACK);
         boolean qualifies=(enquiry && (!instagram || !time.isAfter(receipt))) || (!instagram && kind==Kind.REFERRAL && existing!=null
             && "SHORTLINK".equals(referral.path("source").asText()) && "OPEN_THREAD".equals(referral.path("type").asText()));
         UUID conversation=existing==null?UUID.randomUUID():existing.id;

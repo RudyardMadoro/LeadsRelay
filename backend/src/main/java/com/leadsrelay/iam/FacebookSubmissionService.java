@@ -234,7 +234,7 @@ class FacebookSubmissionService {
         var actor=reviewer(token,wid);
         if (decision.version()==null || decision.reason()==null || decision.reason().isBlank()
             || !FacebookAnswers.valid(decision.reason(),1000)) throw bad("Supply the current version and a reason (up to 1000 characters).");
-        var items=db.queryForList("select id from webhook_item where workspace_id=? and id=? and provider='FACEBOOK_LEAD_ADS' for update",wid,id);
+        var items=db.queryForList("select id from webhook_item where workspace_id=? and id=? and provider='FACEBOOK_LEAD_ADS' and billing_blocked_at is null and not billing_expired for update",wid,id);
         if (items.isEmpty()) throw hidden();
         var row=lock(wid,id);
         if (!decision.version().equals(row.get("version")) || !Set.of("REVIEW_REQUIRED","RETRY_SCHEDULED").contains(row.get("status")))

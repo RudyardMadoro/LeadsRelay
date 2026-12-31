@@ -26,7 +26,13 @@ class ReportService {
         this.iam=iam;this.db=db;this.sql=new NamedParameterJdbcTemplate(db);this.access=access;this.tx=tx;
     }
     private ReportScope scope(String token,UUID wid,String name,MultiValueMap<String,String> query,boolean export){
-        return new ReportScope(iam.require(token,wid,null),db,access,query,export,Set.of("commissions","commission-groups").contains(name));
+        boolean commissions=Set.of("commissions","commission-groups").contains(name);
+        var scope=new ReportScope(iam.require(token,wid,null),db,access,query,export,commissions,commissions||iam.enabled(wid,"COMMISSION_REPORTING"));
+        if(export) iam.feature(wid,"CSV_EXPORT");
+        iam.feature(wid,commissions?"COMMISSION_REPORTING":
+            Set.of("overview","leads","channels","pipeline","volume","conversions","outcomes","tasks","services").contains(name)
+            ?"BASIC_REPORTING":"ADVANCED_REPORTING");
+        return scope;
     }
     private static int number(String value,int fallback,int max) {
         if(value.isEmpty())return fallback;
@@ -59,7 +65,7 @@ class ReportService {
         result.put("scope",s.own?"Personal":s.team?"Managed teams":"Workspace");
         result.put("records",s.details);result.put("financials",s.money);result.put("commissions",s.includeCommission());
         result.put("leaderboard",s.leaderboard);result.put("settings",s.settings);
-        result.put("exportable",s.has("EXPORT_DATA")&&(!s.ledger||s.has("COMMISSION_EXPORT")&&s.has("EXPORT_FINANCIALS")));
+        result.put("exportable",iam.enabled(wid,"CSV_EXPORT")&&s.has("EXPORT_DATA")&&(!s.ledger||s.has("COMMISSION_EXPORT")&&s.has("EXPORT_FINANCIALS")));
         var summary=sql.queryForMap(q.summary(),s.args);
         result.put("summary",summary);
         if(name.equals("overview")||"true".equals(s.get("compare"))){

@@ -1,5 +1,7 @@
 # Local demo database seed
 
+For Phase 16 use the [separate billing fixtures and sandbox guide](BILLING_TESTING_GUIDE.md). The older seed below uses Legacy access and does not simulate subscription events.
+
 The demo seed provides representative, non-production data for manually exercising the implementation through Phase 14. It is an opt-in application runner rather than a Flyway migration, so ordinary development, test and production databases receive no sample records.
 
 ## Safety boundary
