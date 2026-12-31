@@ -1,0 +1,374 @@
+openapi: 3.0.3
+info:
+  title: LeadsRelay subscription payments
+  version: '17'
+  description: >
+    Workspace routes require an active workspace administrator. Platform views require Super Admin and MFA.
+    Sensitive writes and exports require MFA within five minutes. All timestamps are UTC.
+    The webhook path shown is the default. The application accepts only signed events.
+security:
+  - session: []
+paths:
+  /api/workspaces/{wid}/billing:
+    get:
+      summary: Load billing overview with nextAmount, gateway settings and masked methods
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/changes:
+    post:
+      summary: Change the plan immediately or schedule conversion at trial end
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: atTrialEnd, schema: {type: boolean, default: false}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Selection'}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payments:
+    get:
+      summary: List payments and attempt summaries
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payments/{pid}:
+    get:
+      summary: Get a workspace payment
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: pid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/invoices/{iid}/pay:
+    post:
+      summary: Start hosted checkout for the full outstanding balance
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: iid, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '200':
+          description: Request accepted. Check the returned status before fulfillment.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Checkout'}
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payments/{pid}/resume:
+    post:
+      summary: Retrieve the existing hosted checkout for the initiating administrator
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: pid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Existing pending checkout
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Checkout'}
+  /api/workspaces/{wid}/billing/payments/{pid}/verify:
+    post:
+      summary: Verify independently and return local payment state
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: pid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payments/{pid}/receipt:
+    get:
+      summary: Download the immutable payment receipt
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: pid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payment-methods:
+    get:
+      summary: Read masked cards, consent, currency and setup charge
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payment-methods/setup:
+    post:
+      summary: Authorize the disclosed setup charge and save eligible card
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '200':
+          description: Request accepted. Check the returned status before fulfillment.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Checkout'}
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payment-methods/{id}/default:
+    put:
+      summary: Select an unexpired card
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/payment-methods/{id}:
+    delete:
+      summary: Remove a card and erase the encrypted credential
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/workspaces/{wid}/billing/auto-renewal:
+    put:
+      summary: Enable or disable recurring collections
+      parameters:
+        - {in: path, name: wid, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/webhooks/paystack:
+    post:
+      summary: Authenticate raw event bytes and enqueue for asynchronous processing
+      security: []
+      parameters:
+        - {in: header, name: Paystack-Signature, schema: {type: string}}
+        - {in: header, name: x-paystack-signature, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Event'}
+      responses:
+        '200':
+          description: Persisted or duplicate
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/summary:
+    get:
+      summary: Read per-currency cash totals, portfolio and charts
+      parameters:
+        - {in: query, name: business, schema: {type: string}}
+        - {in: query, name: plan, schema: {type: string}}
+        - {in: query, name: status, schema: {type: string}}
+        - {in: query, name: currency, schema: {type: string}}
+        - {in: query, name: environment, schema: {type: string}}
+        - {in: query, name: provider, schema: {type: string}}
+        - {in: query, name: reference, schema: {type: string}}
+        - {in: query, name: invoice, schema: {type: string}}
+        - {in: query, name: start, schema: {type: string, format: date}}
+        - {in: query, name: end, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/{section}:
+    get:
+      summary: Read a page of 25 records
+      parameters:
+        - {in: path, name: section, required: true, schema: {type: string, enum: [transactions, failed, scheduled, attempts, refunds, webhooks, reconciliation, overdue]}}
+        - {in: query, name: business, schema: {type: string}}
+        - {in: query, name: plan, schema: {type: string}}
+        - {in: query, name: status, schema: {type: string}}
+        - {in: query, name: currency, schema: {type: string}}
+        - {in: query, name: environment, schema: {type: string}}
+        - {in: query, name: provider, schema: {type: string}}
+        - {in: query, name: reference, schema: {type: string}}
+        - {in: query, name: invoice, schema: {type: string}}
+        - {in: query, name: start, schema: {type: string, format: date}}
+        - {in: query, name: end, schema: {type: string, format: date}}
+        - {in: query, name: page, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/{section}/export:
+    get:
+      summary: Download up to 10000 filtered rows as CSV
+      parameters:
+        - {in: path, name: section, required: true, schema: {type: string, enum: [transactions, failed, scheduled, attempts, refunds, webhooks, reconciliation, overdue]}}
+        - {in: query, name: business, schema: {type: string}}
+        - {in: query, name: plan, schema: {type: string}}
+        - {in: query, name: status, schema: {type: string}}
+        - {in: query, name: currency, schema: {type: string}}
+        - {in: query, name: environment, schema: {type: string}}
+        - {in: query, name: provider, schema: {type: string}}
+        - {in: query, name: reference, schema: {type: string}}
+        - {in: query, name: invoice, schema: {type: string}}
+        - {in: query, name: start, schema: {type: string, format: date}}
+        - {in: query, name: end, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/transactions/{id}/refunds:
+    post:
+      summary: Reserve and submit a full or partial provider refund
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Refund'}
+      responses:
+        '200':
+          description: Request accepted. Check the returned status before fulfillment.
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/transactions/{id}/reverify:
+    post:
+      summary: Repeat provider verification
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/refunds/{id}/check:
+    post:
+      summary: Refresh remote refund state
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/webhooks/{id}/replay:
+    post:
+      summary: Requeue an authenticated event
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/reconciliation/run:
+    post:
+      summary: Compare one provider page and check outstanding transactions
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+  /api/platform/billing/collections/reconciliation/{id}/resolve:
+    post:
+      summary: Close a finding with an audit reason
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Resolution'}
+      responses:
+        '200':
+          description: Successful operation
+        default:
+          description: Validation, authentication, authorization, missing record, conflict or rate limit error
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: LR_SESSION}
+  schemas:
+    Consent:
+      type: object
+      required: [accepted, terms]
+      additionalProperties: false
+      properties:
+        accepted: {type: boolean, description: False disables automatic renewal and cannot start checkout.}
+        terms: {type: string}
+    Selection:
+      type: object
+      required: [plan, cycle, currency, revision]
+      properties:
+        plan: {type: string, format: uuid}
+        cycle: {type: string, enum: [MONTHLY, ANNUAL]}
+        currency: {type: string}
+        revision: {type: integer, format: int64}
+    Checkout:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        url: {type: string, format: uri, nullable: true}
+        status: {type: string}
+    Event:
+      type: object
+      required: [event, data]
+      properties:
+        event: {type: string}
+        data: {type: object}
+    Refund:
+      type: object
+      required: [confirmed, amount, reason]
+      properties:
+        confirmed: {type: boolean, enum: [true]}
+        amount: {type: string, pattern: '^[0-9]+([.][0-9]{1,2})?$'}
+        reason: {type: string, minLength: 1, maxLength: 1000}
+    Resolution:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 1000}

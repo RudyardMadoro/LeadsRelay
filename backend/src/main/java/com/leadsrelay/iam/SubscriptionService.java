@@ -12,7 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 class SubscriptionService {
     private final BillingStore b;
     private final EntitlementService access;
-    SubscriptionService(BillingStore store,EntitlementService access) { b=store; this.access=access; }
+    private final PaymentPolicy policy;
+    SubscriptionService(BillingStore store,EntitlementService access,PaymentPolicy policy) {
+        b=store; this.access=access; this.policy=policy;
+    }
 
     void provision(UUID wid,UUID owner) {
         var cfg=b.settings();
@@ -32,6 +35,18 @@ class SubscriptionService {
 
     static OffsetDateTime end(OffsetDateTime start,String cycle) {
         return "ANNUAL".equals(cycle)?start.plusYears(1):start.plusMonths(1);
+    }
+    static OffsetDateTime boundary(OffsetDateTime start,String cycle,ZoneId zone,int day) {
+        var local=start.atZoneSameInstant(zone);
+        var next=local.plusMonths("ANNUAL".equals(cycle)?12:1);
+        return next.withDayOfMonth(Math.min(day,next.toLocalDate().lengthOfMonth())).toOffsetDateTime().withOffsetSameInstant(ZoneOffset.UTC);
+    }
+    private ZoneId zone(UUID wid) {
+        return ZoneId.of(b.db.queryForObject("select timezone from workspace where id=?",String.class,wid));
+    }
+    private OffsetDateTime boundary(UUID wid,JsonNode s,OffsetDateTime start,String cycle) {
+        ZoneId zone=s.hasNonNull("anchor_zone")?ZoneId.of(s.get("anchor_zone").asText()):zone(wid);
+        return boundary(start,cycle,zone,s.path("anchor_day").asInt(time(s,"period_start").atZoneSameInstant(zone).getDayOfMonth()));
     }
     static BigDecimal prorate(BigDecimal paid,OffsetDateTime start,OffsetDateTime end,OffsetDateTime now) {
         long duration=Duration.between(start,end).toMillis();
@@ -82,8 +97,9 @@ class SubscriptionService {
         var start=scheduled?until:now;
         var discount=scheduled?BigDecimal.ZERO:prorate(current,time(s,"period_start"),until,now).min(price);
         var tax=money(price.subtract(discount).multiply(cfg.path("tax").decimalValue()).movePointLeft(2));
+        var localZone=zone(wid);
         return new Quote(input.plan,terms.path("name").asText(),input.cycle,input.currency,price,discount,tax,
-            price.subtract(discount).add(tax),start,end(start,input.cycle),scheduled,lost,excess);
+            price.subtract(discount).add(tax),start,boundary(start,input.cycle,localZone,start.atZoneSameInstant(localZone).getDayOfMonth()),scheduled,lost,excess);
     }
 
     @Transactional
@@ -101,11 +117,13 @@ class SubscriptionService {
             throw conflict("Resolve the open invoice before switching plans.");
         }
         if(q.scheduled || schedule) {
-            validate(q.currency.equals(s.path("currency").asText()),"Scheduled migrations keep the same currency.");
-            b.db.update("update subscription set next_plan=?,next_cycle=?,next_price=? where workspace_id=?",q.plan,q.cycle,q.price,wid);
+            boolean trial=s.path("status").asText().equals("TRIALING");
+            validate(!schedule || operator || trial && policy.enabled,"Choose immediate activation.");
+            validate(trial || q.currency.equals(s.path("currency").asText()),"Scheduled migrations keep the same currency.");
+            b.db.update("update subscription set next_plan=?,next_cycle=?,next_price=?,currency=? where workspace_id=?",q.plan,q.cycle,q.price,q.currency,wid);
             b.history(wid,actor,s,q.scheduled?"DOWNGRADE_SCHEDULED":"MIGRATION_SCHEDULED",reason);
         } else if(q.total.signum()>0) {
-            var invoice=issue(wid,q,"CHANGE");
+            var invoice=issue(wid,q,"CHANGE",false);
             b.db.update("""
                 insert into platform_event(actor,workspace_id,target,action,previous_value,new_value,reason)
                 values(?,?,?,'PLAN_CHANGE_INVOICED',?,?,?)
@@ -130,32 +148,37 @@ class SubscriptionService {
             left join billing_profile p on p.workspace_id=w.id where w.id=?
             """,wid).get("details");
     }
-    private JsonNode issue(UUID wid,Quote q,String kind) {
+    private JsonNode issue(UUID wid,Quote q,String kind,boolean automatic) {
         var cfg=b.settings();
         var now=b.now();
         UUID invoice=b.db.queryForObject("""
             insert into invoice(workspace_id,number,kind,plan_id,cycle,currency,issued,due,period_start,period_end,
-             profile,issuer,description,subtotal,discount,tax,total)
-            values(?,?||'-'||nextval('invoice_number'),?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?) returning id
+             profile,issuer,description,subtotal,discount,tax,total,collect_automatically)
+            values(?,?||'-'||nextval('invoice_number'),?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?) returning id
             """,UUID.class,wid,cfg.path("prefix").asText(),kind,q.plan,q.cycle,q.currency,now,q.effective,q.effective,q.end,
-            profile(wid).toString(),cfg.path("issuer").asText(),q.name+" · "+q.cycle,q.price,q.discount,q.tax,q.total);
+            profile(wid).toString(),cfg.path("issuer").asText(),q.name+" · "+q.cycle,q.price,q.discount,q.tax,q.total,automatic);
         b.notify(wid,"invoice:"+invoice,"A new "+q.currency+" "+q.total.toPlainString()+" invoice is available.");
         return open(wid);
     }
 
     private void activate(UUID wid,UUID actor,JsonNode s,UUID plan,BigDecimal price,String cycle,String currency,
                           OffsetDateTime start,String action,String reason) {
+        boolean keep=action.equals("RENEWED") && start.isEqual(time(s,"period_end"));
+        ZoneId zone=keep && s.hasNonNull("anchor_zone")?ZoneId.of(s.path("anchor_zone").asText()):zone(wid);
+        int anchor=keep?s.path("anchor_day").asInt(time(s,"period_start").atZoneSameInstant(zone).getDayOfMonth())
+            :start.atZoneSameInstant(zone).getDayOfMonth();
         b.db.update("""
             update subscription set plan_id=?,price=?,cycle=?,currency=?,period_start=?,period_end=?,status='ACTIVE',
-             grace_end=null,cancel_at_end=false,next_plan=null,next_cycle=null,next_price=null where workspace_id=?
-            """,plan,price,cycle,currency,start,end(start,cycle),wid);
+             grace_end=null,suspend_at=null,anchor_day=?,anchor_zone=?,cancel_at_end=false,next_plan=null,next_cycle=null,next_price=null where workspace_id=?
+            """,plan,price,cycle,currency,start,boundary(start,cycle,zone,anchor),anchor,zone.getId(),wid);
         b.history(wid,actor,s,action,reason);
     }
     void settled(UUID wid,UUID actor,JsonNode invoice) {
         var s=b.contract(wid,true);
+        b.db.update("update payment_attempt set next_retry=null where payment_id in (select id from billing_payment where invoice_id=?)",id(invoice,"id"));
         boolean renewal="RENEWAL".equals(invoice.path("kind").asText());
-        String action=renewal?"RENEWED":s.path("price").decimalValue().signum()>0?"UPGRADED":
-            s.path("status").asText().equals("TRIALING")?"TRIAL_CONVERTED":"ACTIVATED";
+        boolean converted=s.path("status").asText().equals("TRIALING") || !renewal && invoice.path("collect_automatically").asBoolean();
+        String action=renewal?"RENEWED":converted?"TRIAL_CONVERTED":s.path("price").decimalValue().signum()>0?"UPGRADED":"ACTIVATED";
         var start=renewal?time(invoice,"period_start"):b.now();
         if(!time(invoice,"period_end").isAfter(b.now())) start=b.now();
         activate(wid,actor,s,id(invoice,"plan_id"),invoice.get("subtotal").decimalValue(),invoice.get("cycle").asText(),
@@ -172,6 +195,8 @@ class SubscriptionService {
                 if(!Set.of("ACTIVE","TRIALING").contains(status)||s.path("cancel_at_end").asBoolean()||open(wid)!=null)
                     throw conflict("Resolve outstanding payments or scheduled cancellation first.");
                 b.db.update("update subscription set cancel_at_end=true,next_plan=null,next_price=null,next_cycle=null where workspace_id=?",wid);
+                b.db.update("update payment_consent set enabled=false,revision=revision+1,changed_at=?,actor=? where workspace_id=?",b.now(),actor,wid);
+                b.db.update("update payment_attempt set next_retry=null where workspace_id=?",wid);
             }
             case "REACTIVATE" -> {
                 if(!s.path("cancel_at_end").asBoolean()&&!s.hasNonNull("next_plan")) throw conflict("No scheduled change.");
@@ -203,16 +228,21 @@ class SubscriptionService {
         var cfg=b.settings();
         var now=b.now();
         var due=time(s,"period_end");
+        var grace=due.plusDays(policy.graceDays(cfg.path("graceDays").asInt()));
         String status=s.get("status").asText();
         if(Set.of("CANCELLED","EXPIRED","SUSPENDED").contains(status)) return;
         if(s.hasNonNull("grace_end")) {
             var end=time(s,"grace_end");
             if(!now.isBefore(end)) {
-                transition(wid,s,"SUSPENDED","Grace period ended");
+                if(s.hasNonNull("suspend_at") && now.isBefore(time(s,"suspend_at")))
+                    b.notify(wid,"restricted:"+end,"Paid access is restricted. Pay the overdue invoice to restore service.");
+                else transition(wid,s,"SUSPENDED","Grace period ended");
                 return;
             }
             else if(status.equals("PAST_DUE")) transition(wid,s,"GRACE_PERIOD","Renewal overdue");
-            if(now.plusDays(1).isAfter(end)) b.notify(wid,"grace:"+end,"Your payment grace period is ending.");
+            if(!now.plusDays(1).isBefore(end)) b.notify(wid,"grace:"+end,"Your payment grace period is ending. Pay now to avoid restrictions.");
+            if(policy.enabled && policy.days.size()>1 && !now.isBefore(due.plusDays(policy.days.get(1))))
+                b.notify(wid,"overdue:"+due,"Your subscription is overdue. Check your payment method or pay the invoice.");
             return;
         }
         if(due.isAfter(now)) {
@@ -246,12 +276,12 @@ class SubscriptionService {
             String interval=s.get("next_cycle").asText();
             var tax=money(target.multiply(cfg.path("tax").decimalValue()).movePointLeft(2));
             issue(wid,new Quote(plan,version.at("/terms/name").asText(),interval,s.path("currency").asText(),target,
-                BigDecimal.ZERO,tax,target.add(tax),due,end(due,interval),false,List.of(),Map.of()),"CHANGE");
+                BigDecimal.ZERO,tax,target.add(tax),due,end(due,interval),false,List.of(),Map.of()),"CHANGE",status.equals("TRIALING"));
             b.db.update("update subscription set next_plan=null,next_cycle=null,next_price=null where workspace_id=?",wid);
             b.history(wid,null,s,"MIGRATION_AWAITING_PAYMENT","Scheduled upgrade awaiting payment");
             if(status.equals("TRIALING")) advance(wid);
             else if(s.get("price").decimalValue().signum()>0) {
-                b.db.update("update subscription set grace_end=? where workspace_id=?",due.plusDays(cfg.path("graceDays").asInt()),wid);
+                b.db.update("update subscription set grace_end=? where workspace_id=?",grace,wid);
                 transition(wid,b.contract(wid,false),"PAST_DUE","Scheduled upgrade due");
             } else b.db.update("update subscription set period_start=?,period_end=? where workspace_id=?",now,end(now,s.path("cycle").asText()),wid);
             return;
@@ -267,9 +297,11 @@ class SubscriptionService {
         var pending=open(wid);
         if(pending!=null) {
             if(!pending.get("kind").asText().equals("CHANGE")) return;
-            if(pending.get("paid").decimalValue().signum()>0) {
-                b.notify(wid,"review:"+pending.get("id"),"Partially paid change requires billing review.");
-                b.db.update("update subscription set grace_end=? where workspace_id=?",due.plusDays(cfg.path("graceDays").asInt()),wid);
+            if(pending.get("paid").decimalValue().signum()>0 || b.db.queryForObject(
+                "select exists(select from billing_payment where invoice_id=? and status='PENDING' and environment is not null)",
+                Boolean.class,id(pending,"id"))) {
+                b.notify(wid,"review:"+pending.get("id"),"Unsettled change requires billing review.");
+                b.db.update("update subscription set grace_end=? where workspace_id=?",grace,wid);
                 transition(wid,s,"PAST_DUE","Review partially paid change");
                 return;
             }
@@ -282,14 +314,15 @@ class SubscriptionService {
         }
         var tax=money(price.multiply(cfg.path("tax").decimalValue()).movePointLeft(2));
         var name=b.one("select terms->>'name' as name from plan_version where id=?",plan).get("name").asText();
-        issue(wid,new Quote(plan,name,cycle,currency,price,BigDecimal.ZERO,tax,price.add(tax),due,end(due,cycle),false,List.of(),Map.of()),"RENEWAL");
+        issue(wid,new Quote(plan,name,cycle,currency,price,BigDecimal.ZERO,tax,price.add(tax),due,boundary(wid,s,due,cycle),false,List.of(),Map.of()),"RENEWAL",true);
         b.db.update("update invoice set status='OVERDUE' where workspace_id=? and status='OPEN'",wid);
         b.db.update("""
-            update subscription set plan_id=?,price=?,cycle=?,next_plan=null,next_price=null,next_cycle=null,grace_end=?
+            update subscription set plan_id=?,price=?,cycle=?,next_plan=null,next_price=null,next_cycle=null,grace_end=?,suspend_at=?
             where workspace_id=?
-            """,plan,price,cycle,due.plusDays(cfg.path("graceDays").asInt()),wid);
+            """,plan,price,cycle,grace,policy.enabled?due.plusDays(policy.suspend):grace,wid);
         transition(wid,s,"PAST_DUE","Renewal payment overdue");
-        if(!now.isBefore(due.plusDays(cfg.path("graceDays").asInt()))) transition(wid,b.contract(wid,false),"SUSPENDED","Grace period ended");
+        if(!now.isBefore(grace) && (!policy.enabled || !now.isBefore(due.plusDays(policy.suspend))))
+            transition(wid,b.contract(wid,false),"SUSPENDED","Grace period ended");
     }
     private void transition(UUID wid,JsonNode before,String status,String reason) {
         b.db.update("update subscription set status=? where workspace_id=?",status,wid);

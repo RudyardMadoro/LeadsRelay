@@ -35,7 +35,7 @@ class BillingAnalytics {
             select c.currency,coalesce(round(sum(mrr),2),0) mrr,coalesce(round(sum(mrr)*12,2),0) arr,
             coalesce(round(avg(mrr) filter(where mrr>0),2),0) arpa,
             coalesce((select sum(balance) from invoice i where i.currency=c.currency and status in ('OPEN','OVERDUE','PARTIALLY_PAID')),0) outstanding,
-            coalesce((select sum(amount) from billing_payment p where p.currency=c.currency and p.status='APPROVED' and settled>=? and settled<?),0) collected,
+            coalesce((select sum(amount) from billing_payment p where p.purpose='INVOICE' and p.currency=c.currency and p.status='APPROVED' and settled>=? and settled<?),0) collected,
             coalesce((select sum(a.amount) from billing_adjustment a join invoice i on i.id=a.invoice_id
               where i.currency=c.currency and a.kind in ('REFUND','REVERSAL') and a.occurred_at>=? and a.occurred_at<?),0) refunds
             from currencies c left join accounts using(currency) group by c.currency
@@ -75,7 +75,7 @@ class BillingAnalytics {
               count(*) filter(where action='TRIAL_CONVERTED') conversions,
               count(*) filter(where action in ('CANCELLED','SUSPENDED','MIGRATED') and (previous->>'price')::numeric>0) churn
               from subscription_history where occurred_at>=? and occurred_at<? group by 1,2),
-            cash as (select date_trunc('month',settled,'UTC') d,currency,sum(amount) payments from billing_payment
+            cash as (select date_trunc('month',settled,'UTC') d,currency,sum(amount) payments from (select * from billing_payment where purpose='INVOICE') p
               where status='APPROVED' and settled>=? and settled<? group by 1,2)
             select to_char(d at time zone 'UTC','YYYY-MM') as month,currency,businesses,mrr,coalesce(payments,0) payments,
             coalesce(conversions,0) conversions,coalesce(churn,0) churn

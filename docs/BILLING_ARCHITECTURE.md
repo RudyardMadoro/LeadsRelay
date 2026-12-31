@@ -1,5 +1,7 @@
 # Billing architecture and rollout
 
+The V27 foundation below is extended by [V28 gateway transactions](PHASE_17_PAYMENT_GATEWAYS.md). See [collections](PHASE_17_RECURRING_COLLECTIONS.md) for the calendar, consent, retries and grace policy, [reconciliation](PHASE_17_RECONCILIATION.md) for operator controls and the [OpenAPI extension](phase-17-openapi.yaml) for routes. Deploy V28 with all previous application writers stopped. Back up merchant data and encryption keys separately. Each merchant database has a single gateway environment.
+
 ## Boundary and authority
 
 Phase 15 represents one registered business with one workspace. The workspace UUID is the billing owner. app_user is global and can belong to multiple businesses. Changing the active workspace selects a different membership and commercial contract. It cannot increase capacity on the original business. Registering another business creates an isolated tenant with its own members, assets and CRM records. This release has no shared branch model. Before adding branches introduce a shared billing owner and move the locking and usage boundary to that owner.

@@ -14,10 +14,22 @@ export class PlatformBillingComponent {
   readonly api='/api/platform/billing/';
   private readonly http=inject(HttpClient);
   private readonly router=inject(Router);
-  readonly tabs=['Analytics','Subscriptions','Plans','Invoices','Payments','Settings'];
+  readonly tabs=['Analytics','Subscriptions','Plans','Invoices','Payments','Payments and collections','Settings'];
+  readonly reports=['transactions','failed','scheduled','attempts','refunds','reconciliation','webhooks','overdue'];
+  readonly paymentFilters=['business','plan','status','provider','environment','currency','reference','invoice','start','end'];
+  section='transactions';
+  finance:any;
+  get collections(){return this.tab==='Payments and collections';}
+  get exportUrl(){return this.api+'collections/'+this.section+'/export?'+new URLSearchParams(this.filters);}
+  get columns(){return Object.keys(this.rows[0]??{}).filter(k=>!['workspace_id','id','payment_id','resolved_by'].includes(k));}
   readonly charts=['mrr','businesses','conversions','payments','churn'];
   readonly fields=['name','description','marketing','rank','trialDays'];
   readonly flags=['featured','visible','autoAnnual'];
+  newCurrency='';
+  addCurrency(){
+    const code=this.newCurrency.trim().toUpperCase();
+    if(/^[A-Z]{3}$/.test(code)){this.terms.prices[code]??={};this.newCurrency='';}
+  }
   readonly keys=Object.keys;
   readonly busy=signal(false);
   readonly error=signal('');
@@ -61,7 +73,10 @@ export class PlatformBillingComponent {
     this.amount='';this.page=page;this.selected=null;this.details=null;this.plan=null;this.report=null;this.preview=null;
     this.reason='';this.confirm='';this.rows=[];this.action='';
     const params=Object.fromEntries(Object.entries(this.filters).filter(([,v])=>!!v));
-    if(this.tab==='Analytics')this.report=await this.get('analytics',params);
+    if(this.collections){
+      this.finance=await this.get('collections/summary',params);
+      this.rows=await this.get('collections/'+this.section,{...params,page});
+    }else if(this.tab==='Analytics')this.report=await this.get('analytics',params);
     else if(['Settings','Plans'].includes(this.tab)){
       this.catalog=await this.get('catalog');
       this.settings=structuredClone(this.catalog.settings);
@@ -70,7 +85,7 @@ export class PlatformBillingComponent {
   }
   switchTab(tab:string,q=''){
     if(this.busy())return;
-    this.filters={q};this.tab=tab;this.catalog=null;this.settings=null;
+    this.filters={q};this.tab=tab;this.catalog=null;this.settings=null;this.finance=null;
     void this.load();
   }
   save(request:Observable<unknown>){
@@ -132,4 +147,18 @@ export class PlatformBillingComponent {
       key:this.adjustKey,amount:this.amount||null,kind:action,reason:this.reason}));
   }
   ask(action:string){this.confirm=action;this.adjustKey=crypto.randomUUID();}
+  review(action:string,row?:any){
+    this.selected=row;this.reason='';this.amount='';this.ask(action);
+  }
+  financialAction(){
+    const path=this.api+'collections/';
+    const row=this.selected;
+    if(this.confirm==='Refund'){
+      this.save(this.http.post(path+'transactions/'+row.id+'/refunds',
+        {confirmed:true,reason:this.reason,amount:this.amount},{headers:{'Idempotency-Key':this.adjustKey}}));
+    }else{
+      const target=this.confirm==='Reconcile'?'reconciliation/run':this.section+'/'+row.id+'/'+this.confirm.toLowerCase();
+      this.save(this.http.post(path+target,{reason:this.reason}));
+    }
+  }
 }

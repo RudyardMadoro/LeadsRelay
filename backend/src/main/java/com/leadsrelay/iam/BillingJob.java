@@ -15,8 +15,10 @@ class BillingJob {
     private final EntitlementService access;
     private final TransactionTemplate tx;
     private final PlatformEvents events;
+    private final PaymentMethods methods;
 
-    BillingJob(BillingStore b,SubscriptionService subscriptions,EntitlementService access,TransactionTemplate tx,PlatformEvents events) {
+    BillingJob(BillingStore b,SubscriptionService subscriptions,EntitlementService access,TransactionTemplate tx,PlatformEvents events,PaymentMethods methods) {
+        this.methods=methods;
         this.b=b; this.subscriptions=subscriptions; this.access=access; this.tx=tx; this.events=events;
     }
     @Scheduled(fixedDelayString="${app.billing-poll-ms:60000}",initialDelayString="${app.billing-initial-delay:30000}")
@@ -32,6 +34,7 @@ class BillingJob {
     void process(UUID wid) {
         if(b.db.queryForList("select workspace_id from subscription where workspace_id=? for update skip locked",wid).isEmpty()) return;
         subscriptions.advance(wid);
+        methods.reminders(wid);
         var now=b.now();
         var terms=access.effective(wid,null);
         var thresholds=b.settings().get("thresholds");

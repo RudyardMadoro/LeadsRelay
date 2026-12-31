@@ -12,12 +12,17 @@ import org.springframework.stereotype.Component;
 
 @Component
 class CredentialCipher {
-    private static final byte[] CONTEXT = "LeadsRelay/Meta/v1".getBytes(StandardCharsets.UTF_8);
+    private final byte[] context;
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
     private final boolean productionKey;
 
+    @org.springframework.beans.factory.annotation.Autowired
     CredentialCipher(@Value("${app.credential-encryption-key:local-development-key-change-me}") String material) {
+        this(material,"LeadsRelay/Meta/v1");
+    }
+    CredentialCipher(String material,String domain) {
+        this.context=domain.getBytes(StandardCharsets.UTF_8);
         this.productionKey = material.strip().length() >= 32 && !"local-development-key-change-me".equals(material);
         try {
             this.key = new SecretKeySpec(MessageDigest.getInstance("SHA-256")
@@ -45,7 +50,7 @@ class CredentialCipher {
             byte[] iv = new byte[12]; random.nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
-            cipher.updateAAD(CONTEXT);
+            cipher.updateAAD(context);
             byte[] encrypted = cipher.doFinal(cleartext.getBytes(StandardCharsets.UTF_8));
             byte[] packed = new byte[iv.length + encrypted.length];
             System.arraycopy(iv, 0, packed, 0, iv.length);
@@ -66,7 +71,7 @@ class CredentialCipher {
             byte[] encrypted = java.util.Arrays.copyOfRange(packed, 12, packed.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
-            cipher.updateAAD(CONTEXT);
+            cipher.updateAAD(context);
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new IllegalStateException("Connector credential must be reconnected");

@@ -62,8 +62,9 @@ class BillingController {
         admin(token,wid); return subscriptions.preview(wid,input,false);
     }
     @PostMapping("/changes")
-    Object change(@CookieValue(name=IamService.COOKIE,required=false) String token,@PathVariable UUID wid,@RequestBody SubscriptionService.Selection input) {
-        return subscriptions.change(wid,admin(token,wid),input,"Administrator selection",false,false);
+    Object change(@CookieValue(name=IamService.COOKIE,required=false) String token,@PathVariable UUID wid,@RequestBody SubscriptionService.Selection input,
+                  @RequestParam(defaultValue="false") boolean atTrialEnd) {
+        return subscriptions.change(wid,admin(token,wid),input,"Administrator selection",false,atTrialEnd);
     }
     @PostMapping("/subscription/{action}")
     void action(@CookieValue(name=IamService.COOKIE,required=false) String token,@PathVariable UUID wid,@PathVariable String action) {

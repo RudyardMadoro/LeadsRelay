@@ -122,6 +122,55 @@ describe('Subscription management',()=>{
     expect(req.request.body.terms.name).toBe('Revised');expect(plan.terms.name).toBe('Professional');
     req.flush(null);flushMicrotasks();http.expectOne(platform+'catalog').flush(catalog);flushMicrotasks();
   }));
+  const gateway={enabled:true,environment:'TEST',currency:'ZAR',setupAmount:1,terms:'v1',automatic:true,collections:true,
+    methods:[{id:'m',brand:'Visa',last_four:'4242',expiry:'2031-03-31',is_default:true,expired:false,terms_version:'v1',consent_at:'2026-01-01'}]};
+  const online={...data,gateway,invoices:[{...invoice,currency:'ZAR'}],
+    payments:[{id:'p',environment:'TEST',reference:'LR-123',invoice_id:'invoice',kind:'CHECKOUT',status:'FAILED',method:'Card',amount:19}]};
+  it('requires consent and sends only terms with one idempotency key',fakeAsync(()=>{
+    const f=TestBed.createComponent(BillingComponent),page=f.componentInstance;
+    http.expectOne(url).flush(online);flushMicrotasks();
+    const item=online.invoices[0];page.open(item);f.detectChanges();
+    void page.secure(item);http.expectNone(url+'/invoices/invoice/pay');
+    page.accepted=true;void page.secure(item);void page.secure(item);
+    const req=http.expectOne(url+'/invoices/invoice/pay');
+    expect(req.request.body).toEqual({accepted:true,terms:'v1'});
+    expect(req.request.headers.has('Idempotency-Key')).toBeTrue();
+    req.flush({id:'p'});flushMicrotasks();
+    http.expectOne(url+'/payments/p/verify').flush({status:'PENDING'});flushMicrotasks();
+    http.expectOne(url).flush(online);flushMicrotasks();f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Payment pending');
+  }));
+  for(const status of ['FAILED','CANCELLED','APPROVED'])it('uses verified '+status+' on a browser return',fakeAsync(()=>{
+    Object.assign(TestBed.inject(ActivatedRoute).snapshot,{queryParamMap:convertToParamMap({reference:'LR-123',status:'success'})});
+    const f=TestBed.createComponent(BillingComponent),page=f.componentInstance;
+    http.expectOne(url).flush(online);flushMicrotasks();
+    expect(page.result).toBe('');
+    http.expectOne(url+'/payments/p/verify').flush({status});flushMicrotasks();
+    http.expectOne(url).flush(online);flushMicrotasks();f.detectChanges();
+    expect(page.result).toBe(status);expect(page.tab).toBe('Payments');
+    expect(f.nativeElement.textContent).toContain('Pay now');
+    page.paymentSearch='unknown';expect(page.paymentRows.length).toBe(0);
+  }));
+  it('displays masked cards and disables automatic collections',fakeAsync(()=>{
+    const f=TestBed.createComponent(BillingComponent),page=f.componentInstance;
+    http.expectOne(url).flush(online);flushMicrotasks();page.tab='Payment methods';f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Visa •••• 4242');
+    page.cardAction={action:'Disable',id:''};page.confirmCard();
+    const req=http.expectOne(url+'/auto-renewal');
+    expect(req.request.body.accepted).toBeFalse();req.flush(null);flushMicrotasks();http.expectOne(url).flush(online);flushMicrotasks();
+  }));
+  it('renders separate collection metrics and submits a confirmed refund',fakeAsync(()=>{
+    const f=TestBed.createComponent(PlatformBillingComponent),page=f.componentInstance;
+    http.expectOne(platform+'analytics').flush({});flushMicrotasks();page.switchTab('Payments and collections');
+    function refresh(){
+      http.expectOne(platform+'collections/summary').flush({cash:{collected:19},portfolio:{},charts:{daily:[]},environment:'TEST',currency:'ZAR'});
+      flushMicrotasks();http.expectOne(r=>r.url===platform+'collections/transactions').flush([{id:'p',amount:19,refunded:0,status:'APPROVED'}]);flushMicrotasks();
+    }
+    refresh();f.detectChanges();expect(f.nativeElement.textContent).toContain('Subscription cash');
+    page.review('Refund',page.rows[0]);page.amount='5.00';page.reason='Return';page.financialAction();
+    const req=http.expectOne(platform+'collections/transactions/p/refunds');expect(req.request.body.confirmed).toBeTrue();
+    req.flush({status:'PROCESSING'});flushMicrotasks();refresh();
+  }));
   for(const action of ['APPROVED','REJECTED']) it('sends a reason for '+action,fakeAsync(()=>{
     const page=TestBed.createComponent(PlatformBillingComponent).componentInstance;
     http.expectOne(platform+'analytics').flush({});flushMicrotasks();

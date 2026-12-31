@@ -14,7 +14,9 @@ class BillingQueries {
     private final SubscriptionService subscriptions;
     private final PaymentService payments;
     private final PlatformEvents audit;
-    BillingQueries(BillingStore b,EntitlementService access,SubscriptionService subscriptions,PaymentService payments,PlatformEvents audit) {
+    private final PaymentMethods methods;
+    BillingQueries(BillingStore b,EntitlementService access,SubscriptionService subscriptions,PaymentService payments,PlatformEvents audit,PaymentMethods methods) {
+        this.methods=methods;
         this.b=b; this.access=access; this.subscriptions=subscriptions; this.payments=payments; this.audit=audit;
     }
 
@@ -29,7 +31,10 @@ class BillingQueries {
         result.put("profile",subscriptions.profile(wid));
         result.put("features",terms);
         result.put("usage",access.capacity(wid,terms));
-        result.put("invoices",b.rows("select * from invoice where workspace_id=? order by issued desc",wid));
+        result.put("invoices",b.rows("""
+            select i.*,coalesce((select sum(refunded) from billing_payment where invoice_id=i.id),0) refunded
+            from invoice i where workspace_id=? order by issued desc
+            """,wid));
         result.put("payments",b.rows(PaymentService.PAYMENTS+" where p.workspace_id=? order by submitted desc",wid));
         result.put("adjustments",b.rows("""
             select a.id,a.invoice_id,a.kind,a.amount,a.occurred_at from billing_adjustment a
@@ -41,6 +46,10 @@ class BillingQueries {
             where workspace_id=? and billing_blocked_at is not null and not billing_expired order by billing_blocked_at limit 100
             """,wid));
         result.put("sandbox",payments.sandbox());
+        result.put("gateway",methods.overview(wid));
+        var price=s.hasNonNull("next_price")?s.get("next_price").decimalValue():s.get("price").decimalValue();
+        result.put("nextAmount",s.path("cancel_at_end").asBoolean()?java.math.BigDecimal.ZERO:
+            price.add(money(price.multiply(cfg.path("tax").decimalValue()).movePointLeft(2))));
         result.put("contact",cfg.path("contact").asText().isBlank()?b.db.queryForObject("select support from platform_policy",String.class):cfg.path("contact").asText());
         for(var key:List.of("instructions","currencies","methods")) result.put(key,cfg.path(key));
         if(operator) {
@@ -64,6 +73,12 @@ class BillingQueries {
             .stream().findFirst().orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"NOT_FOUND","Proof unavailable."));
         audit.record(actor,wid,pid,"PAYMENT_PROOF_VIEWED",null,null,"Review");
         return file;
+    }
+    ResponseEntity<byte[]> receipt(UUID wid,UUID pid) throws IOException {
+        var data=b.one("""
+            select r.snapshot from payment_receipt r join billing_payment p on p.id=r.payment_id where p.workspace_id=? and p.id=?
+            """,wid,pid).get("snapshot");
+        return download(InvoicePdf.receipt(data),"application/pdf","Receipt-"+data.path("reference").asText()+".pdf");
     }
     private ResponseEntity<byte[]> download(byte[] data,String mime,String name) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(mime))

@@ -5,9 +5,26 @@
 </div>
 @if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
 @if(notice()){<p role="status" class="alert alert-success">{{notice()}}</p>}
-@if(busy()){<p role="status">Updating billing…</p>}
+@if(busy()){<p role="status">{{checking?'Verifying your payment…':'Updating billing…'}}</p>
+  @if(!data){<div class="placeholder-glow"><span class="placeholder col-8"></span><span class="placeholder col-12"></span></div>}}
+@if(result){
+  <div role="status" class="alert" [class.alert-success]="result==='APPROVED'" [class.alert-warning]="result!=='APPROVED'">
+    @switch(result){
+      @case('APPROVED'){Payment successful. Your receipt is in Payments.}
+      @case('FAILED'){Payment failed. Check your card and try again with the outstanding invoice.}
+      @case('CANCELLED'){Payment cancelled. No new payment has been started.}
+      @default{Payment pending. Check the status in Payments before starting another checkout.}
+    }
+    <button class="btn btn-link" (click)="result=''">Dismiss</button>
+  </div>
+}
 @if(data; as d){
   @let s=d.subscription;
+  @let gateway=d.gateway;
+  @if(s.grace_end){
+    <div class="alert alert-warning" role="status">Payment overdue · {{graceDays?graceDays+' days of grace remaining':'Paid access restricted'}}
+      @if(outstanding;as invoice){<button class="btn btn-link" (click)="open(invoice)">Review balance</button>}</div>
+  }
   @if(feature && tab==='Plans'){
     <p class="alert alert-info"><i class="ti ti-lock" aria-hidden="true"></i> {{label(feature)}} ·
       @if(recommendations.length){ {{recommendations.join(', ')}} may meet this requirement. Check the comparison below. }
@@ -37,10 +54,22 @@
           <h2>{{i.currency}} {{i.balance|number:'1.2-2'}}</h2><p>Due {{i.due|date:'mediumDate':'UTC'}} · {{i.number}}</p>
           <button class="btn btn-primary" (click)="open(i)">Review &amp; pay</button>
         }@else{<h2>All clear</h2><p>No open invoices</p>}
-        @if(s.price>0 && !s.cancel_at_end){<p>Next renewal · {{s.period_end|date:'mediumDate':'UTC'}}</p>}
+        @if(d.nextAmount && !s.cancel_at_end && !s.grace_end){<p>Next renewal · {{s.period_end|date:'mediumDate':'UTC'}} · {{s.currency}} {{d.nextAmount|number:'1.2-2'}}</p>}
         <button class="btn btn-link" (click)="tab='Invoices'">Invoice history</button>
       </section>
     </div>
+    @if(gateway?.enabled){
+      <div class="grid"><section class="card"><small>AUTOMATIC RENEWAL · {{gateway?.environment}}</small>
+        <h2>{{gateway?.automatic?(gateway?.collections?'Enabled':'Collections paused'):'Off'}}</h2>
+        @if(defaultCard;as card){<p>{{card.brand}} •••• {{card.last_four}} · {{card.expired?'Expired':'Expires'}} {{card.expiry|date:'MM/yyyy'}}</p>}
+        @else{<p>No default payment method</p>}
+        <button class="btn btn-outline-primary" (click)="tab='Payment methods'">Manage payment methods</button>
+      </section><section class="card"><h2>Recent payments</h2>
+        @for(p of d.payments.slice(0,3);track p.id){<div class="bar"><span>{{p.payment_date}} · {{p.currency}} {{p.amount|number:'1.2-2'}}</span>
+          <span class="badge text-bg-light">{{label(p.status)}}</span></div>}@empty{<p>No recent payments.</p>}
+        <button class="btn btn-link" (click)="tab='Payments'">Payment history</button>
+      </section></div>
+    }
     @if(d.blocked.length){
       <section class="card"><h2>Inbound events awaiting recovery</h2>
         <p>Eligible events resume automatically. Unresolved events expire under provider retention rules.</p>
@@ -114,21 +143,53 @@
     </div>
     <div class="table-responsive"><table class="table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Status</th><th>Total</th><th>Balance</th><th>Actions</th></tr></thead>
       <tbody>@for(i of invoices;track i.id){
-        <tr><td>{{i.number}}</td><td>{{i.issued|date:'mediumDate':'UTC'}}</td><td>{{i.due|date:'mediumDate':'UTC'}}</td><td>{{label(i.status)}}</td>
+        <tr><td>{{i.number}}</td><td>{{i.issued|date:'mediumDate':'UTC'}}</td><td>{{i.due|date:'mediumDate':'UTC'}}</td><td>{{label(i.status)}}
+          @if(i.refunded){ · {{i.refunded===i.paid?'Refunded':'Partially refunded'}}}</td>
         <td>{{i.currency}} {{i.total|number:'1.2-2'}}</td><td>{{i.balance|number:'1.2-2'}}</td>
         <td><button class="btn btn-link" (click)="open(i)">{{payable(i)?'Pay now':'Details'}}</button> <a [href]="url+'invoices/'+i.id+'/pdf'">PDF</a></td></tr>
       }@empty{<tr><td colspan="7">No matching invoices.</td></tr>}</tbody></table></div></section>
   }
+  @if(tab==='Payment methods' && gateway?.enabled){
+    <section class="card"><div class="bar"><h2>Payment methods · {{gateway?.environment}}</h2>
+      <button class="btn btn-primary" [disabled]="busy()||s.cancel_at_end" (click)="setup=true;accepted=false">Add or replace card</button></div>
+      <p>A new card becomes the default. You can remove the previous card after confirmation.</p>
+      @if(!gateway?.collections){<p>Automatic collections are currently paused by the platform.</p>}
+      <div class="grid">
+        @for(m of gateway?.methods;track m.id){
+          <article class="card hero"><small>{{m.is_default?'DEFAULT CARD':'SAVED CARD'}}</small>
+            <h2>{{m.brand}} •••• {{m.last_four}}</h2><p>{{m.expired?'Expired':'Expires'}} {{m.expiry|date:'MM/yyyy'}}</p>
+            <small>Recurring terms {{m.terms_version}} accepted {{m.consent_at|date:'medium'}}</small>
+            <div class="bar">
+              @if(!m.is_default&&!m.expired){<button class="btn btn-light" (click)="cardAction={id:m.id,action:'Make default'}">Make default</button>}
+              <button class="btn btn-link text-danger" (click)="cardAction={id:m.id,action:'Remove'}">Remove</button>
+            </div>
+          </article>
+        }@empty{<p>No cards saved. Use secure checkout to add one.</p>}
+      </div>
+      <button class="btn btn-outline-primary align-self-start" [disabled]="busy()||(!gateway?.automatic&&(!defaultCard||defaultCard.expired||s.cancel_at_end))"
+        (click)="cardAction={id:'',action:gateway?.automatic?'Disable':'Enable'}">{{gateway?.automatic?'Disable':'Enable'}} automatic renewal</button>
+    </section>
+  }
   @if(tab==='Payments'){
-    <section class="card table-responsive"><table class="table"><thead><tr><th>Date</th><th>Invoice</th><th>Method</th><th>Reference</th><th>Amount</th><th>Review</th></tr></thead>
-      <tbody>@for(p of d.payments;track p.id){<tr><td>{{p.payment_date}}</td><td>{{p.number}}</td><td>{{p.method}}</td>
+    <section class="card"><label>Find payments<input class="form-control" type="search" placeholder="Reference, invoice, method or status" [(ngModel)]="paymentSearch" (ngModelChange)="page=0"></label>
+    <div class="table-responsive"><table class="table"><thead><tr><th>Date</th><th>Invoice</th><th>Method</th><th>Type</th><th>Reference</th><th>Amount</th><th>Review</th></tr></thead>
+      <tbody>@for(p of paymentRows.slice(page*15,page*15+15);track p.id){<tr><td>{{p.payment_date}}</td><td>{{p.number||'Card setup'}}</td><td>{{p.method}}</td><td>{{label(p.kind||p.provider)}} {{p.environment}}</td>
         <td>{{p.reference}} @if(p.evidence){<a [href]="url+'payments/'+p.id+'/evidence'">Proof</a>}</td>
         <td>{{p.currency}} {{p.amount|number:'1.2-2'}} @if(p.refunded){ · Refunded {{p.refunded}} }</td>
-        <td>{{label(p.status)}} @if(p.status==='REJECTED'){ · {{p.reason}} }
+        <td><span class="badge" [class]="p.status==='APPROVED'?'text-bg-success':p.status==='FAILED'?'text-bg-danger':'text-bg-secondary'">{{label(p.status)}}</span>
+          @if(p.status==='REJECTED'){ · {{p.reason}} }
+          @if(p.receipt){<a class="btn btn-link" [href]="url+'payments/'+p.id+'/receipt'">Receipt</a>}
+          @if(p.environment && p.status==='PENDING'){<button class="btn btn-link" [disabled]="busy()" (click)="verify(p.id)">Check status</button>}
+          @if(p.resumable && p.status==='PENDING'){<button class="btn btn-link" [disabled]="busy()" (click)="resume(p.id)">Resume checkout</button>}
+          @if(p.next_retry){<span>Next retry {{p.next_retry|date:'medium'}}</span>}
+          @if(p.status==='FAILED'&&outstanding?.id===p.invoice_id && outstanding){<button class="btn btn-link" (click)="open(outstanding)">Pay now</button>}
           @if(d.sandbox && p.provider==='SANDBOX' && p.status==='PENDING'){
             @for(outcome of ['APPROVED','FAILED','CANCELLED'];track outcome){
               <button class="btn btn-link" (click)="simulate(p.id,outcome)" [disabled]="busy()">{{label(outcome)}}</button>}
-          }</td></tr>}@empty{<tr><td colspan="6">No payment history yet.</td></tr>}</tbody></table>
+          }</td></tr>}@empty{<tr><td colspan="7">No matching payments.</td></tr>}</tbody></table></div>
+      <div class="bar"><button class="btn btn-light" [disabled]="!page" (click)="page=page-1">Previous</button>
+        Page {{page+1}} · {{paymentRows.length}} results
+        <button class="btn btn-light" [disabled]="paymentRows.length<=(page+1)*15" (click)="page=page+1">Next</button></div>
     </section>
   }
   @if(tab==='Billing profile'){
@@ -151,6 +212,9 @@
       <p>{{p.scheduled?'Your current plan continues until the change date.':'Paid changes start after confirmed settlement. Prices are recalculated on confirmation.'}}</p>
       @if(error()){<p role="alert">{{error()}}</p>}
       <button class="btn btn-primary" (click)="change()" [disabled]="busy()">{{p.scheduled?'Schedule change':'Confirm selection'}}</button>
+      @if(s.status==='TRIALING' && gateway?.enabled && p.price>0 && p.currency===gateway?.currency){
+        <button class="btn btn-outline-primary" [disabled]="busy()" (click)="change(true)">Start at trial end · {{s.trial_end|date}}</button>
+      }
     </app-work-dialog>
   }
   @if(confirmation){
@@ -159,12 +223,40 @@
       @if(error()){<p role="alert">{{error()}}</p>}<button class="btn btn-primary" [disabled]="busy()" (click)="act()">Confirm</button>
     </app-work-dialog>
   }
+  @if(cardAction;as a){
+    <app-work-dialog [heading]="a.action+(a.id?' card':' automatic renewal')" [busy]="busy()" (dismissed)="cardAction=undefined">
+      @if(a.action==='Enable'){<p>I authorize recurring charges to my default card for my selected plan and applicable taxes each billing period until disabled. Terms {{gateway?.terms}}.</p>}
+      @else if(a.action==='Make default'){<p>Use this card for future authorized collections?</p>}
+      @else{<p>Disabling renewal or removing the default card stops future automatic charges. Existing invoices and payments already in progress remain.</p>}
+      @if(error()){<p role="alert">{{error()}}</p>}
+      <button class="btn btn-primary" [disabled]="busy()" (click)="confirmCard()">Confirm</button>
+    </app-work-dialog>
+  }
+  @if(setup && gateway){
+    <app-work-dialog heading="Add a payment method" [busy]="busy()" (dismissed)="setup=false">
+      <p>This is a real {{gateway.currency}} {{gateway.setupAmount|number:'1.2-2'}} card verification charge in {{gateway.environment}} mode. It does not pay an invoice. Contact billing for a refund after confirmation.</p>
+      <label><input type="checkbox" [(ngModel)]="accepted"> I accept this charge and authorize automatic renewal of my selected subscription, including applicable taxes, each billing period until disabled. Save this card as default. Terms {{gateway.terms}}.</label>
+      @if(error()){<p role="alert">{{error()}}</p>}
+      <button class="btn btn-primary" [disabled]="busy()||!accepted" (click)="secure()">Continue to secure payment</button>
+    </app-work-dialog>
+  }
   @if(invoice;as i){
     <app-work-dialog [heading]="i.number+' · '+label(i.status)" [busy]="busy()" (dismissed)="invoice=undefined">
       <p>{{i.description}} · {{i.currency}} {{i.subtotal}} · Discount {{i.discount}} · Tax {{i.tax}}</p>
       <p>Paid {{i.paid}} · Credit {{i.credit}} · <strong>Balance {{i.currency}} {{i.balance|number:'1.2-2'}}</strong> · <a [href]="url+'invoices/'+i.id+'/pdf'">Download PDF</a></p>
+      @if(i.refunded){<p>Returned funds · {{i.currency}} {{i.refunded|number:'1.2-2'}}</p>}
       @if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
       @if(payable(i)){
+        @if(pending(i)){<p class="alert alert-info">A payment awaits confirmation. Check Payments for updates.</p>}
+        @else if(gateway && gateway.enabled && gateway.currency===i.currency && i.balance>=gateway.setupAmount){
+          <section class="card hero">
+            <h2>Pay {{i.currency}} {{i.balance|number:'1.2-2'}} · {{gateway.environment}}</h2>
+            <p>Service period {{i.period_start|date:'mediumDate':'UTC'}} to {{i.period_end|date:'mediumDate':'UTC'}}. Next renewal expected {{i.period_end|date:'mediumDate':'UTC'}}.</p>
+            <label><input type="checkbox" [(ngModel)]="accepted"> Save my eligible card as default and charge {{i.currency}} {{i.subtotal|number:'1.2-2'}} plus applicable taxes each billing period until I disable automatic renewal or change plans. Terms {{gateway.terms}}.</label>
+            <button class="btn btn-primary" [disabled]="busy()||!accepted" (click)="secure(i)">Continue to secure payment</button>
+          </section>
+        }
+        @if(!pending(i)){
         <h2>Record a manual payment</h2><p>{{d.instructions}}</p>
         <form (ngSubmit)="submit(i)" ngNativeValidate>
           <div class="grid">
@@ -182,6 +274,7 @@
             <button class="btn btn-light" [disabled]="busy()" (click)="sandbox(i,o)">{{label(o)}}</button>}
         }
         @if(i.kind==='CHANGE'&&!i.paid){<button class="btn btn-link" (click)="invoice=undefined;confirmation='ABANDON'">Withdraw change</button>}
+        }
       }
     </app-work-dialog>
   }

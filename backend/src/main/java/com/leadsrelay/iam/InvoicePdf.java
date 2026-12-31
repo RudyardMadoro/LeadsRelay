@@ -8,6 +8,20 @@ import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
 final class InvoicePdf {
+    static byte[] receipt(JsonNode data) throws IOException {
+        try(var doc=new PDDocument(); var output=new ByteArrayOutputStream()) {
+            var writer=new InvoicePdf(doc);
+            try {
+                writer.newPage();
+                writer.line("LeadsRelay   /   PAYMENT RECEIPT   /   "+data.get("environment").asText(),18);
+                for(String field:List.of("business","invoice","reference","method","paid"))
+                    writer.line(field.toUpperCase(java.util.Locale.ROOT)+"    "+data.path(field).asText(),12);
+                writer.line("RECEIVED    "+data.get("currency").asText()+" "+BillingStore.money(data.get("amount").decimalValue()),16);
+            } finally { if(writer.stream!=null) writer.stream.close(); }
+            doc.save(output);
+            return output.toByteArray();
+        }
+    }
     static byte[] render(JsonNode invoice,List<JsonNode> payments,List<JsonNode> adjustments) throws IOException {
         try(var doc=new PDDocument(); var output=new ByteArrayOutputStream()) {
             var writer=new InvoicePdf(doc);

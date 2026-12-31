@@ -23,8 +23,11 @@ class PaymentService {
     boolean sandbox() { return providers.containsKey("SANDBOX"); }
     static final String PAYMENTS="""
         select p.id,p.workspace_id,p.invoice_id,p.provider,p.method,p.reference,p.amount,p.currency,p.payment_date,
-        p.status,p.submitted,p.settled,p.reason,p.refunded,p.evidence is not null as evidence,i.number,w.name
-        from billing_payment p join invoice i on i.id=p.invoice_id join workspace w on w.id=p.workspace_id
+        p.status,p.submitted,p.settled,p.reason,p.refunded,p.evidence is not null as evidence,i.number,w.name,
+        p.environment,p.purpose,p.fee,a.kind,a.state,a.failure,a.next_retry,p.verified_at,a.checkout_url is not null resumable,
+        exists(select from payment_receipt where payment_id=p.id) as receipt
+        from billing_payment p left join invoice i on i.id=p.invoice_id join workspace w on w.id=p.workspace_id
+        left join payment_attempt a on a.payment_id=p.id
         """;
     JsonNode payment(UUID wid,UUID pid) {
         return b.one(PAYMENTS+" where p.workspace_id=? and p.id=?",wid,pid);
@@ -66,6 +69,7 @@ class PaymentService {
         validate(amount!=null&&amount.scale()<=2&&amount.signum()>0&&amount.compareTo(i.get("balance").decimalValue())<=0
             && i.get("currency").asText().equals(currency),"Check the invoice amount and currency.");
         payable(i);
+        noGatewayClaim(in.invoice);
         byte[] data=null; String mime=null;
         if(file!=null && !file.isEmpty()) {
             validate(file.getSize()<=4194304,"Maximum size is 4 MiB.");
@@ -78,6 +82,11 @@ class PaymentService {
             """,UUID.class,wid,in.invoice,provider,method,in.reference.trim(),amount,currency,date,b.now(),actor,data,mime);
         audit.record(actor,wid,pid,"PAYMENT_SUBMITTED",null,"PENDING",provider);
         return payment(wid,pid);
+    }
+
+    private void noGatewayClaim(UUID invoice) {
+        if(b.db.queryForObject("select exists(select from billing_payment where invoice_id=? and environment is not null and status='PENDING')",
+            Boolean.class,invoice)) throw conflict("A secure payment is being verified.");
     }
 
     private void payable(JsonNode i) {
@@ -97,22 +106,25 @@ class PaymentService {
             insert into payment_event values(?,?,?,?,?) on conflict do nothing
             """,provider,pid+":"+key,pid,outcome,b.now())==0 || outcome.equals("PENDING")) return p;
         boolean approved=outcome.equals("APPROVED");
-        if(approved) {
-            var iid=id(p,"invoice_id");
-            var i=invoice(wid,iid);
-            payable(i);
-            var amount=p.get("amount").decimalValue();
-            validate(i.path("currency").equals(p.path("currency"))&&amount.compareTo(i.get("balance").decimalValue())<=0,
-                "Payment exceeds remaining balance or has the wrong currency.");
-            boolean full=amount.compareTo(i.get("balance").decimalValue())==0;
-            b.db.update("update invoice set paid=paid+?,status=? where id=?",amount,full?"PAID":"PARTIALLY_PAID",iid);
-            if(full) subscriptions.settled(wid,actor,i);
-        }
+        if(approved) allocate(wid,actor,p);
         b.db.update("update billing_payment set status=?,reason=?,reviewed_by=?,settled=? where id=?",
             outcome,reason,actor,approved?b.now():null,pid);
         audit.record(actor,wid,pid,provider+"_PAYMENT","PENDING",outcome,reason);
         b.notify(wid,"payment:"+pid,provider+" payment "+outcome.toLowerCase(Locale.ROOT)+".");
         return payment(wid,pid);
+    }
+
+    // Called only while holding the contract lock, after independent proof of settlement.
+    void allocate(UUID wid,UUID actor,JsonNode p) {
+        var iid=id(p,"invoice_id");
+        var i=invoice(wid,iid);
+        payable(i);
+        var amount=p.get("amount").decimalValue();
+        validate(i.path("currency").equals(p.path("currency"))&&amount.compareTo(i.get("balance").decimalValue())<=0,
+            "Payment exceeds remaining balance or has the wrong currency.");
+        boolean full=amount.compareTo(i.get("balance").decimalValue())==0;
+        b.db.update("update invoice set paid=paid+?,status=? where id=?",amount,full?"PAID":"PARTIALLY_PAID",iid);
+        if(full) subscriptions.settled(wid,actor,i);
     }
 
     record Adjustment(UUID key,UUID invoice,UUID payment,String kind,BigDecimal amount,String reason) {}
@@ -121,7 +133,18 @@ class PaymentService {
         b.contract(wid,true);
         var i=invoice(wid,a.invoice);
         validate(a.key!=null&&a.kind!=null&&a.reason!=null&&!a.reason.isBlank()&&a.reason.length()<=1000,"Supply a reason and request key.");
-        if(b.db.queryForObject("select exists(select from billing_adjustment where id=? and invoice_id=?)",Boolean.class,a.key,a.invoice)) return;
+        var existing=b.rows("select * from billing_adjustment where id=?",a.key);
+        if(!existing.isEmpty()) {
+            var row=existing.getFirst();
+            if(!a.invoice.equals(id(row,"invoice_id")) || !a.kind.equals(row.path("kind").asText())
+                || !a.reason.equals(row.path("reason").asText()) || !Objects.equals(Objects.toString(a.payment,null),row.path("payment_id").asText(null))
+                || !Set.of("VOID","UNCOLLECTIBLE").contains(a.kind) && (a.amount==null || a.amount.compareTo(row.path("amount").decimalValue())!=0))
+                throw conflict("Adjustment key already used.");
+            return;
+        }
+        noGatewayClaim(a.invoice);
+        if(b.db.queryForObject("select exists(select from payment_refund where id=?)",Boolean.class,a.key))
+            throw conflict("A provider refund has already reserved this key.");
         BigDecimal amount=a.amount;
         if(Set.of("VOID","UNCOLLECTIBLE").contains(a.kind)) {
             payable(i);
@@ -141,7 +164,7 @@ class PaymentService {
                 validate(Set.of("REFUND","REVERSAL").contains(a.kind),"Unknown adjustment.");
                 if(b.db.update("""
                     update billing_payment set refunded=refunded+? where workspace_id=? and id=? and invoice_id=?
-                    and status='APPROVED' and amount-refunded>=?
+                    and environment is null and status='APPROVED' and amount-refunded>=?
                     """,amount,wid,a.payment,a.invoice,amount)==0) throw bad("Check the settled payment and refundable amount.");
             }
         }

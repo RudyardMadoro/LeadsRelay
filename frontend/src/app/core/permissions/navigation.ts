@@ -68,6 +68,7 @@ export function billingAllows(member: Membership | undefined, feature?: string):
   const billing = member?.billing;
   if (!billing) return true;
   return !billing.held && !['EXPIRED', 'CANCELLED', 'SUSPENDED'].includes(billing.status)
+    && (!billing.graceEnd || Date.parse(billing.graceEnd)>Date.now())
     && (!feature || billing.features[feature] !== 0);
 }
 

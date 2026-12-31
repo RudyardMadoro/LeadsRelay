@@ -23,7 +23,7 @@ Set-Location backend
 .\mvnw.cmd spring-boot:run
 ```
 
-In another terminal from the repository root, run `Set-Location frontend`, `npm ci` if dependencies are absent, and `npm start`. Open [LeadsRelay](http://localhost:4200), [Mailpit](http://localhost:8025) and [API health](http://localhost:8080/actuator/health). Confirm Flyway V27. Registration requires an enabled platform policy and both document URLs and versions. See [mail setup](EMAIL_CONFIGURATION.md).
+In another terminal from the repository root, run `Set-Location frontend`, `npm ci` if dependencies are absent, and `npm start`. Open [LeadsRelay](http://localhost:4200), [Mailpit](http://localhost:8025) and [API health](http://localhost:8080/actuator/health). Confirm Flyway V28. Registration requires an enabled platform policy and both document URLs and versions. See [mail setup](EMAIL_CONFIGURATION.md). For Phase 17, use [gateway testing](PHASE_17_TESTING.md) with the billing simulator disabled.
 
 Existing database configuration uses DATABASE_URL or POSTGRES_DB and POSTGRES_PORT, plus POSTGRES_USER and POSTGRES_PASSWORD. BACKEND_PORT defaults to 8080. The Angular proxy expects localhost:8080. The manual provider needs no external credentials. Tax defaults to zero. For production security and key requirements see [rollout](BILLING_ARCHITECTURE.md#deployment).
 

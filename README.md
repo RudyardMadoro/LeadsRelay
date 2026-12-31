@@ -1,5 +1,7 @@
 # LeadsRelay
 
+Phase 17 extends the existing Billing screens with hosted card checkout, recurring collections and financial administration. Processing and collections default to disabled. Start with [local development](LOCAL_DEVELOPMENT.md), [Paystack setup](docs/PHASE_17_PAYSTACK_SETUP.md), [payment architecture](docs/PHASE_17_PAYMENT_GATEWAYS.md), [API](docs/phase-17-openapi.yaml), [verification evidence](docs/PHASE_17_PROGRESS.md) and the [go-live checklist](docs/PHASE_17_GO_LIVE_CHECKLIST.md).
+
 LeadsRelay is an independent lead-management product for service providers. It includes workspace IAM, sales pipelines, assignment and handover, follow-up work, a shared inbox, WhatsApp inbound and outbound messaging, Facebook Messenger Page enquiries and replies, Instagram professional messaging, and Facebook Lead Ads Instant Forms with per-form mapping and submission review.
 
 Phase 16 adds [subscription plans, billing and entitlements](docs/PHASE_16_SUBSCRIPTIONS_BILLING_ENTITLEMENTS.md). Verified businesses start a configurable trial. Existing businesses keep Legacy access. Open **Administration → Billing & Subscription** or **Platform administration → Subscriptions & billing**. See [local testing and demo accounts](docs/BILLING_TESTING_GUIDE.md), [rollout](docs/BILLING_ARCHITECTURE.md), [payment integration](docs/PAYMENT_PROVIDER_INTEGRATION.md) and [verification](docs/PHASE_16_PROGRESS.md). Manual payments are available by default. The simulated payment provider requires explicit local configuration.
@@ -63,7 +65,7 @@ Open `http://localhost:4200`. The API health check is:
 Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Depth 5
 ```
 
-It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V27` with state `SUCCESS`. Check PostgreSQL independently with:
+It returns HTTP 200 with top-level `status` and the `db` component equal to `UP`. `Invoke-RestMethod http://localhost:8080/actuator/flyway` should list the migrations through `V28` with state `SUCCESS`. Check PostgreSQL independently with:
 
 ```powershell
 docker compose exec postgres pg_isready -U leadsrelay -d leadsrelay
@@ -130,7 +132,7 @@ No Meta credential is needed for fixture-backed local tests or CI. A live inboun
 
 ## Database changes
 
-Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V27` covers IAM, sales, work, inbox, channel integrations, workspace settings, service eligibility, escalations, custom fields, pipelines, persistent routing state, reporting, business onboarding, platform administration, subscriptions and billing.
+Create a new immutable, versioned file under `backend/src/main/resources/db/migration`. Do not edit an applied migration. Hibernate automatic schema creation/update is disabled. The migration chain through `V28` covers IAM, sales, work, inbox, channel integrations, workspace settings, service eligibility, escalations, custom fields, pipelines, persistent routing state, reporting, business onboarding, platform administration, subscriptions, billing and gateway collections.
 
 Run the backend suite with Docker available to check clean installations and upgrades on isolated PostgreSQL Testcontainers databases.
 

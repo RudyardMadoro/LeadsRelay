@@ -13,7 +13,8 @@ export class SubscriptionStore {
     if(!s) return '';
     if(s.held) return 'Billing access is on hold. Contact platform support.';
     if(s.status==='TRIALING') return s.plan+' trial ends '+s.trialEnd?.slice(0,10)+' UTC.';
-    if(['GRACE_PERIOD','PAST_DUE'].includes(s.status)) return 'Payment overdue. Access continues until '+s.graceEnd?.slice(0,10)+' UTC.';
+    if(['GRACE_PERIOD','PAST_DUE'].includes(s.status)) return s.graceEnd && Date.parse(s.graceEnd)<=Date.now()
+      ?'Payment overdue. Pay the invoice to restore access.':'Payment overdue. Access continues until '+s.graceEnd?.slice(0,10)+' UTC.';
     if(s.status!=='ACTIVE') return 'Subscription '+s.status.toLowerCase()+'. Business activity is paused.';
     return '';
   });

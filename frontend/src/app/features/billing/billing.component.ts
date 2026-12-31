@@ -20,9 +20,12 @@ interface Plan {
     limits:Record<string,number>;features:string[]};
 }
 interface Usage {used:number;limit:number;remaining?:number;percent?:number;reset?:string;unlimited:boolean}
-interface Invoice {id:string;number:string;currency:string;issued:string;due:string;balance:number;status:string;
-  total:number;description:string;subtotal:number;discount:number;tax:number;credit:number;paid:number;kind:string}
+interface Invoice {id:string;number:string;currency:string;issued:string;due:string;balance:number;status:string;period_start?:string;period_end?:string;
+  total:number;description:string;subtotal:number;discount:number;tax:number;credit:number;paid:number;kind:string;refunded?:number}
 interface Summary {
+  nextAmount:number;
+  gateway?:{enabled:boolean;environment:string;currency:string;automatic:boolean;collections:boolean;terms:string;setupAmount:number;
+    methods:{id:string;brand:string;last_four:string;expiry:string;expired:boolean;is_default:boolean;consent_at:string;terms_version:string}[]};
   subscription:any; features:Record<string,number>; plans:Plan[]; next?:Plan; profile:Record<string,string>; usage:Record<string,Usage>;
   payments:any[]; adjustments:any[]; invoices:Invoice[]; notifications:any[]; blocked:any[]; sandbox:boolean;
   methods:string[]; currencies:string[]; contact:string; instructions:string;
@@ -38,7 +41,7 @@ export class BillingComponent {
   readonly url='/api/workspaces/'+this.session.workspaceId()+'/billing/';
   private readonly route=inject(ActivatedRoute);
   get feature(){return this.route.snapshot.queryParamMap.get('feature');}
-  readonly tabs=['Overview','Plans','Usage','Invoices','Payments','Billing profile'];
+  get tabs(){return ['Overview','Plans','Usage','Invoices','Payments',...(this.data?.gateway?.enabled?['Payment methods']:[]),'Billing profile'];}
   readonly fields:Record<string,string>={legalName:'Legal name',tradingName:'Trading name',email:'Billing email',
     address:'Billing address',country:'Country',taxId:'Tax ID',registration:'Company registration number'};
   readonly keys=Object.keys;
@@ -57,6 +60,21 @@ export class BillingComponent {
   proof?:File;
   reference=''; method=''; amount=''; date=new Date().toISOString().slice(0,10);
   readonly checkoutKeys=new Map<string,string>();
+  accepted=false;
+  setup=false;
+  checking=false;
+  result='';
+  paymentSearch='';
+  page=0;
+  cardAction?:{action:string;id:string};
+  private callback=this.route.snapshot.queryParamMap.get('reference');
+  get defaultCard(){return this.data?.gateway?.methods.find(m=>m.is_default);}
+  get paymentRows(){
+    return this.data?.payments.filter(p=>[p.reference,p.number,p.method,p.status,p.kind,p.currency,p.payment_date].join(' ')
+      .toLowerCase().includes(this.paymentSearch.trim().toLowerCase()))??[];
+  }
+  pending(i:Invoice){return this.data?.payments.some(p=>p.invoice_id===i.id&&p.status==='PENDING');}
+  get graceDays(){return Math.max(0,Math.ceil((Date.parse(this.data?.subscription.grace_end)-Date.now())/86400000));}
   constructor(){
     void this.load();
     effect(()=>{
@@ -97,6 +115,7 @@ export class BillingComponent {
       if(change) await firstValueFrom(change);
       const data=await firstValueFrom(this.api.get<Summary>('billing'));
       this.data=data;
+      this.accepted=false; this.setup=false; this.cardAction=undefined;
       this.currency=data.subscription.price>0?data.subscription.currency:
         data.currencies.includes(data.profile['currency'])?data.profile['currency']:data.currencies[0];
       this.method=data.methods[0]; this.preview=null;this.invoice=undefined;this.confirmation='';
@@ -105,9 +124,16 @@ export class BillingComponent {
         plan:s.terms.name,trialEnd:s.trial_end,graceEnd:s.grace_end});
       if(change){
         this.notice.set(message || 'Billing updated.');
-        if(this.outstanding && this.tab!=='Payments')this.tab='Invoices';
+        if(this.outstanding && !['Payments','Payment methods'].includes(this.tab))this.tab='Invoices';
       }
     } catch(e){this.error.set(errorMessage(e));} finally {this.busy.set(false);}
+    if(this.callback && this.data){
+      const match=this.data.payments.find(p=>p.environment && p.reference===this.callback);
+      this.callback=null;
+      this.tab='Payments';
+      if(match)await this.verify(match.id);
+      else this.error.set('Payment unavailable. Check the active business and refresh payment history.');
+    }
   }
   async choose(plan:Plan){
     if(this.busy())return;
@@ -116,11 +142,51 @@ export class BillingComponent {
     try{this.preview=await firstValueFrom(this.api.post('billing/changes/preview',this.selection));}
     catch(e){this.error.set(errorMessage(e));}finally{this.busy.set(false);}
   }
-  change(){void this.load(this.api.post('billing/changes',this.selection),'Plan request saved. Settle any open invoice to activate paid access.');}
+  change(later=false){void this.load(this.api.post('billing/changes'+(later?'?atTrialEnd=true':''),this.selection),
+    later?'Plan scheduled. Add a card for automatic renewal or pay at trial end.':'Plan request saved. Settle any open invoice to activate paid access.');}
   act(){void this.load(this.api.post('billing/subscription/'+this.confirmation,{}));}
   save(){void this.load(this.api.put('billing/profile',this.data?.profile),'Billing details saved for future invoices.');}
   replay(id:string){void this.load(this.api.post('billing/blocked/'+id,{}),'Replay scheduled.');}
-  open(i:Invoice){this.invoice=i;this.reference='';this.proof=undefined;this.amount=String(i.balance);this.error.set('');}
+  open(i:Invoice){this.invoice=i;this.accepted=false;this.reference='';this.proof=undefined;this.amount=String(i.balance);this.error.set('');}
+  async secure(i?:Invoice){
+    const gateway=this.data?.gateway;
+    if(!gateway?.enabled || this.busy() || !this.accepted)return;
+    const path=i?'invoices/'+i.id+'/pay':'payment-methods/setup';
+    const key=this.checkoutKeys.get(path)||crypto.randomUUID();
+    this.checkoutKeys.set(path,key);this.busy.set(true);this.error.set('');
+    try{
+      const response=await firstValueFrom(this.api.post<{url?:string;id:string}>('billing/'+path,
+        {accepted:true,terms:gateway.terms},{'Idempotency-Key':key}));
+      this.checkoutKeys.delete(path);
+      if(response.url && new URL(response.url).protocol==='https:'){window.location.assign(response.url);return;}
+      this.busy.set(false);this.tab='Payments';await this.verify(response.id);
+    }catch(e){this.error.set(errorMessage(e));this.busy.set(false);}
+  }
+  async resume(id:string){
+    if(this.busy())return;
+    this.busy.set(true);this.error.set('');
+    try{
+      const checkout=await firstValueFrom(this.api.post<{url:string}>('billing/payments/'+id+'/resume',{}));
+      if(new URL(checkout.url).protocol==='https:')window.location.assign(checkout.url);
+    }catch(e){this.error.set(errorMessage(e));this.busy.set(false);}
+  }
+  async verify(id:string){
+    if(this.busy())return;
+    this.busy.set(true);this.checking=true;this.error.set('');this.result='';
+    try{
+      const payment=await firstValueFrom(this.api.post<{status:string}>('billing/payments/'+id+'/verify',{}));
+      this.result=payment.status;
+      this.busy.set(false);await this.load();
+    }catch(e){this.error.set(errorMessage(e));}
+    finally{this.checking=false;this.busy.set(false);}
+  }
+  confirmCard(){
+    if(!this.cardAction)return;
+    const {action,id}=this.cardAction;
+    const path='billing/payment-methods/'+id;
+    void this.load(action==='Remove'?this.api.delete(path):action==='Make default'?this.api.put(path+'/default',{}):
+      this.api.put('billing/auto-renewal',{accepted:action==='Enable',terms:this.data?.gateway?.terms}));
+  }
   submit(i:Invoice){
     const body=new FormData();
     for(const [key,value] of Object.entries({invoice:i.id,method:this.method,amount:this.amount,reference:this.reference,currency:i.currency,date:this.date}))

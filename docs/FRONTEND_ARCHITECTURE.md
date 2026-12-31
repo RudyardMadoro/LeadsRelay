@@ -1,5 +1,7 @@
 # LeadsRelay frontend architecture
 
+Phase 17 extends the existing billing route, workspace service, subscription banner and platform billing tabs. The callback matches a local payment reference and requests authenticated verification. Only a server decision can change the displayed result. No card fields or gateway secrets enter Angular. See [gateway architecture](PHASE_17_PAYMENT_GATEWAYS.md).
+
 ## Startup and routing
 
 The existing Angular CLI application starts once in `frontend/src/main.ts`. The standalone root renders one router outlet. `app.config.ts` registers HTTP with Angular's default XSRF support, a session interceptor, display preferences, initial session restoration and router scroll restoration. Keep the existing development proxy and same-origin /api URLs. Production hosts must serve index.html for client routes and pass /api through to Spring without an SPA fallback.

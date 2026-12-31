@@ -1,6 +1,6 @@
 # Subscription lifecycle
 
-All instants and billing boundaries use UTC. Periods are half-open. Start is included, end is excluded. A monthly term adds one calendar month, an annual term adds one calendar year. If the target month is shorter, Java clamps to the last day. Later renewals use the prior boundary. Metering uses a separate UTC calendar month.
+Instants use UTC. Periods include the start and exclude the end. Paid terms use the saved IANA zone and day of month. A short month clamps the day, then a later month restores it. Metering uses a separate UTC calendar month. For gateway-enabled grace deadlines, scheduled conversion, consent and recovery see [Phase 17 collections](PHASE_17_RECURRING_COLLECTIONS.md).
 
 ## State changes
 

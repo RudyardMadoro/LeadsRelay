@@ -20,9 +20,9 @@ Enable only in an isolated development instance. The provider bean requires the 
 
 The service locks the contract, resolves the tenant-scoped payment, checks the adapter's supported outcomes and inserts the provider event key scoped to the payment. Terminal states cannot regress. Reusing an event key has no second effect. An unknown outcome should stay pending while reconciliation is performed. A settlement that exceeds the balance fails, and the transaction rolls back. Review the stored status before retrying an uncertain response. The existing webhook signing secrets are unrelated to billing.
 
-## Future gateway checklist
+## Hosted card gateway
 
-PaymentProvider defines adapter-specific initiation, evidence support and allowed verified outcomes. PaymentService persists the intent, reconciles settlement and records events. The local adapters do not need public callbacks, card tokens or recurring mandates. No Stripe, Paynow, Paystack or other live endpoint is implemented.
+PaymentProvider retains manual and sandbox outcomes. PaymentGateway isolates remote verification. Paystack is the first implementation. See [architecture](PHASE_17_PAYMENT_GATEWAYS.md), [setup](PHASE_17_PAYSTACK_SETUP.md) and [refunds](PHASE_17_RECONCILIATION.md). Use the provider dashboard in platform billing for remote refunds. Manual adjustments cannot bypass that flow.
 
 For a selected gateway, add a dedicated adapter with externally managed credentials and sandbox account identifiers. Persist checkout/session identifiers, merchant scope and correlation keys. Use an outbox for remote creation and refunds, deterministic provider idempotency keys and a status lookup for ambiguous outcomes. Add a dedicated callback path only after implementing the gateway's verified raw-body signature and timestamp checks, replay protection, durable event storage and merchant-to-account mapping. Resolve tenant and payment through stored server references. Validate transaction, currency, amount and final status against the open invoice before invoking reconciliation. Never authorize a payment from a browser return URL or a client-supplied merchant or tenant ID.
 

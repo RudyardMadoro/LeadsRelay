@@ -67,7 +67,9 @@ class BillingStore {
         String message=switch(action) {
             case "CANCEL" -> "Cancellation scheduled. Your current plan continues until the period ends.";
             case "REACTIVATE" -> "The scheduled change has been reversed.";
-            case "PAST_DUE" -> "Payment overdue. Review the outstanding invoice to maintain access.";
+            case "PAST_DUE" -> "Your renewal invoice is due. Check the payment status before paying manually.";
+            case "GRACE_PERIOD" -> "Payment is overdue. Your grace period has started. Review your invoice to maintain access.";
+            case "SUSPENDED" -> "Your subscription is suspended. Pay the overdue invoice to restore eligible access.";
             case "SUSPEND" -> "A platform administrator has placed billing access on hold.";
             case "RESTORE" -> "An administrator has removed the billing hold.";
             case "RENEWED" -> "Your renewal payment has been confirmed.";

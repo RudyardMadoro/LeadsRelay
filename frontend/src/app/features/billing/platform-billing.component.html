@@ -5,7 +5,57 @@
 @if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
 @if(success()){<p role="status" class="alert alert-success">{{success()}}</p>}
 @if(busy()){<p role="status">Updating…</p>}
-@if(!selected && tab!=='Plans' && tab!=='Settings'){
+@if(collections){
+  <section class="card">
+    <div class="bar"><h2>Payments and collections</h2>
+      <button class="btn btn-outline-primary" [disabled]="busy()" (click)="review('Reconcile')">Run reconciliation</button></div>
+    <div class="grid">
+      @for(k of paymentFilters;track k){
+        <label>{{label(k)}}<input class="form-control" [type]="k==='start'||k==='end'?'date':'search'" [(ngModel)]="filters[k]"></label>
+      }
+    </div>
+    <div class="bar"><button class="btn btn-primary" (click)="load()" [disabled]="busy()">Apply filters</button>
+      <button class="btn btn-light" (click)="filters={};load()" [disabled]="busy()">Reset</button></div>
+  </section>
+  @if(finance;as stats){
+    <h2>Subscription cash · {{stats.currency}} · {{stats.environment}}</h2>
+    <p>Confirmed invoice payments in the selected period. Net deducts completed refunds and reported fees. Card setup is excluded.</p>
+    <div class="metrics">@for(k of keys(stats.cash);track k){<article><small>{{label(k)}}</small>
+      <strong>{{stats.cash[k]===null?'—':(stats.cash[k]|number:'1.0-2')}}</strong></article>}</div>
+    <h2>Current portfolio · all businesses in {{stats.currency}}</h2>
+    <div class="metrics">@for(k of keys(stats.portfolio);track k){<article><small>{{label(k)}}</small>
+      <strong>{{stats.portfolio[k]|number:'1.0-2'}}</strong></article>}</div>
+    <div class="grid">
+      @for(key of keys(stats.charts);track key){
+        <figure class="card"><figcaption>{{label(key)}} · {{['failures','recovery','outcomes'].includes(key)?'count':stats.currency}}</figcaption>
+          @for(point of stats.charts[key];track $index){
+            <div><small>{{point.label}}</small><progress [value]="point.value" [max]="max(stats.charts[key],'value')" [attr.aria-label]="key+' '+point.label"></progress>
+              <span>{{point.value|number:'1.0-2'}}</span></div>
+          }@empty{<small>No activity</small>}
+        </figure>
+      }
+    </div>
+  }
+  <div class="bar"><label>Financial records<select class="form-select" [(ngModel)]="section" [disabled]="busy()" (ngModelChange)="load()">
+    @for(key of reports;track key){<option [value]="key">{{label(key)}}</option>}</select></label>
+    <a class="btn btn-outline-primary" [href]="exportUrl">Export CSV</a></div>
+  <section class="card table-responsive"><table class="table"><thead><tr><th>Actions</th>
+    @for(col of columns;track col){<th>{{label(col)}}</th>}</tr></thead><tbody>
+    @for(row of rows;track row.id){<tr><td>
+      @if(section==='transactions'){
+        <button class="btn btn-link" [disabled]="busy()" (click)="review('Reverify',row)">Reverify</button>
+        @if(row.status==='APPROVED'&&row.refunded<row.amount){<button class="btn btn-link" [disabled]="busy()" (click)="review('Refund',row)">Refund</button>}
+      }
+      @if(section==='refunds'){<button class="btn btn-link" (click)="review('Check',row)">Check refund</button>}
+      @if(section==='webhooks'&&['FAILED','PROCESSED'].includes(row.status)){<button class="btn btn-link" (click)="review('Replay',row)">Replay</button>}
+      @if(section==='reconciliation'&&!['MATCHED','RESOLVED'].includes(row.status)){<button class="btn btn-link" (click)="review('Resolve',row)">Resolve</button>}
+    </td>@for(col of columns;track col){<td>{{format(row[col])}}</td>}</tr>}
+    @empty{<tr><td>No matching records.</td></tr>}
+  </tbody></table></section>
+  <div class="bar"><button class="btn btn-light" (click)="load(page-1)" [disabled]="busy()||!page">Previous</button>
+    Page {{page+1}} <button class="btn btn-light" (click)="load(page+1)" [disabled]="busy()||rows.length<25">Next</button></div>
+}
+@if(!selected && !collections && tab!=='Plans' && tab!=='Settings'){
   <div class="bar">
     @if(tab!=='Analytics'){
       <label>Search<input type="search" class="form-control" placeholder="Business or reference" [(ngModel)]="filters['q']"></label>
@@ -76,6 +126,8 @@
       </div>
       <div class="bar">@for(k of flags;track k){<label><input type="checkbox" [(ngModel)]="terms[k]"> {{label(k)}}</label>}</div>
       <h2>Prices</h2><p>Leave both intervals empty for negotiated pricing. Auto annual applies the configured discount to twelve months.</p>
+      <div class="bar"><label>New currency code<input class="form-control" placeholder="ZAR" maxlength="3" [(ngModel)]="newCurrency"></label>
+        <button class="btn btn-outline-primary" [disabled]="newCurrency.trim().length!==3" (click)="addCurrency()">Add currency</button></div>
       @for(c of keys(terms.prices);track c){<div class="grid">
         @for(cycle of ['MONTHLY','ANNUAL'];track cycle){<label>{{c}} · {{cycle}}
           <input class="form-control" type="number" min="0" step=".01" [(ngModel)]="terms.prices[c][cycle]" [disabled]="terms.autoAnnual && cycle==='ANNUAL'"></label>}
@@ -164,15 +216,16 @@
         </div>
         @for(k of ['history','overrides','usage'];track k){<details><summary>{{label(k)}}</summary><pre>{{details[k]|json}}</pre></details>}
       }@else{
-        <div class="bar"><a [href]="prefix+'invoices/'+(r.invoice_id||r.id)+'/pdf'">Download invoice</a>
+        <div class="bar">@if(r.purpose!=='SETUP'){<a [href]="prefix+'invoices/'+(r.invoice_id||r.id)+'/pdf'">Download invoice</a>}
           @if(r.evidence){<a [href]="prefix+'payments/'+r.id+'/evidence'">Download private proof</a>}</div>
         <details><summary>Adjustments and refunds</summary><pre>{{details.adjustments|json}}</pre></details>
-        <label>Adjustment amount ({{r.currency}})<input inputmode="decimal" class="form-control" [(ngModel)]="amount"></label>
+        @if(r.environment){<button class="btn btn-link" (click)="switchTab('Payments and collections')">Manage provider payments and refunds</button>}
+        @else{<label>Adjustment amount ({{r.currency}})<input inputmode="decimal" class="form-control" [(ngModel)]="amount"></label>}
       }
       <label>Review reason<input class="form-control" [(ngModel)]="reason"></label>
       <div class="bar toolbar">
         @for(a of tab==='Subscriptions'?['CHANGE','SCHEDULE','OVERRIDE','EXTEND',r.held?'RESTORE':'SUSPEND',r.cancel_at_end||r.next_plan?'REACTIVATE':'CANCEL']:
-          tab==='Invoices'?['CREDIT','VOID','UNCOLLECTIBLE']:r.status==='PENDING'?['APPROVED','REJECTED']:r.status==='APPROVED'?['REFUND','REVERSAL']:[];track a){
+          tab==='Invoices'?['CREDIT','VOID','UNCOLLECTIBLE']:r.environment?[]:r.status==='PENDING'?['APPROVED','REJECTED']:r.status==='APPROVED'?['REFUND','REVERSAL']:[];track a){
           @if(a!=='EXTEND'||r.status==='TRIALING'){
             <button class="btn btn-outline-primary" [disabled]="busy()||!reason.trim()||((a==='CHANGE'||a==='SCHEDULE')&&!preview)" (click)="ask(a)">{{a}}</button>}
         }
@@ -180,7 +233,21 @@
     </section>
   }
 }
-@if(confirm){
+@if(confirm && collections){
+  <app-work-dialog [heading]="'Confirm '+confirm.toLowerCase()" [busy]="busy()" (dismissed)="confirm='';selected=null">
+    @if(selected;as r){<p>{{r.business}} · {{r.reference}} · {{r.environment}}</p>}
+    @if(confirm==='Refund'){
+      <p>Return funds to the original payment method. This does not cancel service. Pending refunds reduce the available balance.</p>
+      <label>Refund amount · {{selected.currency}}<input class="form-control" inputmode="decimal" [(ngModel)]="amount"></label>
+    }
+    @if(confirm==='Refund'||confirm==='Resolve'){<label>Reason<input class="form-control" maxlength="1000" [(ngModel)]="reason"></label>}
+    @if(confirm==='Reconcile'){<p>Compare provider records and recheck outstanding payments. No new charges will be initiated.</p>}
+    @if(error()){<p role="alert">{{error()}}</p>}
+    <button class="btn btn-primary" (click)="financialAction()" [disabled]="busy() || (confirm==='Refund'&&!amount) ||
+      (['Refund','Resolve'].includes(confirm)&&!reason.trim())">Confirm {{confirm.toLowerCase()}}</button>
+  </app-work-dialog>
+}
+@if(confirm && !collections){
   <app-work-dialog [heading]="'Confirm '+confirm.toLowerCase()" [busy]="busy()" (dismissed)="confirm=''">
     <p>{{selected?.name||plan?.code}} · {{reason}}</p>
     @if(amount){<p>{{selected?.currency}} {{amount}}</p>}
