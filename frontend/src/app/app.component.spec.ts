@@ -19,6 +19,21 @@ describe('LeadsRelay application', () => {
     expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Sign in');
   });
 
+  it('returns to the public homepage from both sign-in header links', async () => {
+    TestBed.configureTestingModule({providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()]});
+    const harness = await RouterTestingHarness.create();
+    for (const selector of ['a[aria-label="LeadsRelay home"]', 'a.home-link']) {
+      await harness.navigateByUrl('/login?next=%2Finbox');
+      const link = harness.routeNativeElement!.querySelector<HTMLAnchorElement>(selector)!;
+      expect(link.getAttribute('href')).toBe('/');
+      link.click();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      expect(TestBed.inject(Router).url).toBe('/');
+      expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Easy handovers.');
+    }
+  });
+
   it('renders one router outlet and the product brand', () => {
     TestBed.configureTestingModule({providers: [provideRouter([])]});
     const fixture = TestBed.createComponent(AppComponent);

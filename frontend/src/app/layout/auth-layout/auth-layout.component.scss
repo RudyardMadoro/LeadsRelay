@@ -1,6 +1,14 @@
 // Mantis v3 authentication wrapper.
 .auth-wrapper { display: flex; flex-direction: column; min-height: 100dvh; padding: clamp(16px, 3vw, 36px); }
 .auth-header { display: flex; align-items: center; justify-content: space-between; }
+.brand-link { display: inline-flex; text-decoration: none; }
+.home-link { display: inline-flex; align-items: center; gap: .4rem; margin-inline: auto .75rem; min-height: 44px; font-weight: 500; text-decoration: none; }
+.home-link:hover { text-decoration: underline; }
+@media (max-width: 400px) {
+  .brand-link app-brand { font-size: 1.05rem; gap: .35rem; }
+  .home-link { font-size: .8125rem; margin-inline-end: .25rem; }
+  .home-link i { display: none; }
+}
 .auth-form { margin: auto; width: min(100%, 440px); padding-block: 28px 64px; }
 .card-body { padding: clamp(1.25rem, 5vw, 2.1rem); }
 .card { box-shadow: 0 4px 14px rgb(15 23 42 / 4%); }

@@ -1,7 +1,12 @@
 <main class="auth-main">
   <div class="auth-wrapper v3">
     <header class="auth-header">
-      <app-brand />
+      @if (!session.me()) {
+        <a routerLink="/" class="brand-link" aria-label="LeadsRelay home"><app-brand /></a>
+        <a routerLink="/" class="home-link"><i class="ti ti-arrow-left" aria-hidden="true"></i> Back to home</a>
+      } @else {
+        <app-brand />
+      }
       <button class="icon-button" aria-label="Dark mode" [attr.aria-pressed]="display.dark()" (click)="display.toggleTheme()">
         <i aria-hidden="true" [class]="display.dark() ? 'ti ti-sun' : 'ti ti-moon'"></i>
       </button>
