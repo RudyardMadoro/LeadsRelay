@@ -12,7 +12,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes, withInMemoryScrolling({scrollPositionRestoration:'enabled', anchorScrolling:'enabled'})),
     provideAppInitializer(() => {
       inject(DisplayService);
-      return inject(SessionService).restore();
+      return inject(SessionService).restore(true);
     })
   ]
 };

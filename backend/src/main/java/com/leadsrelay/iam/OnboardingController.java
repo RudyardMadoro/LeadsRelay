@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 @Transactional
 class OnboardingController {
     private final JdbcTemplate db;
+    private final BillingStore billing;
     private final IamService iam;
     private final PipelineConfiguration pipelines;
     private final ServiceCatalogue catalogue;
@@ -26,7 +27,8 @@ class OnboardingController {
     private final WhatsAppService whatsapp;
 
     OnboardingController(JdbcTemplate db,IamService iam,PipelineConfiguration pipelines,ServiceCatalogue catalogue,
-                         RoutingCatalog routing,RegistrationController registration,PlatformEvents events,WhatsAppService whatsapp) {
+                         RoutingCatalog routing,RegistrationController registration,PlatformEvents events,WhatsAppService whatsapp,BillingStore billing) {
+        this.billing=billing;
         this.db=db; this.iam=iam; this.pipelines=pipelines; this.catalogue=catalogue;
         this.routing=routing; this.registration=registration; this.events=events; this.whatsapp=whatsapp;
     }
@@ -79,6 +81,7 @@ class OnboardingController {
             select onboarding_step step,timezone,currency,date_format "dateFormat",time_format "timeFormat",
               automatic_routing automatic,profile::text profile from workspace where id=?
             """,wid);
+        result.put("intent",PublicPricing.intent(billing,wid));
         result.put("zones",new TreeSet<>(ZoneId.getAvailableZoneIds()));
         result.put("currencies",Currency.getAvailableCurrencies().stream().map(Currency::getCurrencyCode).sorted().toList());
         result.put("services",catalogue.query(wid,null));

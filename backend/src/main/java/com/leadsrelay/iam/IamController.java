@@ -41,7 +41,13 @@ public class IamController {
     }
     Object session(IamService.Token t,HttpServletResponse response){var c=new Cookie(IamService.COOKIE,t.value());c.setHttpOnly(true);c.setSecure(secureCookie);c.setPath("/");c.setMaxAge((int)Duration.between(java.time.OffsetDateTime.now(),t.expiresAt()).toSeconds());c.setAttribute("SameSite","Lax");response.addCookie(c);return Map.of("expiresAt",t.expiresAt());}
     @PostMapping("/auth/logout") @ResponseStatus(HttpStatus.NO_CONTENT) void logout(HttpServletRequest request,HttpServletResponse response){iam.logout(token(request));var c=new Cookie(IamService.COOKIE,"");c.setHttpOnly(true);c.setPath("/");c.setMaxAge(0);response.addCookie(c);}
-    @GetMapping("/auth/me") Object me(HttpServletRequest r){return iam.me(token(r));}
+    @GetMapping("/auth/me") Object me(HttpServletRequest r) {
+        try { return iam.me(token(r)); }
+        catch(ApiException e) {
+            if(e.status()==HttpStatus.UNAUTHORIZED && "true".equals(r.getParameter("optional"))) return null;
+            throw e;
+        }
+    }
     @PostMapping("/auth/workspace") @ResponseStatus(HttpStatus.NO_CONTENT) void workspace(HttpServletRequest r,@Valid @RequestBody WorkspaceChoice c){iam.switchWorkspace(token(r),c.workspaceId);}
 
     @GetMapping("/workspaces/{wid}/members") Object members(HttpServletRequest r,@PathVariable UUID wid){return iam.members(token(r),wid);}

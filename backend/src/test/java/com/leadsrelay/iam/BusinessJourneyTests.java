@@ -144,6 +144,133 @@ class BusinessJourneyTests {
         call(post(platform+"/businesses/"+wid),operator,Map.of("action",action,"version",version,"reason","Test review"),status);
     }
 
+    @Autowired MarketingWorker marketing;
+    @Test void catalogueProjectsOnlyPublishedPublicTermsAndSupportedCurrencies() {
+        tx.executeWithoutResult(status->{
+            db.update("update billing_plan set draft=jsonb_build_object('name','Draft only') where code='STARTER'");
+            db.update("update billing_settings set config=jsonb_set(config,'{currencies}','[\"USD\",\"ZAR\"]'::jsonb)");
+            db.update("""
+                insert into plan_version(code,version,terms) select code,version+1,
+                  terms||'{"prices":{"USD":{"MONTHLY":10,"ANNUAL":120},"ZAR":{"MONTHLY":220,"ANNUAL":2000},"EUR":{"MONTHLY":40}},
+                    "override":"private","limits":{"USERS":3,"OTHER":45}}'::jsonb from current_offer where code='STARTER'
+                """);
+            var catalog=new PublicPricing(store);
+            var plan=catalog.catalogue().plans().stream().filter(p->p.code().equals("STARTER")).findFirst().orElseThrow();
+            assertThat(plan.prices().keySet()).containsExactly("USD","ZAR");
+            assertThat(plan.limits()).doesNotContainKey("OTHER");
+            assertThat(plan.prices().get("USD").saving()).isZero();
+            assertThat(plan.prices().get("ZAR").saving()).isEqualByComparingTo("640.00");
+            assertThat(plan.toString()).doesNotContain("private","Draft only");
+            db.update("""
+                insert into plan_version(code,version,terms) select code,version+1,jsonb_set(terms,'{visible}','false')
+                from current_offer where code='STARTER'
+                """);
+            assertThat(catalog.visible("STARTER")).isFalse();
+            assertThat(catalog.catalogue().plans()).noneMatch(p->p.code().equals("STARTER"));
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test void websiteAcquisitionAndPlanRevalidation() throws Exception {
+        final String publicApi="/api/public/",acquisition="/api/platform/acquisition/";
+        var plans=read(publicApi+"pricing",null);
+        assertThat(plans.toString()).doesNotContain("LEGACY","revision","actor","instructions","draft","issuer");
+        assertThat(plans.path("plans").toString()).contains("STARTER","PROFESSIONAL","ENTERPRISE");
+        var choice=new HashMap<String,Object>(Map.of("code","STARTER","version",store.offer("STARTER").path("version").asInt(),
+            "currency","USD","cycle","ANNUAL"));
+        for(var key:List.of("code","currency","cycle","version")){
+            var bad=new HashMap<>(choice);
+            bad.put(key,switch(key){case "code"->"LEGACY";case "cycle"->"DAILY";case "version"->100000;default->"EUR";});
+            call(post(reg),null,Map.of("profile",profile,"requestId",UUID.randomUUID(),"choice",bad),key.equals("cycle")?400:409);
+        }
+        db.update("update marketing_settings set analytics=true");
+        var touch=Map.of("source","partner","campaign","acquisition-test","landing","/pricing");
+        var attribution=Map.of("first",touch,"last",touch,"analytics",true);
+        var visit=Map.of("id",UUID.randomUUID(),"visitor",UUID.randomUUID(),"page","/pricing","attribution",attribution);
+        for(int i=0;i<2;i++)call(post(publicApi+"visits"),null,visit,204);
+        call(post(publicApi+"visits"),null,Map.of("id",UUID.randomUUID(),"visitor",UUID.randomUUID(),"page","/verify","attribution",attribution),400);
+        UUID key=UUID.randomUUID();
+        call(post(reg),null,Map.of("profile",profile,"requestId",key,"choice",choice,"attribution",attribution),200);
+        call(post(reg+"/admin"),null,admin(key,false),200);
+        verify(link());
+        assertThat(read(onboarding,owner).at("/intent/cycle").asText()).isEqualTo("ANNUAL");
+        assertThat(read(base+"/billing",owner).at("/intent/state").asText()).isEqualTo("CURRENT");
+        tx.executeWithoutResult(status->{
+            db.update("""
+                insert into plan_version(code,version,terms) select code,version+1,
+                  jsonb_set(terms,'{prices,USD,ANNUAL}','510'::jsonb) from current_offer where code='STARTER'
+                """);
+            assertThat(PublicPricing.intent(store,wid).path("state").asText()).isEqualTo("CHANGED");
+            db.update("update billing_plan set status='INACTIVE' where code='STARTER'");
+            assertThat(PublicPricing.intent(store,wid).path("state").asText()).isEqualTo("UNAVAILABLE");
+            assertThat(new PublicPricing(store).catalogue().plans()).noneMatch(o->o.code().equals("STARTER"));
+            db.update("update registration set created_at=now()-interval '31 days' where request_key=?",key);
+            assertThat(PublicPricing.intent(store,wid).path("state").asText()).isEqualTo("EXPIRED");
+            status.setRollbackOnly();
+        });
+        launch();
+        call(get(acquisition+"overview"),owner,null,403);
+        authenticate();
+        UUID other=UUID.randomUUID();
+        var details=new HashMap<String,Object>(Map.of("name","Example Visitor","business","Example Business","email",email,
+            "channel","Email","country","South Africa","message","Review my options"));
+        var submission=new HashMap<String,Object>(Map.of("requestId",UUID.randomUUID(),"plan","ENTERPRISE","details",details,
+            "privacyAccepted",true,"privacyVersion","test","workspaceId",other,"attribution",attribution));
+        String contact=publicApi+"contact-enquiries";
+        details.put("message","<script>invalid</script>");
+        call(post(contact),null,submission,400);
+        details.put("message","Review my options");
+        call(post(contact).header("Origin","https://unrelated.test"),null,submission,403);
+        call(post(contact).contentType(MediaType.APPLICATION_JSON).content("a".repeat(17000)),null,null,413);
+        for(int i=0;i<2;i++)call(post(contact),null,submission,202);
+        assertThat(marketing.process()).isTrue();
+        var rows=read(acquisition+"enquiries?source=partner",operator);
+        assertThat(rows.path("total").asInt()).isOne();
+        String item=acquisition+"enquiries/"+rows.at("/rows/0/id").asText();
+        assertThat(read(item,operator).path("status").asText()).isEqualTo("PENDING");
+        call(get(item),owner,null,403);
+        var service=db.queryForObject("select id from workspace_service where workspace_id=?",UUID.class,wid);
+        var config=new HashMap<String,Object>(Map.of("revision",1,"workspace_id",wid,"contact_service",service,"demo_service",service,
+            "follow_up_hours",24,"analytics",true,"retention_days",180,"reason","Synthetic test"));
+        call(put(acquisition+"settings"),operator,config,400);
+        marketing.allowed=wid.toString();
+        call(put(acquisition+"settings"),operator,config,200);
+        assertThat(read(publicApi+"website",null).toString()).doesNotContain(wid.toString(),service.toString());
+        db.update("update workspace_service set active=false where id=?",service);
+        assertThat(marketing.process()).isTrue();
+        assertThat(read(item,operator).path("status").asText()).isEqualTo("FAILED");
+        db.update("update workspace_service set active=true where id=?",service);
+        UUID user=db.queryForObject("insert into app_user(email,display_name,password_hash,email_verified_at) values(?,'Member','unused',now()) returning id",
+            UUID.class,"rep-"+email);
+        UUID rep=db.queryForObject("insert into workspace_membership(workspace_id,user_id,role) values(?,?,'SALES_REPRESENTATIVE') returning id",UUID.class,wid,user);
+        db.update("insert into team_member(workspace_id,team_id,membership_id) select workspace_id,id,? from team where workspace_id=?",rep,wid);
+        call(post(item+"/retry"),operator,Map.of(),200);
+        assertThat(marketing.process()).isTrue();
+        assertThat(read(item,operator).path("status").asText()).isEqualTo("PROCESSED");
+        call(post(item+"/retry"),operator,Map.of(),200);
+        assertThat(marketing.process()).isFalse();
+        details.put("date",LocalDate.now().plusDays(3).toString());details.put("time","10:00");details.put("zone","Africa/Johannesburg");
+        submission.put("requestId",UUID.randomUUID());
+        call(post(publicApi+"demo-requests"),null,submission,202);
+        assertThat(marketing.process()).isTrue();
+        assertThat(db.queryForObject("select count(*) from contact where workspace_id=? and normalized_email=?",Integer.class,wid,email)).isOne();
+        assertThat(db.queryForObject("select count(*) from lead where workspace_id=? and intake_source='WEBSITE'",Integer.class,wid)).isOne();
+        assertThat(db.queryForObject("select count(*) from marketing_enquiry where workspace_id=?",Integer.class,wid)).isEqualTo(2);
+        assertThat(db.queryForObject("select count(*) from lead_assignment where workspace_id=? and membership_id=?",Integer.class,wid,rep)).isOne();
+        for(int i=0;i<2;i++)assertThat(tx.execute(status->marketing.followUp()).booleanValue()).isTrue();
+        assertThat(tx.execute(status->marketing.followUp()).booleanValue()).isFalse();
+        var report=read(acquisition+"overview?campaign=acquisition-test",operator);
+        assertThat(report.at("/metrics/traffic/pricing_views").asInt()).isOne();
+        assertThat(report.at("/metrics/registration/trials").asInt()).isOne();
+        assertThat(report.at("/metrics/enquiries/demos").asInt()).isOne();
+        assertThat(report.at("/metrics/enquiries/contacts").asInt()).isOne();
+        call(get(acquisition+"export"),operator,null,200);
+        for(int i=0;i<10;i++)call(post(contact).with(req->{req.setRemoteAddr("192.0.2.2");return req;}),null,Map.of(),400);
+        for(int i=0;i<3;i++)call(post(contact).with(req->{req.setRemoteAddr("192.0.2.2");return req;}),null,Map.of(),i==2?429:400);
+        db.update("update marketing_settings set analytics=false,workspace_id=null,contact_service=null,demo_service=null");
+        marketing.allowed="";
+    }
+
     @Autowired BillingJob billing;
     @Autowired PaymentService payments;
 
@@ -309,6 +436,8 @@ class BusinessJourneyTests {
     @Test void partialReviewEvidenceCreditsAndReversal() throws Exception {
         String path=startBilling();
         authenticate();
+        String conversions=platform+"/acquisition/overview";
+        int initial=read(conversions,operator).at("/metrics/registration/trial_to_paid").asInt();
         var invoice=send(path+"/changes",owner,choice("PROFESSIONAL","MONTHLY"));
         var iid=invoice.get("id").asText();
         byte[] bytes=call(get(path+"/invoices/"+iid+"/pdf"),owner,null,200).getResponse().getContentAsByteArray();
@@ -323,11 +452,13 @@ class BusinessJourneyTests {
         send(ops+"/"+wid+"/payments/"+pid,operator,Map.of("action","APPROVED","reason","Verified cash"));
         assertThat(read(path+"/invoices/"+iid,owner).get("status").asText()).isEqualTo("PARTIALLY_PAID");
         assertThat(store.contract(wid,false).get("status").asText()).isEqualTo("TRIALING");
+        assertThat(read(conversions,operator).at("/metrics/registration/trial_to_paid").asInt()).isEqualTo(initial);
         String adjustment=ops+"/"+wid+"/adjustments";
         var credit=Map.of("key",UUID.randomUUID(),"invoice",iid,"kind","CREDIT","amount","29.00","reason","Welcome discount");
         call(post(adjustment),operator,credit,200);
         call(post(adjustment),operator,credit,200);
         assertThat(read(path+"/invoices/"+iid,owner).get("status").asText()).isEqualTo("PAID");
+        for(int n=0;n<2;n++)assertThat(read(conversions,operator).at("/metrics/registration/trial_to_paid").asInt()).isEqualTo(initial+1);
         call(post(adjustment),operator,Map.of("key",UUID.randomUUID(),"invoice",iid,"kind","REVERSAL","amount","5.00",
             "payment",pid,"reason","Correct duplicate receipt"),200);
         assertThat(read(path+"/payments",owner).get(0).get("refunded").asInt()).isEqualTo(5);

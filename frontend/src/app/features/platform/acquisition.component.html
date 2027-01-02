@@ -1,0 +1,109 @@
+<h1>Customer Acquisition</h1>
+<div class="line">@for(t of tabs;track t;let i=$index){
+  <button class="btn" [class.btn-primary]="tab===i" [class.btn-light]="tab!==i" [disabled]="busy()" (click)="load(i)">{{t}}</button>
+}</div>
+@if(error()){<p role="alert" class="alert alert-danger">{{error()}}</p>}
+@if(notice()){<p role="status" class="alert alert-success">{{notice()}}</p>}
+@if(busy()){<p role="status">Updating…</p>}
+@if(tab!==3){
+  <form class="card options" (ngSubmit)="load()" ngNativeValidate>
+    @for(key of filterKeys;track key){
+      @if(key!=='status'||tab===0){
+        <label>{{key==='status'?'Registration status':key==='plan'?'Plan code':label(key)}}
+          <input class="form-control" [type]="key==='start'||key==='end'?'date':'text'" [name]="key" [(ngModel)]="filters[key]">
+        </label>
+      }
+    }
+    <button class="btn btn-primary" [disabled]="busy()">Apply filters</button>
+    <button type="button" class="btn btn-light" (click)="filters={};load()">Reset</button>
+  </form>
+}
+@if(summary;as d){
+  @if(!d.routing){<p role="alert" class="alert alert-warning">Sales processing is paused. Check the approved workspace and worker in Configuration.</p>}
+  <div class="card">
+    <h2>Conversion funnel</h2>
+    <p>Registration cohorts by start date (UTC). Registrations have accepted policies. Paid conversions count the first recorded paid activation with approved settlement per business.</p>
+    <div class="options">
+      @for(key of ['starts','registrations','verified','onboarded','activated','connected_channels','trials','trial_to_paid','direct_paid'];track key){
+        <div class="stat">{{label(key)}}<strong>{{d.metrics.registration[key]}}</strong>
+          @if($index<5){<progress aria-label="Share of starts" [value]="d.metrics.registration[key]" [max]="d.metrics.registration['starts']||1"></progress>}
+        </div>
+      }
+    </div>
+    <h2 class="mt-4">Website activity</h2>
+    <p>Requests by submission date. Visitors count consenting browser sessions. Country filters apply to requests and registrations. Registration status applies only to the funnel and charts.</p>
+    <div class="options">
+      @for(row of d.metrics.enquiries|keyvalue;track row.key){<div class="stat">{{label(row.key)}}<strong>{{row.value}}</strong></div>}
+      @if(d.metrics.traffic;as traffic){
+        @for(row of traffic|keyvalue;track row.key){<div class="stat">{{label(row.key)}}<strong>{{row.value}}</strong></div>}
+      }@else{<p>Visit analytics unavailable.</p>}
+    </div>
+    <a class="mt-3" [href]="api+'export?'+params().toString()">Export counts as CSV (fresh MFA required)</a>
+  </div>
+  <div class="charts">
+    @for(key of charts;track key){<section class="card"><h2>{{key==='trend'?'Daily registration starts':'Registration '+key}}</h2>
+      @for(row of d[key];track row.label){<div class="bar">{{row.label}}<progress [attr.aria-label]="row.label" [max]="maximum(d[key])" [value]="row.value"></progress>{{row.value}}</div>}
+      @empty{<p>No matching starts.</p>}
+    </section>}
+  </div>
+}
+@if(detail;as e){
+  <section class="card">
+    <div class="line"><button class="btn btn-light" (click)="detail=undefined">Back to enquiries</button>
+      @if(e.status!=='PROCESSED'){<button class="btn btn-primary" (click)="load(tab,page,'retry')">Retry processing</button>}
+    </div>
+    <h2>{{label(e.source)}} · {{e.status}}</h2><p>{{e.issue}}</p>
+    <dl>@for(field of e.details|keyvalue;track field.key){@if(field.value!=null && field.value!==''){<dt>{{label(field.key)}}</dt><dd>{{field.value}}</dd>}}</dl>
+    @if(e.attribution;as a){
+      <p>First visit · {{a.first.landing}} · {{a.first.source||'Unattributed'}} {{a.first.campaign}}</p>
+      <p>Last campaign · {{a.last.landing}} · {{a.last.source||'Unattributed'}} {{a.last.campaign}}</p>
+    }
+    <p>Plan {{e.plan_code||'undecided'}} · Privacy {{e.privacy_version}} · Marketing consent {{e.marketing_consent?'yes':'no'}}</p>
+    @if(e.task_due){<p>{{e.task_created?'Follow-up created':'Awaiting assignment or task processing'}} · {{e.task_due|date:'medium'}}</p>}
+  </section>
+} @else if(table;as data){
+  <div class="card">
+    <div class="table-responsive"><table class="table"><thead><tr><th>Business</th><th>Received</th><th>Source</th><th>Plan</th><th>Processing</th></tr></thead>
+      <tbody>@for(e of data.rows;track e.id){
+        <tr><td><button class="btn btn-link" [disabled]="busy()" (click)="show(e.id)">{{e.business}}</button></td>
+          <td>{{e.submitted|date:'medium'}}</td><td>{{label(e.source)}}</td><td>{{e.plan_code||'—'}}</td><td>{{e.status}} {{e.issue}}</td></tr>
+      }@empty{<tr><td colspan="5">No matching enquiries.</td></tr>}</tbody></table></div>
+    <div class="line"><button class="btn btn-light" [disabled]="!page" (click)="load(tab,page-1)">Previous</button>
+      {{data.total}} results · Page {{page+1}}
+      <button class="btn btn-light" [disabled]="data.total<=(page+1)*20" (click)="load(tab,page+1)">Next</button></div>
+  </div>
+}
+@if(config;as cfg){
+  @let s=cfg.settings;
+  <form class="card" ngNativeValidate (ngSubmit)="load(3,0,'save')">
+    <h2>Public contacts and measurement</h2>
+    <div class="options">
+      <label>Sales email<input class="form-control" type="email" name="sales" [(ngModel)]="s.sales"></label>
+      <label>Phone (+country code)<input class="form-control" name="phone" [(ngModel)]="s.phone"></label>
+      <label>WhatsApp (+country code)<input class="form-control" name="whatsapp" [(ngModel)]="s.whatsapp"></label>
+      <label>Social profile URL<input class="form-control" type="url" name="social" [(ngModel)]="s.social"></label>
+      <label>Retention days<input class="form-control" type="number" name="days" min="7" max="730" required [(ngModel)]="s.retention_days"></label>
+      <label><input type="checkbox" name="analytics" [(ngModel)]="s.analytics"> Offer analytics opt-in</label>
+      <label><input type="checkbox" name="marketing" [(ngModel)]="s.marketing"> Offer email opt-in</label>
+    </div>
+    <h2 class="mt-4">Internal sales routing</h2>
+    <p>Worker {{cfg.worker?'enabled':'disabled'}}. Service defaults determine the sales pipeline. Manage assignment rules in the approved workspace.</p>
+    @if(!cfg.options.length){<p class="alert alert-warning">Set MARKETING_SALES_WORKSPACE to the approved active internal workspace and add an active service.</p>}
+    <div class="options">
+      <label>Sales workspace<select class="form-select" [(ngModel)]="s.workspace_id" name="workspace" (change)="s.contact_service=null;s.demo_service=null">
+        <option [ngValue]="null">Pause processing</option>
+        @if(cfg.options.length){<option [ngValue]="cfg.options[0].workspace">{{cfg.options[0].business}}</option>}
+      </select></label>
+      @if(s.workspace_id){
+        @for(field of ['contact_service','demo_service'];track field){
+          <label>{{label(field)}}<select class="form-select" [name]="field" [(ngModel)]="$any(s)[field]" required>
+            <option [ngValue]="null">Choose a service</option>@for(o of cfg.options;track o.id){<option [ngValue]="o.id">{{o.name}}</option>}
+          </select></label>
+        }
+      }
+      <label>Follow-up hours (0 off)<input class="form-control" type="number" min="0" max="720" name="hours" required [(ngModel)]="s.follow_up_hours"></label>
+    </div>
+    <label class="my-3">Reason for change<input class="form-control" name="reason" required maxlength="500" [(ngModel)]="s.reason"></label>
+    <button class="btn btn-primary" [disabled]="busy()">Save configuration</button>
+  </form>
+}

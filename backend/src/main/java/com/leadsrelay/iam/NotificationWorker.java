@@ -65,6 +65,13 @@ class NotificationWorker {
     private Message prepare(Map<String,Object> job) {
         String kind=(String)job.get("kind");
         String token=iam.randomToken();
+        if(kind.equals("WEBSITE")) {
+            return db.query("select details->>'email',kind from marketing_enquiry where id=?",
+                (r,n)->new Message(r.getString(1),"there","LeadsRelay","We received your request",
+                    r.getString(2).equals("DEMO")?"Your demo request has been received. The appointment is not confirmed yet.":
+                    "Thank you for contacting sales. We received your enquiry.","/privacy","Privacy policy",null),
+                job.get("enquiry_id")).stream().findFirst().orElse(null);
+        }
         if(kind.equals("VERIFY")) {
             String hash=iam.hash(token);
             var rows=db.queryForList("""

@@ -7,6 +7,10 @@
         @if(plan.status==='TRIALING') {
           <p>{{plan.plan}} trial ends {{plan.trialEnd?.slice(0,10)}} UTC. No payment details needed.</p>
         }
+        @if(setup?.intent;as intent){
+          <p>Selected {{intent.name}} · {{intent.cycle}} · {{intent.currency}}.
+            @if(intent.state!=='CURRENT'){Review the updated offer.}</p>
+        }
         <a routerLink="/billing">Compare plans</a>
       }
       <progress [value]="step" max="7" aria-label="Setup progress"></progress>
@@ -16,6 +20,11 @@
     </aside>
   }
   <section class="card">
+    @if(choice && step<=2){
+      <div class="alert alert-info">Selected {{choice.code}} · {{choice.currency}} · {{choice.cycle}}. Review current prices in Billing after verification.
+        @if(step===1){<a routerLink="/pricing">Change plan</a> or <button type="button" class="btn btn-link" (click)="choice=null">Continue without selection</button>}
+      </div>
+    }
     @if(mode==='status') {
       <h1>{{session.membership()?.workspaceName || 'Workspace status'}}</h1>
       @switch(session.membership()?.lifecycle) {
@@ -215,6 +224,6 @@
     @if(busy()){<progress aria-label="Loading"></progress>}
     @if(error()){<div role="alert" class="alert alert-danger mt-3">{{error()}} @if(fromLink){<a routerLink="/resend">Request another email</a>}</div>}
     @if(note()){<p role="status" class="alert alert-success mt-3">{{note()}}</p>}
-    @if(!user && mode==='register'){<p class="mt-3">Already registered? <a routerLink="/login" [queryParams]="{next:'/register'}">Sign in to add a business</a></p>}
+    @if(!user && mode==='register'){<p class="mt-3">Already registered? <a routerLink="/login" [queryParams]="{next:registrationReturn}">Sign in to add a business</a></p>}
   </section>
 </main>

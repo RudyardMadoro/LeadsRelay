@@ -26,6 +26,7 @@ class BillingQueries {
         var cfg=b.settings();
         var terms=access.effective(wid,null);
         result.put("subscription",s);
+        if(!operator) result.put("intent",PublicPricing.intent(b,wid));
         if(s.hasNonNull("next_plan")) result.put("next",b.one("select * from plan_version where id=?",id(s,"next_plan")));
         result.put("plans",b.rows("select * from current_offer where ? or (terms->>'visible')::boolean order by (terms->>'rank')::int",operator));
         result.put("profile",subscriptions.profile(wid));

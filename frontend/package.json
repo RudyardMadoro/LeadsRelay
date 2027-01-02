@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "ng serve --proxy-config proxy.conf.json",
-    "build": "ng build",
+    "build": "ng build && node --experimental-strip-types scripts/marketing.mjs",
     "lint": "ng lint",
     "test": "ng test --watch=false --browsers=ChromeHeadless"
   },

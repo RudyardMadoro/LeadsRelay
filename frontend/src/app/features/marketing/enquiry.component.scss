@@ -1,0 +1,11 @@
+.split {align-items:start}
+form,article {background:white;padding:clamp(20px,3vw,40px);border:1px solid #e1e8f2;border-radius:18px;box-shadow:0 14px 40px #1032690c}
+.fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+label,summary {font-size:15px;font-weight:500;margin-bottom:16px;cursor:pointer}
+label {display:block}
+input:not([type=checkbox]),textarea,select {display:block;width:100%;background:white;color:#101828;border:1px solid #9caec5;padding:10px;border-radius:8px;margin-top:5px;min-height:46px;font:400 16px Inter,sans-serif}
+input[type=checkbox] {width:18px;height:18px;vertical-align:middle}
+[role=alert],label span {color:#ac1731}
+.ng-invalid.ng-touched:not(form) {outline:2px solid #ac1731}
+summary {color:var(--primary)}
+@media(max-width:600px){.fields{grid-template-columns:100%}}

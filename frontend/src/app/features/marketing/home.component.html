@@ -1,0 +1,37 @@
+<section class="hero">
+  <div class="wrap">
+    <div class="copy">
+      <h1>Every lead.<br>One inbox.<br><span>Easy handovers.</span></h1>
+      <p class="lead-copy">Bring WhatsApp, Facebook and Instagram conversations together. Assign leads, collaborate with your sales team and follow every opportunity from first contact to conversion.</p>
+      <div class="actions"><a class="action" routerLink="/register">Get Started</a>
+        <button type="button" class="action outline" (click)="demonstrate()">See How It Works</button>
+      </div>
+    </div>
+    <app-product-preview/>
+  </div>
+</section>
+<nav class="strip" aria-label="Supported integrations">
+  <div class="wrap">@for(c of channels;track c.slug){
+    <a [routerLink]="'/integrations/'+c.slug" [attr.aria-label]="c.name"><app-channel-icon [channel]="c.slug"/>{{c.short}}</a>
+  }</div>
+</nav>
+<section class="tint">
+  <div class="wrap block reveal">
+    <h2 class="center">Stop losing leads between conversations.</h2>
+    <p class="center lead-copy">When enquiries live on different phones and Pages, it’s hard to tell who replied or when to follow up.</p>
+    <div class="grid">@for(p of problems;track p[0]){<article class="tile"><i class="glyph ti ti-{{p[0]}}" aria-hidden="true"></i><h3>{{p[1]}}</h3><p>{{p[2]}}</p></article>}</div>
+  </div>
+</section>
+<app-showcase/>
+<section class="tint"><div class="wrap block reveal">
+  <h2 class="center">From first message to closed deal.</h2>
+  <ol class="grid">@for(s of steps;track s[0];let i=$index){
+    <li><i class="glyph ti ti-{{s[0]}}" aria-hidden="true"></i><h3>{{i+1}}. {{s[1]}}</h3><p>{{s[2]}}</p></li>
+  }</ol>
+</div></section>
+<section class="wrap block reveal">
+  <h2 class="center">See how teams in your industry work.</h2>
+  <div class="grid">@for(i of industries;track i.slug){
+    <a class="tile" [routerLink]="'/solutions/'+i.slug"><i class="glyph ti ti-{{i.icon}}" aria-hidden="true"></i><h3>{{i.name}}</h3><p>{{i.title}}</p></a>
+  }</div>
+</section>

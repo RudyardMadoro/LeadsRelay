@@ -75,10 +75,10 @@ export class SessionService {
       m.workspaceId === current ? {...m, workspaceName, timezone} : m)});
   }
 
-  async restore() {
+  async restore(optional = false) {
     const request = ++this.revision;
     try {
-      const identity = await firstValueFrom(this.http.get<Identity>('/api/auth/me'));
+      const identity = await firstValueFrom(this.http.get<Identity | null>(optional ? '/api/auth/me?optional=true' : '/api/auth/me'));
       if (request === this.revision) {
         this.identity.set(identity);
         this.message.set('');

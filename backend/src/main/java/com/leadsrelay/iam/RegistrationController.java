@@ -23,6 +23,8 @@ class RegistrationController {
     private final PlatformEvents events;
     private final RegistrationCodes codes;
     private final SubscriptionService subscriptions;
+    private final PublicPricing pricing;
+    private final MarketingAttribution attribution;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
     @Value("${app.terms-url}") String terms;
@@ -32,7 +34,10 @@ class RegistrationController {
     @Value("${app.draft-hours}") int draftHours;
 
     RegistrationController(JdbcTemplate db,IamService iam,IamController auth,PasswordEncoder passwords,
-                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx,RegistrationCodes codes,SubscriptionService subscriptions) {
+                           PlatformEvents events,ObjectMapper json,TransactionTemplate tx,RegistrationCodes codes,SubscriptionService subscriptions,
+                           PublicPricing pricing,MarketingAttribution attribution) {
+        this.pricing=pricing;
+        this.attribution=attribution;
         this.subscriptions=subscriptions;
         this.db=db; this.iam=iam; this.auth=auth; this.passwords=passwords;
         this.events=events; this.json=json; this.tx=tx;
@@ -46,7 +51,8 @@ class RegistrationController {
         @Size(max=100) String city,@Size(max=100) String province,
         @Size(max=500) @Pattern(regexp="|https?://[\\w.-]+\\.[a-zA-Z]{2,}(/\\S*)?") String website,
         @Size(max=2000) String description,@Positive Integer teamSize) {}
-    record Start(@NotNull UUID requestId,@Valid @NotNull Profile profile) {}
+    record Start(@NotNull UUID requestId,@Valid @NotNull Profile profile,
+                 @Valid PublicPricing.Choice choice,@Valid MarketingAttribution.Attribution attribution) {}
     record Admin(@NotNull UUID requestId,@NotBlank @Size(max=90) String firstName,@NotBlank @Size(max=90) String lastName,
         @NotBlank @Email @Size(max=320) String email,@NotBlank @Pattern(regexp="\\+[1-9][0-9]{7,14}") String mobile,
         @NotBlank @Size(min=12,max=200) String password,@NotBlank String confirmation,
@@ -86,11 +92,16 @@ class RegistrationController {
     @PostMapping @Transactional
     public void start(HttpServletRequest request,@Valid @RequestBody Start input) {
         check(request);
+        if(db.queryForObject("select exists(select from registration where request_key=?)",Boolean.class,input.requestId)) return;
         UUID id=UUID.randomUUID();
+        var choice=input.choice;
+        UUID version=pricing.resolve(choice);
         if(db.update("""
-            insert into registration(id,request_key,profile,expires_at) values(?,?,?::jsonb,now()+?*interval '1 hour')
+            insert into registration(id,request_key,profile,expires_at,intended_version,intended_currency,intended_cycle,attribution)
+            values(?,?,?::jsonb,now()+?*interval '1 hour',?,?,?,?::jsonb)
             on conflict(request_key) do nothing
-            """,id,input.requestId,serialize(input.profile),draftHours)>0)
+            """,id,input.requestId,serialize(input.profile),draftHours,version,choice==null?null:choice.currency(),
+            choice==null?null:choice.cycle(),attribution.accepted(input.attribution))>0)
             events.record(null,null,id,"REGISTRATION_STARTED",null,null,null);
     }
 

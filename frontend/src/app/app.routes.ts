@@ -1,5 +1,7 @@
-import { Route, Routes } from '@angular/router';
-import { authenticated, onboardingGuard, platformGuard, guestGuard, homeGuard, permissionGuard, workspaceGuard } from './core/guards/access';
+import { inject } from '@angular/core';
+import { SessionService } from './core/authentication/session.service';
+import { CanMatchFn, Route, Routes } from '@angular/router';
+import { authenticated, onboardingGuard, platformGuard, guestGuard, permissionGuard, workspaceGuard } from './core/guards/access';
 import { pages } from './core/permissions/navigation';
 import { AuthLayoutComponent } from './layout/auth-layout/auth-layout.component';
 import type { SettingsComponent } from './features/settings/settings.component';
@@ -17,20 +19,24 @@ function feature(path: string, loadComponent: Route['loadComponent'], name?: str
   if (!item && path !== 'profile') throw new Error('Missing permissions for ' + path);
   const data = item ?? {name:'My profile', group:'Account', access:'profile'};
   const title = name ?? data.name;
-  return {path, loadComponent, title: title + ' · LeadsRelay', data:{...data, name:title}, canActivate:[permissionGuard]};
+  const canMatch = ['integrations/whatsapp','integrations/messenger','integrations/instagram'].includes(path)
+    ? [() => !!inject(SessionService).me()] : undefined;
+  return {path, canMatch, loadComponent, title: title + ' · LeadsRelay', data:{...data, name:title}, canActivate:[permissionGuard]};
 }
 
+// Empty-path shell routes would otherwise consume "/" without activating a child.
+const hasPath:CanMatchFn=(_route,segments)=>segments.length>0;
+
 export const routes: Routes = [
-  {path:'', pathMatch:'full', canActivate:[homeGuard], children:[]},
   {
-    path:'', component: AuthLayoutComponent, children: [
+    path:'', canMatch:[hasPath], component: AuthLayoutComponent, children: [
       {path:'login', title:'Sign in · LeadsRelay', loadComponent:auth, canActivate:[guestGuard]},
       {path:'workspaces', title:'Choose workspace · LeadsRelay', loadComponent:auth, canActivate:[authenticated]},
       {path:'denied', title:'Access denied · LeadsRelay', loadComponent:auth, canActivate:[authenticated]}
     ]
   },
   {
-    path:'', canActivate:[workspaceGuard],
+    path:'', canMatch:[hasPath], canActivate:[workspaceGuard],
     loadComponent: () => import('./layout/admin-layout/admin-layout.component').then(m => m.AdminLayoutComponent),
     children:[
       feature('billing', () => import('./features/billing/billing.component').then(m => m.BillingComponent)),
@@ -80,5 +86,5 @@ export const routes: Routes = [
   {path:'platform/authenticate',canActivate:[platformGuard],loadComponent:platform},
   {path:'platform',pathMatch:'full',redirectTo:'platform/overview'},
   {path:'platform/:section',canActivate:[platformGuard],loadComponent:platform,runGuardsAndResolvers:'always',title:'Platform · LeadsRelay'},
-  {path:'**', redirectTo:''}
+  {path:'', loadChildren:()=>import('./features/marketing/marketing.routes').then(m=>m.marketingRoutes)}
 ];

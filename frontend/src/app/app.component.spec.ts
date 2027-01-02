@@ -9,10 +9,13 @@ import { BrandComponent } from './shared/components/ui';
 import { navigation } from './core/permissions/navigation';
 
 describe('LeadsRelay application', () => {
-  it('shows the sign-in form on a signed-out visit to the root', async () => {
+  it('shows the public homepage at the root and still protects private deep links', async () => {
     TestBed.configureTestingModule({providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()]});
     const harness = await RouterTestingHarness.create('/');
-    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Easy handovers.');
+    await harness.navigateByUrl('/inbox');
+    expect(TestBed.inject(Router).url).toContain('/login?next=');
     expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Sign in');
   });
 

@@ -23,6 +23,7 @@ interface Usage {used:number;limit:number;remaining?:number;percent?:number;rese
 interface Invoice {id:string;number:string;currency:string;issued:string;due:string;balance:number;status:string;period_start?:string;period_end?:string;
   total:number;description:string;subtotal:number;discount:number;tax:number;credit:number;paid:number;kind:string;refunded?:number}
 interface Summary {
+  intent?:{code:string;name:string;currency:string;cycle:string;state:string};
   nextAmount:number;
   gateway?:{enabled:boolean;environment:string;currency:string;automatic:boolean;collections:boolean;terms:string;setupAmount:number;
     methods:{id:string;brand:string;last_four:string;expiry:string;expired:boolean;is_default:boolean;consent_at:string;terms_version:string}[]};
@@ -114,10 +115,16 @@ export class BillingComponent {
     try {
       if(change) await firstValueFrom(change);
       const data=await firstValueFrom(this.api.get<Summary>('billing'));
+      const initial=!this.data;
       this.data=data;
       this.accepted=false; this.setup=false; this.cardAction=undefined;
       this.currency=data.subscription.price>0?data.subscription.currency:
         data.currencies.includes(data.profile['currency'])?data.profile['currency']:data.currencies[0];
+      if(initial && data.intent?.state==='CURRENT' && !this.callback && data.subscription.price<=0){
+        this.currency=data.intent.currency;
+        this.annual=data.intent.cycle==='ANNUAL';
+        this.tab='Plans';
+      }
       this.method=data.methods[0]; this.preview=null;this.invoice=undefined;this.confirmation='';
       const s=data.subscription;
       this.session.updateBilling(s.workspace_id,{status:s.status,held:s.held,features:data.features,

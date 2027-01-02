@@ -205,6 +205,24 @@ public class WorkService {
  private boolean active(UUID wid,UUID member){return db.queryForObject("select count(*) from workspace_membership where workspace_id=? and id=? and status='ACTIVE'",Integer.class,wid,member)>0;}
  private boolean currentEligible(UUID task){return db.queryForObject("select count(*) from follow_up_task t join workspace_membership m on m.id=t.assignee_membership_id and m.workspace_id=t.workspace_id where t.id=? and t.status='OPEN' and not t.needs_reassignment and m.status='ACTIVE' and exists(select 1 from lead_assignment a where a.workspace_id=t.workspace_id and a.lead_id=t.lead_id and a.membership_id=m.id and a.ended_at is null)",Integer.class,task)>0;}
  private int remind(UUID id,String trigger){return db.update("insert into in_app_reminder(workspace_id,task_id,recipient_membership_id,trigger,assignment_version,schedule_version) select workspace_id,id,assignee_membership_id,?::reminder_trigger,assignment_version,schedule_version from follow_up_task where id=? and status='OPEN' and needs_reassignment=false on conflict do nothing",trigger,id);}
+ UUID websiteTask(UUID wid,UUID lead,UUID assignee,OffsetDateTime due,String title){
+     ensureEligible(wid,lead,assignee);
+     UUID id=UUID.randomUUID();
+     db.update("""
+         insert into follow_up_task(id,workspace_id,lead_id,title,task_type,due_at,assignee_membership_id,website_generated)
+         values(?,?,?,?,'Follow up',?,?,true)
+         """,id,wid,lead,title,due,assignee);
+     db.update("""
+         insert into task_assignment_history(workspace_id,task_id,new_assignee_membership_id,website_generated)
+         values(?,?,?,true)
+         """,wid,id,assignee);
+     db.update("""
+         insert into lead_activity(workspace_id,lead_id,event_type,actor_label,details)
+         values(?,?,'TASK_CREATED','Website',jsonb_build_object('taskId',?::uuid,'title',?::text))
+         """,wid,lead,id,title);
+     assignmentReminder(wid,id);
+     return id;
+ }
  private void assignmentReminder(UUID wid,UUID id){if(currentEligible(id))remind(id,"ASSIGNED");}
  private void invalidate(UUID id){db.update("update in_app_reminder set invalidated_at=current_timestamp where task_id=? and invalidated_at is null",id);}
  private void invalidateSchedule(UUID id){db.update("update in_app_reminder set invalidated_at=current_timestamp where task_id=? and trigger in ('UPCOMING','OVERDUE') and invalidated_at is null",id);}

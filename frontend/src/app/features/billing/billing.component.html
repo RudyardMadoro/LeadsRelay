@@ -21,6 +21,12 @@
 @if(data; as d){
   @let s=d.subscription;
   @let gateway=d.gateway;
+  @if(d.intent;as intent){
+    <p class="alert alert-info">Registration preference · {{intent.name}} · {{intent.currency}} · {{label(intent.cycle)}}.
+      @if(intent.state!=='CURRENT'){This offer is {{label(intent.state).toLowerCase()}}. Choose again from current plans.}
+      @else {Review the current price before confirming any change.}
+    </p>
+  }
   @if(s.grace_end){
     <div class="alert alert-warning" role="status">Payment overdue · {{graceDays?graceDays+' days of grace remaining':'Paid access restricted'}}
       @if(outstanding;as invoice){<button class="btn btn-link" (click)="open(invoice)">Review balance</button>}</div>
@@ -112,6 +118,7 @@
     <div class="grid">
       @for(p of d.plans;track p.id){
         <article class="card plan" [class.recommended]="p.terms.featured">
+          @if(d.intent?.code===p.code && d.intent?.state==='CURRENT'){<span class="text-primary">Selected at registration</span>}
           <small>{{current(p)?'CURRENT PLAN':p.terms.featured?'RECOMMENDED':p.code}}</small>
           <h2>{{p.terms.name}}</h2><p>{{p.terms.marketing}}</p>
           @if(price(p)!=null){

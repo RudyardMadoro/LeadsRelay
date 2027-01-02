@@ -1,0 +1,42 @@
+.controls,.controls div {display:flex;align-items:center;justify-content:center;gap:12px}
+.controls {margin:28px 0 12px;flex-wrap:wrap}
+.controls div {background:#edf3ff;padding:5px;gap:2px;border-radius:12px}
+.controls button,select {padding:10px 18px;border-radius:9px;font-weight:600;min-height:44px}
+.controls button[aria-pressed=true] {color:white;background:#1165d6}
+select {background:white;border:1px solid #cad6e7;color:#101828}
+.plans {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(252px,100%),1fr));gap:26px 16px}
+article {padding:32px 22px 10px;border:1px solid #dce3ef;border-radius:18px;position:relative;display:flex;flex-direction:column}
+article h2 {font-size:26px;letter-spacing:-.035em}
+article p {min-height:3.1em}
+.featured {border-color:#1165d6;box-shadow:0 8px 30px #1165d61f;background:#f6faff}
+.ribbon {position:absolute;top:-15px;color:white;background:#1165d6;border-radius:18px;padding:4px 14px;font-size:14px;font-weight:600}
+article strong {font-size:26px;letter-spacing:-.035em;margin-bottom:20px}
+article small {font-size:14px;font-weight:400;letter-spacing:0}
+article .action {padding-inline:9px}
+@media(min-width:600px){
+  article {display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:0}
+  article .action {grid-row:4}
+  article .checks {grid-row:5}
+  article strong,.amount {grid-row:3;align-self:start}
+}
+.intro.center {max-width:990px;padding-top:clamp(42px,4vw,64px)}
+.intro h1 {font-size:clamp(36px,4vw,58px)}
+.intro p {margin-bottom:8px}
+.amount {display:flex;flex-direction:column}
+.amount:has(.saving) strong {margin-bottom:4px}
+
+.saving {color:#106834;margin-bottom:12px}
+.compare-hint {display:none}
+@media(max-width:800px){
+  .compare-hint {display:block;font-size:14px}
+  .block .comparison {scroll-margin-top:200px}
+}
+.comparison {overflow:auto;max-height:72vh;scroll-margin-top:168px;border:1px solid #dce3ef;border-radius:14px}
+table {width:100%;min-width:720px}
+td,th {text-align:center;padding:14px;border-bottom:1px solid #e1e8f2}
+th:first-child {text-align:left;position:sticky;left:0;background:white;width:26%;font-weight:500}
+thead th:first-child {z-index:2}
+thead th {z-index:1;position:sticky;top:0}
+thead th,thead th:first-child {background:#f5f8ff;font-weight:700}
+@media(max-width:1150px) and (min-width:600px){.plans {grid-template-columns:1fr 1fr}}
+@media(max-width:600px){td,th{font-size:14px;padding:11px}th:first-child{max-width:130px}}

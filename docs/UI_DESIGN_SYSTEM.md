@@ -6,6 +6,10 @@ Adapted from [CodedThemes Mantis Free Angular v5.3.0](https://github.com/codedth
 
 The SCSS entry point is `frontend/src/styles.scss`. The existing Angular builder compiles selected Bootstrap 5.3.8 Sass components, utilities and Mantis-derived overrides. Bootstrap 5 still uses legacy Sass imports. The build silences those upstream Sass deprecation categories. Popper 2.11.8 satisfies Bootstrap's npm peer dependency. Neither Bootstrap JavaScript nor Popper is imported into the UI. There is no hosted font request, separate template application, demo authentication or paid component dependency.
 
+## Public marketing layout
+
+Keep the public header, drawer, footer, motion, typography and focus treatments under `.lr-site` or in encapsulated marketing components. Use the existing brand mark, Inter and Tabler. The content width tops out at 1320px. Use #1677FF for the large hero accent, #1165D6 for actions, #101828 for headings and #F5F8FF for alternating sections. Preserve visible focus, semantic disclosure elements, native dialogs and reduced-motion behaviour. Use the DOM preview and local illustrations with fictional data. Keep wide comparison tables scrollable within a labelled, focusable region. The shared Sass build omits unused Bootstrap dropdown and pagination styles. No Bootstrap JavaScript or separate UI library is required.
+
 ## Tokens and patterns
 
 | Area | Implementation |

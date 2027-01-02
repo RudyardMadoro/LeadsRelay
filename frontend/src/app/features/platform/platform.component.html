@@ -6,11 +6,13 @@
       <a [routerLink]="['/platform',key]" [class.selected]="key===section">{{menus[key]}}</a>
     }
     <small>COMMERCIAL</small><a routerLink="/platform/billing" [class.selected]="section==='billing'">Subscriptions &amp; billing</a>
+    <a routerLink="/platform/acquisition" [class.selected]="section==='acquisition'">Customer Acquisition</a>
   </nav>
   <main>
     @if(error()){<div role="alert" class="alert alert-danger">{{error()}}</div>}
     @if(toast()){<div role="status" class="alert alert-success">{{toast()}}</div>}
     @if(section==='billing'){<app-platform-billing/>}
+    @else if(section==='acquisition'){<app-acquisition/>}
     @else if(section==='authenticate'){
       <form class="card mfa" (ngSubmit)="unlock()" ngNativeValidate>
         <i class="ti ti-shield-lock"></i><h1>Confirm your identity</h1>

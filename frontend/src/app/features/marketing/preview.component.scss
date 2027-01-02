@@ -1,0 +1,71 @@
+:host {display:block;container-type:inline-size;min-width:0}
+figure {
+  background:white;border-radius:clamp(14px,2.6cqw,20px);border:1px solid #dbe4ef;overflow:hidden;
+  box-shadow:0 18px 55px #1561b526,0 4px 12px #1644790d;
+  font-size:clamp(13px,1.9cqw,16px);color:#111722;line-height:1.34;margin:0;letter-spacing:-.02em
+}
+.top,.contact,.title,.threads button,.task,.composer,.event,.note,.snippet {display:flex;align-items:center;gap:.7em}
+.top,.contact,.title,.threads button {border-bottom:1px solid #dce2ec}
+.top {padding:1em 1.3em;gap:1.4em}
+.top strong {padding-left:.9em;border-left:1px solid #ccd4dd;margin-right:auto;font-size:1.47em;letter-spacing:-.04em}
+.top i,.contact i {font-size:1.4em}
+.workspace {display:grid;grid-template-columns:8% 37% 55%}
+.rail,.threads {border-right:1px solid #dce2ec}
+.rail {display:flex;align-items:center;flex-direction:column;gap:.8em;font-size:1.56em;padding-top:.6em}
+.rail i {padding:.42em;border-radius:8px;font-size:1em}
+.rail i:first-child,.threads button[aria-pressed=true] {background:#deecff;color:inherit}
+.rail i:first-child {color:#075ccc}
+.title,.contact {min-height:4.65em;padding:.6em .9em;justify-content:space-between}
+.title small {border:1px solid #dce2ec;border-radius:6px;padding:.4em}
+small {font-size:.81em;color:#48586d}
+.threads button {background:white;text-align:left;width:100%;padding:1.15em .8em;min-height:6.5em;border-radius:0}
+.threads button:hover {background:#f2f6ff}
+.threads button:focus-visible {outline-offset:-3px}
+.threads button:first-of-type {animation:lr-enter .42s .24s both}
+.face {width:3.4em;flex-shrink:0;border-radius:50%}
+.summary {width:100%;display:grid;grid-template-columns:1fr auto;gap:.3em;align-items:center}
+.snippet {grid-column:1/-1;align-items:flex-start;font-size:.9em}
+app-channel-icon {font-size:1.3em;flex-shrink:0}
+.contact {padding-inline:1.4em}
+.contact b,.note b {display:block;margin-bottom:.2em}
+.contact b {font-size:1.1em}
+.contact div {margin-right:auto}
+.contact .mini {width:2.7em;height:2.7em;border-radius:50%;overflow:hidden;flex-shrink:0}
+.contact div span {font-size:.9em;color:#344054}
+.status,.task span {background:#e7f8eb;color:#126a35;border-radius:20px;padding:.3em .65em;font-size:.82em;font-weight:500}
+.messages {padding:1.4em;display:grid;gap:.94em}
+.messages>div {animation:lr-enter .42s both}
+.bubble {justify-self:start;background:#eef1f5;padding:.7em 1em .4em;border-radius:.85em .85em .85em .18em;font-size:1.02em;min-width:80%}
+.bubble small {display:block;text-align:right}
+.messages .event {justify-content:center;font-size:.85em;color:#344054;animation-delay:.62s}
+.event span {background:#eff2f6;border-radius:24px;padding:.36em 1em}
+.event:before,.event:after {content:'';flex:1;border-top:1px solid #cdd6e2}
+.messages .reply {background:#d9ebff;justify-self:end;border-radius:.85em .85em .18em .85em;animation-delay:1s}
+.reply i {color:#075ccc}
+.messages .note {padding:.85em;background:#fff4ca;border-radius:.7em;align-items:baseline;animation-delay:1.45s}
+.messages .task {font-size:.88em;gap:.35em;animation-delay:1.95s}
+.task span,.composer small {margin-left:auto}
+.composer {border:1px solid #ccd4dd;border-radius:.6em;color:#536075;padding:.4em .45em .4em .85em}
+.composer i {color:white;background:#1165d6;border-radius:6px;padding:.35em}
+.sample {padding:2em;font-size:16px;background:#f9fbff}
+.sample div {display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:white;padding:16px;margin:10px 0;border:1px solid #e1e8f2;border-radius:10px}
+progress {flex:1;accent-color:#1165d6;min-width:50px;width:0}
+@container (width < 660px) {
+  .workspace {grid-template-columns:39% 61%} .rail,.title small {display:none}
+  .face {width:2.5em}.summary small {display:none}.summary {grid-template-columns:1fr}
+}
+@container (width < 580px){
+  .threads button {padding:.9em .5em}
+  .face {width:2.3em}
+  .messages {padding:1em}
+}
+@container (width < 510px) {
+  .workspace {display:block}.top {gap:.9em}.top strong{font-size:1.23em}
+  .threads {display:flex;border:none}.title,.snippet span,.face,.top .ti-bell {display:none}
+  .threads button {min-height:4em;padding:.7em .2em;justify-content:center}
+  .summary {display:flex;flex-direction:column-reverse;font-size:.98em}
+  figure {font-size:14px}
+  .task {flex-wrap:wrap}
+  .contact {padding-inline:1em}.messages {padding:1em;gap:.8em}
+  .sample {padding:16px;font-size:14px}
+}

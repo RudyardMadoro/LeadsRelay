@@ -1,0 +1,58 @@
+@if(path==='product'){
+  <div class="wrap intro center"><p class="eyebrow">Product overview</p><h1>One place for every sales conversation.</h1>
+    <p class="lead-copy">Follow the same lead from a new message through assignment, a viewing and the final decision.</p>
+  </div>
+  <app-showcase/>
+} @else if(feature || channel){
+  @let item=feature || channel!;
+  <section class="wrap block split">
+    <div>
+      <p class="eyebrow">@if(channel){<app-channel-icon [channel]="channel.slug"/> }{{item.name}}</p>
+      <h1>{{item.title}}</h1><p class="lead-copy">{{item.text}}</p>
+      <ul class="checks">@for(p of item.points;track p){<li><i class="ti ti-check" aria-hidden="true"></i>{{p}}</li>}</ul>
+      @if(channel){<p>Availability depends on plan, account eligibility and Meta permissions.</p>}
+      <div class="actions"><a class="action" routerLink="/register">Get Started</a><a class="action outline" routerLink="/book-demo">Book a Demo</a></div>
+    </div>
+    <app-product-preview [feature]="feature?.slug || (channel?.slug==='facebook-lead-ads'?'lead-management':'shared-inbox')"/>
+  </section>
+} @else if(industry){
+  <section class="wrap block split">
+    <div><p class="eyebrow">{{industry.name}}</p><h1>{{industry.title}}</h1>
+      <p class="lead-copy">{{industry.challenge}}</p><p>{{industry.action}}</p>
+      <div class="actions"><a class="action" routerLink="/register">Get Started</a><a class="action outline" routerLink="/book-demo">Book a Demo</a></div>
+    </div>
+    <div class="steps"><h2>Example sales pipeline</h2>
+      <ol>@for(stage of industry.stages;track stage){<li>{{stage}}</li>}</ol>
+      <p>{{industry.report}}</p>
+    </div>
+  </section>
+} @else if(path==='solutions'||path==='integrations'){
+  <section class="wrap block">
+    @if(path==='solutions'){
+      <h1 class="center">Sales workflows by industry</h1>
+      <div class="grid">@for(i of industries;track i.slug){
+        <a class="tile" [routerLink]="'/solutions/'+i.slug"><i class="glyph ti ti-{{i.icon}}" aria-hidden="true"></i><h3>{{i.name}}</h3><p>{{i.title}}</p></a>
+      }</div>
+    } @else {
+      <h1 class="center">Connect the channels your customers use.</h1>
+      <div class="grid">@for(c of channels;track c.slug;let i=$index){
+        <a class="tile" [routerLink]="(signedIn&&i<3?'/channels/':'/integrations/')+c.slug"><app-channel-icon [channel]="c.slug"/><h3>{{c.name}}</h3><p>{{c.text}}</p></a>
+      }</div>
+    }
+  </section>
+} @else if(path==='faq'){
+  <div class="wrap block"><h1 class="center">Frequently asked questions</h1><app-faq/></div>
+} @else if(policy){
+  <article class="wrap block prose">
+    <p class="eyebrow">Draft for review</p><h1>{{policy.title}}</h1>
+    @for(pair of policy.sections;track pair[0]){<h2>{{pair[0]}}</h2><p>{{pair[1]}}</p>}
+    <a class="text-link" routerLink="/contact">Contact LeadsRelay</a>
+  </article>
+} @else if(path==='about'){
+  <article class="wrap block prose"><p class="eyebrow">About LeadsRelay</p><h1>Sales work moves between people.</h1>
+    <p>A question starts on Instagram. A colleague takes a call. A different agent covers a Saturday viewing. The customer still expects one conversation.</p>
+    <p>LeadsRelay is an independent sales platform built around that handover. Each business gets a workspace to manage leads, messages, ownership and the next action.</p>
+    <a class="text-link" routerLink="/product">Explore the product</a></article>
+} @else {
+  <section class="wrap block center"><p class="eyebrow">404</p><h1>We can’t find that page.</h1><a routerLink="/" class="action">Return home</a></section>
+}

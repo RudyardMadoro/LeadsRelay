@@ -1,0 +1,39 @@
+.hero {background:radial-gradient(ellipse 49% 68% at 71% 53%,#d6eaff 0%,#ebf5ff 60%,white 98%)}
+.hero .wrap {display:grid;align-items:center;grid-template-columns:43% 57%;padding-block:clamp(58px,5.3vw,88px)}
+.copy {animation:lr-enter .55s both;padding-right:6%}
+.copy h1 {font-size:clamp(48px,4.85vw,72px);letter-spacing:-.05em;-webkit-text-stroke:.012em;line-height:1.12;margin-bottom:28px}
+.copy h1 span {color:var(--accent);font-size:.97em;white-space:nowrap}
+.copy .actions {margin-top:34px}
+.copy .action {min-width:34%;font-size:18px;min-height:56px}
+.strip {border-block:1px solid #dee4ed}
+.strip .wrap {display:grid;grid-template-columns:repeat(3,1fr) 1.2fr;padding-block:clamp(32px,3.7vw,56px)}
+.strip a {display:flex;gap:.72em;justify-content:center;align-items:center;font-size:clamp(18px,1.68vw,25px);font-weight:700;letter-spacing:-.035em}
+.strip a+a {border-left:1px solid #cfd6e2}
+.strip app-channel-icon {font-size:2.05em}
+ol.grid {list-style:none;padding:0;position:relative;margin-bottom:0}
+ol i {background:#1165d6;color:white}
+ol li {position:relative}
+ol li:not(:last-child)::after {position:absolute;content:'';top:22px;left:64px;right:-6px;border-top:2px dashed #c5d9f5}
+@media(max-width:1190px){
+  .copy h1 {font-size:4.75vw}.copy .action {font-size:16px;padding:10px 16px;min-height:48px}
+  .copy .lead-copy {font-size:17px}
+  .grid {grid-template-columns:repeat(2,1fr)}
+  ol li::after {display:none}
+}
+@media(max-width:960px){
+  .hero .wrap {grid-template-columns:100%;max-width:740px;gap:40px;padding-block:48px}
+  .hero {background:radial-gradient(ellipse 74% 45% at 50% 78%,#dcecff,white)}
+  .copy {padding:0;text-align:center}.copy h1 {font-size:clamp(36px,8.6vw,60px);margin-bottom:20px}
+  .copy .lead-copy {margin:auto}.copy .actions {justify-content:center;margin-top:24px}
+  .strip a {font-size:16px}
+}
+@media(max-width:740px){
+  .strip .wrap {grid-template-columns:1fr 1.15fr;row-gap:22px;padding:24px 0}
+  .strip a {font-size:clamp(14px,3.8vw,18px);justify-content:start;gap:.52em}
+  .strip a+a {border:0}
+  .hero .wrap {gap:32px;padding-block:40px}
+  .copy {text-align:left}.copy .actions {justify-content:start}
+  .copy h1 {font-size:clamp(36px,10.6vw,49px)}
+  .copy .action {font-size:15px;padding:10px 13px;min-width:38%;flex-grow:1}
+}
+@media(max-width:580px){.grid {grid-template-columns:100%;gap:14px}}

@@ -1,0 +1,83 @@
+<a class="skip" href="#content" (click)="$event.preventDefault();content.focus();content.scrollIntoView()">Skip to content</a>
+<header class="mast">
+  <div class="wrap bar">
+    <a routerLink="/" aria-label="LeadsRelay home"><app-brand /></a>
+    <nav class="desktop" aria-label="Main">
+      @for (item of nav;track item.name) {
+        @if(item.links.length) {
+          <div class="lr-menu" [class.current]="item.url===section()">
+            <button #trigger type="button" [attr.aria-expanded]="menu()===item.name" (click)="toggle(item.name,trigger)">{{item.name}} <i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+            @if(menu()===item.name){
+              <div class="flyout">
+                @if(item.name!=='Resources'){<a [routerLink]="item.url">{{item.name}} overview</a>}
+                @for(link of item.links;track link[0]){<a [routerLink]="link[1]" routerLinkActive="current">{{link[0]}}</a>}
+              </div>
+            }
+          </div>
+        } @else {<a [routerLink]="item.url" routerLinkActive="current">{{item.name}}</a>}
+      }
+    </nav>
+    <div class="actions">
+      @if(session.me()){<a class="action" routerLink="/">Open Dashboard</a>}
+      @else {<a routerLink="/login" class="desktop">Sign In</a><a class="action" routerLink="/register">Get Started</a>}
+      <button type="button" class="mobile" aria-label="Open navigation" (click)="drawer.showModal()"><i class="ti ti-menu" aria-hidden="true"></i></button>
+    </div>
+  </div>
+</header>
+<dialog #drawer class="drawer" aria-label="Navigation">
+  <div class="bar"><app-brand/><button type="button" aria-label="Close navigation" (click)="drawer.close()"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+  <nav aria-label="Mobile">
+    @for(item of nav; track item.name){
+      @if(item.links.length){
+        <details><summary>{{item.name}}</summary>
+          @if(item.name!=='Resources'){<a [routerLink]="item.url">{{item.name}} overview</a>}
+          @for(link of item.links;track link[0]){<a [routerLink]="link[1]">{{link[0]}}</a>}
+        </details>
+      } @else {<a [routerLink]="item.url">{{item.name}}</a>}
+    }
+    @if(!session.me()){<a routerLink="/login">Sign In</a>}
+    <a routerLink="/book-demo" class="action">Book a Demo</a>
+  </nav>
+</dialog>
+<main #content id="content" tabindex="-1"><router-outlet/></main>
+<section class="final">
+  <div class="wrap">
+    <h2>Ready to turn more conversations into customers?</h2>
+    <p>Bring your sales team, customer conversations and follow-ups together in one workspace.</p>
+    <div class="actions"><a routerLink="/register" class="action">Get Started</a><a routerLink="/book-demo" class="action outline">Book a Demo</a></div>
+  </div>
+</section>
+<footer class="wrap">
+  <div class="foot">
+    <div><a routerLink="/"><app-brand/></a>
+      @if(visitor.info(); as info){
+        @if(info.sales){<a [href]="'mailto:'+info.sales">{{info.sales}}</a>}
+        @if(info.support){<a [href]="'mailto:'+info.support">Email support</a>}
+        @if(info.phone){<a [href]="'tel:'+info.phone">{{info.phone}}</a>}
+        @if(info.whatsapp){<a [href]="'https://wa.me/'+info.whatsapp.slice(1)">WhatsApp sales</a>}
+        @if(info.social){<a [href]="info.social" rel="noopener noreferrer">Follow LeadsRelay</a>}
+      }
+    </div>
+    @for(group of groups;track group.name){
+      <div><h3>{{group.name}}</h3>@for(link of group.links; track link[0]){<a [routerLink]="link[1]">{{link[0]}}</a>}</div>
+    }
+  </div>
+  <div class="bar legal"><span>© {{year}} LeadsRelay</span><button type="button" (click)="analytics.checked=visitor.consent().analytics;marketing.checked=visitor.consent().marketing;preferences.showModal()">Cookie preferences</button></div>
+</footer>
+@if(visitor.info()?.analytics && !visitor.consent().at){
+  <aside class="choices" aria-label="Optional analytics">Allow first-party visit and campaign analytics?
+    <button type="button" class="text-link" (click)="visitor.save(true,false)">Allow analytics</button>
+    <button type="button" class="text-link" (click)="visitor.save(false,false)">Reject optional</button>
+  </aside>
+}
+<dialog #preferences aria-labelledby="prefTitle">
+  <h2 id="prefTitle">Cookie preferences</h2>
+  <p>Necessary storage keeps sign-in, preferences and plan selection working. Optional tracking is off unless you choose it.</p>
+  <label><input type="checkbox" checked disabled> Necessary</label>
+  <label><input #analytics type="checkbox" [checked]="visitor.consent().analytics"> Analytics · visits and campaigns</label>
+  <label><input #marketing type="checkbox" [checked]="visitor.consent().marketing"> Marketing · no advertising tools installed</label>
+  <div class="actions">
+    <button type="button" class="action" (click)="visitor.save(analytics.checked,marketing.checked);preferences.close()">Save choices</button>
+    <button type="button" class="action outline" (click)="analytics.checked=false; marketing.checked=false;visitor.save(false,false);preferences.close()">Reject optional</button>
+  </div>
+</dialog>

@@ -1,0 +1,49 @@
+<section class="tint"><div class="wrap block split">
+  <div>
+    <p class="eyebrow">{{demo?'Book a demo':'Contact sales'}}</p>
+    <h1>{{demo?'See a lead move through your team.':'Talk to our sales team.'}}</h1>
+    <p class="lead-copy">{{demo?'Tell us which channels you use and suggest a time. We’ll need to confirm your request before the demo is booked.':'Tell us about your sales process, ask about a plan or request help connecting your channels.'}}</p>
+    @if(visitor.info()?.sales;as email){<a class="text-link" [href]="'mailto:'+email">{{email}}</a>}
+    @if(!demo){<p>Prefer a walkthrough? <a class="text-link" routerLink="/book-demo">Request a demo</a></p>}
+  </div>
+  @if(sent()){
+    <article role="status"><i class="ti ti-check glyph" aria-hidden="true"></i><h2>Request received.</h2>
+      <p>{{demo?'Your preferred time is a request. Please wait for confirmation before adding it to your calendar.':'Thank you for getting in touch. Our team has your enquiry.'}}</p>
+      <a class="text-link" routerLink="/product">Explore LeadsRelay</a>
+    </article>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="fields">
+        <label>Full name *<input autocomplete="name" formControlName="name" [attr.aria-invalid]="c.name.touched && c.name.invalid" required maxlength="120"></label>
+        <label>Business name *<input autocomplete="organization" formControlName="business" [attr.aria-invalid]="c.business.touched && c.business.invalid" required maxlength="180"></label>
+        <label>Business email *<input type="email" autocomplete="email" formControlName="email" [attr.aria-invalid]="c.email.touched && c.email.invalid" required maxlength="254">
+          @if(c.email.invalid&&c.email.touched){<span>Enter a valid email address.</span>}</label>
+        <label>Preferred contact<select formControlName="channel"><option>Email</option><option>Phone</option><option>WhatsApp</option></select></label>
+        <label>Phone with country code {{c.channel.value!=='Email'?'*':''}}<input type="tel" placeholder="+27…" autocomplete="tel" formControlName="phone" [attr.aria-invalid]="c.phone.touched && c.phone.invalid" [required]="c.channel.value!=='Email'" maxlength="16">
+          @if(c.phone.invalid&&c.phone.touched){<span>Use + and the country code, followed by digits only.</span>}</label>
+        @if(plans().length){<label>Interested in<select formControlName="plan"><option value="">Help me choose</option>@for(p of plans();track p.code){<option [value]="p.code">{{p.name}}</option>}</select></label>}
+      </div>
+      @if(demo){
+        <div class="fields">
+          <label>Preferred date *<input type="date" formControlName="date" [attr.aria-invalid]="c.date.touched && c.date.invalid" required></label>
+          <label>Preferred time *<input type="time" formControlName="time" [attr.aria-invalid]="c.time.touched && c.time.invalid" required></label>
+        </div>
+        <label>Time zone<select formControlName="zone">@for(z of zones;track z){<option>{{z}}</option>}</select></label>
+      }
+      <details [open]="demo"><summary>About your team (optional)</summary>
+        <div class="fields">
+          <label>Country<input formControlName="country" autocomplete="country-name" maxlength="80"></label>
+          <label>Industry<input formControlName="industry" maxlength="80"></label>
+          <label>Team size<input type="number" formControlName="teamSize" [attr.aria-invalid]="c.teamSize.touched && c.teamSize.invalid" min="1"></label>
+          <label>Leads per month<input type="number" formControlName="volume" [attr.aria-invalid]="c.volume.touched && c.volume.invalid" min="0"></label>
+        </div>
+      </details>
+      <label>How can we help?<textarea rows="3" formControlName="message" [attr.aria-invalid]="c.message.touched && c.message.invalid" maxlength="2000"></textarea></label>
+      <label hidden>Leave empty<input tabindex="-1" autocomplete="off" formControlName="website"></label>
+      <label><input type="checkbox" formControlName="privacy" [attr.aria-invalid]="c.privacy.touched && c.privacy.invalid" required> I’ve read the <a class="text-link" routerLink="/privacy" target="_blank">privacy policy</a> and agree to be contacted about this request. *</label>
+      @if(visitor.info()?.marketing){<label><input type="checkbox" formControlName="marketing"> Send me occasional product news by email (optional).</label>}
+      @if(error()){<p role="alert">{{error()}}</p>}
+      <button type="submit" class="action" [disabled]="busy()">{{busy()?'Sending…':demo?'Request a Demo':'Send Enquiry'}}</button>
+    </form>
+  }
+</div></section>

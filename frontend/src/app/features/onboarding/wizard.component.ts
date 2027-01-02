@@ -1,3 +1,4 @@
+import { VisitorService } from '../marketing/visitor.service';
 import { BrandComponent } from '../../shared/components/ui';
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -19,6 +20,7 @@ interface Service {id?:string;name:string;description:string;active:boolean;vers
 interface Invitation {id:string;name:string;email:string;role:string;status:string}
 interface Channel {provider:string;health:string;display_name:string;last_success_at?:string}
 interface Setup {
+  intent?:{name:string;cycle:string;currency:string;state:string};
   step:number; profile:string; timezone:string; currency:string; dateFormat:string; timeFormat:string; automatic:boolean;
   zones:string[]; currencies:string[]; services:Service[]; pipeline:{stages:Stage[]}; invitations:Invitation[];
   numbers:{key:string;name:string}[]; teams:{name:string;id:string}[]; channels:Channel[]; checks:Record<string,boolean>;
@@ -43,6 +45,15 @@ export class WizardComponent {
   readonly route=inject(ActivatedRoute);
   readonly http=inject(HttpClient);
   readonly mode=this.route.snapshot.routeConfig?.path;
+  private readonly visitor=inject(VisitorService);
+  private readonly params=this.route.snapshot.queryParamMap;
+  choice=this.mode==='register' && this.params?.has('code') ? {
+    code:this.params.get('code'),version:Number(this.params.get('version')),
+    currency:this.params.get('currency'),cycle:this.params.get('cycle')
+  } : null;
+  get registrationReturn(){
+    return this.choice ? this.router.serializeUrl(this.router.createUrlTree(['/register'],{queryParams:this.choice})) : '/register';
+  }
   readonly steps=steps;
   readonly industries=industries;
   readonly channels=channels;
@@ -74,6 +85,14 @@ export class WizardComponent {
   get enteringCode() {return !this.fromLink && !this.correcting && !this.pasting && !!this.policy()?.verificationCodes;}
   get verifying() {return this.step===3 && this.mode!=='join' && (this.fromLink || this.pasting || this.enteringCode);}
   constructor() {
+    if(this.mode==='register' && this.visitor.consent().analytics && this.params?.keys.some(k=>k.startsWith('utm_'))){
+      const tags=new URLSearchParams();
+      for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term']){
+        const value=this.params.get(key);
+        if(value)tags.set(key,value);
+      }
+      this.visitor.visit('/register?'+tags);
+    }
     if(this.token) history.replaceState(history.state,'',location.pathname);
     if(this.mode==='register' || this.mode==='resend' || (this.mode==='verify' && !this.token))
       void this.run(async()=>this.policy.set(await firstValueFrom(this.http.get<any>('/api/registration'))));
@@ -161,7 +180,8 @@ export class WizardComponent {
         this.password='';await this.session.restore();await this.router.navigateByUrl('/workspaces');return;
       }
       if(this.step===1) {
-        await this.post(reg,{profile:this.profile,requestId:this.requestId});this.go(2);
+        await this.post(reg,{profile:this.profile,requestId:this.requestId,choice:this.choice,attribution:this.visitor.attribution()});
+        this.go(2);
       } else if(this.step===2) {
         const p=this.policy()!;
         const result=await this.post(reg+'/admin',{requestId:this.requestId,firstName:this.first,lastName:this.last,

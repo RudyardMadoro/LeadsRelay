@@ -1,5 +1,9 @@
 # Platform operator runbook
 
+## Customer acquisition
+
+After MFA, open **Customer Acquisition** for the registration funnel, campaign sources, plan selection, contact and demo requests. Review [metric definitions, workspace approval and failure recovery](PHASE_18_CUSTOMER_ACQUISITION.md). Enquiry details contain personal data. Access is audited. Configuration, retries and aggregate CSV downloads require MFA within five minutes. CRM conversations still require separate workspace permissions. Configure support and registration in platform policy and publish public plans in [Subscriptions & billing](PHASE_18_PUBLIC_PRICING.md). Follow the [release gates](PHASE_18_GO_LIVE_CHECKLIST.md) before enabling collection.
+
 ## First administrator
 
 Use a dedicated verified LeadsRelay identity. A workspace membership is optional. A business owner is never promoted by registration. The startup runner is the only grant path. There is no HTTP grant API or built-in platform password.

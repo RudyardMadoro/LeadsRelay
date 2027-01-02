@@ -41,7 +41,7 @@ export const permissionGuard: CanActivateFn = route => {
 export const homeGuard: CanActivateFn = () => {
   const session = inject(SessionService);
   if (session.me()?.platform?.entitled && !session.memberships().length) return inject(Router).parseUrl('/platform');
-  return inject(Router).parseUrl(session.me() ? landing(session.membership()) : '/login');
+  return !session.me() || inject(Router).parseUrl(landing(session.membership()));
 };
 export const guestGuard: CanActivateFn = () => !inject(SessionService).me() || inject(Router).parseUrl('/');
 

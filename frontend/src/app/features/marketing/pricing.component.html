@@ -1,0 +1,63 @@
+<div class="wrap">
+  <section class="intro center">
+    <h1>Simple pricing for growing sales teams.</h1>
+    <p>Compare published prices and plan limits. Review taxes and payment details in Billing before confirming.</p>
+    @if(data();as d){
+      @if(d.trialDays>0){<p>New verified businesses start with a {{d.trialDays}}-day {{d.trialName}} trial. Choosing a plan won’t start a payment.</p>}
+      <div class="controls">
+        <div role="group" aria-label="Billing interval">
+          <button type="button" [attr.aria-pressed]="cycle()==='monthly'" (click)="cycle.set('monthly')">Monthly</button>
+          <button type="button" [attr.aria-pressed]="cycle()==='annual'" (click)="cycle.set('annual')">Annual</button>
+        </div>
+        @if(d.currencies.length>1){
+          <select aria-label="Currency" [value]="currency()" (change)="currency.set($any($event.target).value)">
+            @for(c of d.currencies;track c){<option>{{c}}</option>}
+          </select>
+        }
+      </div>
+    }
+  </section>
+  @if(error() || data()?.plans?.length===0){
+    <div class="center block" role="alert"><p>{{error()?'We couldn’t load prices. Please try again.':'There are no public plans available right now.'}}</p>
+      <button class="action" type="button" (click)="load()">Try again</button> <a class="text-link" routerLink="/contact">Contact Sales</a>
+    </div>
+  } @else if(data();as d){
+    <div class="plans">
+      @for(p of d.plans;track p.code){
+        @let price=p.prices[currency()];
+        <article [class.featured]="p.featured">
+          @if(p.featured){<span class="ribbon">Recommended</span>}
+          <h2>{{p.name}}</h2><p>{{p.description}}</p>
+          @if(p.quoteOnly){
+            <strong>Custom quote</strong><a routerLink="/contact" [queryParams]="{plan:p.code}" class="action outline" (click)="visitor.selected(p.code)">Contact Sales</a>
+          } @else if(price && price[cycle()]!=null){
+            <div class="amount"><strong>{{currency()}}&nbsp;{{price[cycle()] | number:'1.0-2'}} <small>/ {{cycle()==='annual'?'year':'month'}}</small></strong>
+            @if(cycle()==='annual' && (price.saving||0)>0){<span class="saving">Save {{currency()}}&nbsp;{{price.saving | number:'1.0-2'}} per year</span>}</div>
+            <a class="action" [class.outline]="!p.featured" routerLink="/register" [queryParams]="selection(p)" (click)="visitor.selected(p.code)">Choose {{p.name}}</a>
+          } @else {<p>Unavailable in {{currency()}} for this interval.</p><a routerLink="/contact" class="action outline">Ask about options</a>}
+          <ul class="checks">
+            @for(l of limits.slice(0,3);track l[0]){
+              <li><i class="ti ti-check" aria-hidden="true"></i>{{p.limits[l[0]]<0?(p.quoteOnly?'Custom':'Unlimited'):(p.limits[l[0]]|number)}} {{p.limits[l[0]]===1?l[2]:l[1].toLowerCase()}}</li>
+            }
+            @if(p.features.includes('DEDICATED_SUPPORT')||p.features.includes('PRIORITY_SUPPORT')){
+              <li><i class="ti ti-check" aria-hidden="true"></i>{{p.features.includes('DEDICATED_SUPPORT')?'Dedicated':'Priority'}} support</li>
+            }
+          </ul>
+        </article>
+      }
+    </div>
+    <section class="block">
+      <h2>Compare plans</h2>
+      <p class="compare-hint">Scroll sideways to compare all plans. <i class="ti ti-arrow-right" aria-hidden="true"></i></p>
+      <div class="comparison" role="region" aria-label="Plan comparison, scroll for more plans" tabindex="0">
+        <table><thead><tr><th scope="col">Included</th>@for(p of d.plans;track p.code){<th scope="col">{{p.name}}</th>}</tr></thead>
+          <tbody>
+            @for(l of limits;track l[0]){<tr><th scope="row">{{l[1]}}</th>@for(p of d.plans;track p.code){<td>{{limitAccess(p,l[0]) ?? (p.limits[l[0]]<0?(p.quoteOnly?'Custom':'Unlimited'):(p.limits[l[0]]|number))}}</td>}</tr>}
+            @for(key of features;track key){<tr><th scope="row">{{label(key)}}</th>@for(p of d.plans;track p.code){<td>{{p.features.includes(key)?'Yes':'No'}}</td>}</tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  } @else {<p class="center block" role="status">Loading current plans…</p>}
+  <section class="block"><h2 class="center">Pricing questions</h2><app-faq [pricing]="true"/></section>
+</div>
